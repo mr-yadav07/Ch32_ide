@@ -1,16 +1,20 @@
-name: CH32V003 RISC-V target feasibility
+name: CH32V003 F4P6 target compiler validation
 
 on:
   push:
     branches: [ main ]
     paths:
+      - 'toolchain/ch32v003/**'
       - 'toolchain/probe/**'
-      - 'tools/test-ndk-riscv.sh'
+      - 'tools/test-ch32rv-toolchain.sh'
+      - 'tools/validate_ch32v003_elf.py'
       - '.github/workflows/riscv-target-probe.yml'
   pull_request:
     paths:
+      - 'toolchain/ch32v003/**'
       - 'toolchain/probe/**'
-      - 'tools/test-ndk-riscv.sh'
+      - 'tools/test-ch32rv-toolchain.sh'
+      - 'tools/validate_ch32v003_elf.py'
       - '.github/workflows/riscv-target-probe.yml'
   workflow_dispatch:
 
@@ -18,26 +22,29 @@ permissions:
   contents: read
 
 jobs:
-  riscv-target-probe:
+  target-compile:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install pinned Android NDK
-        run: |
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n1)"
-          test -x "$SDKMANAGER"
-          if [[ ! -d "$ANDROID_HOME/ndk/27.2.12479018" ]]; then
-            yes | "$SDKMANAGER" --install 'ndk;27.2.12479018'
-          fi
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - name: Compile and link RV32EC / ILP32E bare-metal image
-        run: bash tools/test-ndk-riscv.sh
-      - name: Upload target probe outputs
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Compile WCH CH32V003F4P6 firmware with pinned CH32-aware toolchain
+        run: bash tools/test-ch32rv-toolchain.sh
+      - name: Upload verified target outputs
         uses: actions/upload-artifact@v4
         with:
-          name: ch32v003-riscv-target-probe
-          path: build/ch32v003-target-probe/
+          name: ch32v003f4p6-firmware-validation
+          path: |
+            build/ch32v003-target-probe/firmware.elf
+            build/ch32v003-target-probe/firmware.hex
+            build/ch32v003-target-probe/firmware.bin
+            build/ch32v003-target-probe/firmware.map
+            build/ch32v003-target-probe/elf-header.txt
+            build/ch32v003-target-probe/program-headers.txt
+            build/ch32v003-target-probe/sections.txt
+            build/ch32v003-target-probe/attributes.txt
+            build/ch32v003-target-probe/size.txt
           if-no-files-found: error
