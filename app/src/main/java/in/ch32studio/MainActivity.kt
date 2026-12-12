@@ -238,7 +238,7 @@ private fun CH32StudioApp() {
                     runCatching {
                         val input = File(context.filesDir, "build/$builtProject/firmware.hex")
                         require(input.isFile) { "HEX file is no longer available." }
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { outputStream ->
+                        context.contentResolver.openOutputStream(uri, "w")?.use { outputStream ->
                             input.inputStream().use { it.copyTo(outputStream) }
                         } ?: error("Could not open the destination file.")
                     }
@@ -435,7 +435,7 @@ private fun CH32StudioApp() {
                         usb.requestPermission(device) { granted ->
                             devices = usb.devices()
                             report(
-                                if (granted) "Android USB permission granted. Device identity/protocol still needs validation."
+                                if (granted) "Android USB permission granted. Identify the target to verify WCH-LinkE communication."
                                 else "Android USB permission denied or unavailable.",
                                 if (granted) "PASS" else "ERROR"
                             )
@@ -693,8 +693,11 @@ private fun HardwareScreen(
     modifier: Modifier,
     devices: List<UsbProbeRepository.DeviceInfo>,
     scanning: Boolean,
+    identifyingTarget: Boolean,
+    targetIdentity: WchLinkEProgrammer.TargetIdentity?,
     onScan: () -> Unit,
-    onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit
+    onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit,
+    onIdentifyTarget: (android.hardware.usb.UsbDevice) -> Unit
 ) {
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -739,15 +742,29 @@ private fun HardwareScreen(
                                 Button(onClick = { onRequestPermission(item.device) }) {
                                     Text("Grant access")
                                 }
+                            } else if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
+                                Button(
+                                    onClick = { onIdentifyTarget(item.device) },
+                                    enabled = !identifyingTarget
+                                ) {
+                                    Text(if (identifyingTarget) "Identifying…" else "Identify target")
+                                }
                             }
+                        }
+                        if (targetIdentity?.deviceId == item.device.deviceId) {
+                            Text(
+                                "Verified target: ${targetIdentity.partName} • Chip ID 0x${targetIdentity.chipId.toString(16).padStart(8, '0')}",
+                                color = MaterialTheme.colorScheme.tertiary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     }
                 }
             }
         }
         EmptyState(
-            title = "Programming protocol pending",
-            body = "USB discovery and Android permission are available. WCH-LinkE mode detection, chip identification and safe flash/readback verification still need implementation and hardware testing."
+            title = "WCH-LinkE programmer",
+            body = "RV-mode protocol, CH32V003F4P6 identification, read/write-protection preflight, flash-loader programming and byte-for-byte readback are implemented. Physical WCH-LinkE/MCU validation is still required before flashing can be considered hardware-verified."
         )
     }
 }
