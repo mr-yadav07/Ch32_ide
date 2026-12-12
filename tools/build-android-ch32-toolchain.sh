@@ -154,6 +154,17 @@ cp -a "$LINUX_TC/lib/clang/23.1.7" "$ASSETS/lib/clang/"
 cp -a "$LINUX_TC/licenses" "$ASSETS/"
 cp "$LINUX_TC/LICENSE.TXT" "$ASSETS/LICENSE.TXT"
 cp "$LINUX_TC/VERSION.txt" "$ASSETS/UPSTREAM_VERSION.txt"
+
+# Include the exact target SDK sources compiled by CI, so the installed app
+# builds the same CH32V003 project offline.
+rm -rf "$ASSETS/sdk/ch32v003"
+mkdir -p "$ASSETS/sdk/ch32v003"
+cp -a "$ROOT/toolchain/ch32v003/include" "$ASSETS/sdk/ch32v003/"
+cp -a "$ROOT/toolchain/ch32v003/system" "$ASSETS/sdk/ch32v003/"
+cp -a "$ROOT/toolchain/ch32v003/peripheral" "$ASSETS/sdk/ch32v003/"
+cp -a "$ROOT/toolchain/ch32v003/startup" "$ASSETS/sdk/ch32v003/"
+cp -a "$ROOT/toolchain/ch32v003/linker" "$ASSETS/sdk/ch32v003/"
+cp "$ROOT/toolchain/THIRD_PARTY_NOTICES.md" "$ASSETS/THIRD_PARTY_NOTICES.md"
 cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
 Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
 Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
