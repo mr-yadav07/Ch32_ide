@@ -24,12 +24,22 @@ done
 
 TARGET="--target=riscv32-unknown-elf"
 ISA="-march=rv32ec_zicsr -mabi=ilp32e"
+RUNTIME_INCLUDE="$TC/lib/clang-runtimes/common/include"
+RUNTIME_LIB="$TC/lib/clang-runtimes/rv32ec/ilp32e/lib"
+CLANG_RESOURCE_DIR="$TC/lib/clang/23"
+for required in "$RUNTIME_INCLUDE/stdint.h" "$RUNTIME_LIB/libc.a" "$RUNTIME_LIB/libclang_rt.builtins.a" "$CLANG_RESOURCE_DIR/include/stddef.h"; do
+  [[ -s "$required" ]] || { echo "Missing runtime input: $required" >&2; exit 1; }
+done
+
 COMMON=(
   "$TARGET" $ISA -Oz -g0
   -ffreestanding -fno-builtin -fno-common -fno-stack-protector
   -ffunction-sections -fdata-sections -fno-unwind-tables
   -fno-asynchronous-unwind-tables
   -I"$ROOT/toolchain/ch32v003/include"
+  -I"$RUNTIME_INCLUDE"
+  -L"$RUNTIME_LIB"
+  "--resource-dir=$CLANG_RESOURCE_DIR"
 )
 
 echo "Compiler:"
@@ -44,6 +54,7 @@ echo "Target: RV32EC + Zicsr, ABI ILP32E (baseline ISA; no optional WCH XW exten
   -Wl,-T,"$ROOT/toolchain/ch32v003/linker/ch32v003f4p6.ld" \
   -Wl,--gc-sections -Wl,--build-id=none -Wl,-Map,"$WORK/firmware.map" \
   "$WORK/startup.o" "$WORK/main.o" "$WORK/system.o" "$WORK/rcc.o" \
+  -lc -lclang_rt.builtins \
   -o "$WORK/firmware.elf"
 "$BIN/llvm-objcopy" -O ihex "$WORK/firmware.elf" "$WORK/firmware.hex"
 "$BIN/llvm-objcopy" -O binary "$WORK/firmware.elf" "$WORK/firmware.bin"
