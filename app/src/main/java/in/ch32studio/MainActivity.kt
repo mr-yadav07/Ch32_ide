@@ -2,10 +2,13 @@ package com.ch32studio
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
@@ -20,13 +23,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class StudioTab(val label: String) {
-    EDITOR("Editor"), HARDWARE("Hardware"), TOOLS("Tools")
-}
+private enum class StudioTab { EDITOR, HARDWARE, TOOLS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,54 +37,200 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Local, offline-first project storage. Each first-release project contains main.c.
+ * Project files remain in app-private storage; SAF is used for import and export.
+ */
+private class ProjectStore(context: android.content.Context) {
+    private val root = File(context.filesDir, "projects").apply { mkdirs() }
+
+    fun listProjects(): List<String> =
+        root.listFiles()
+            ?.filter { it.isDirectory && File(it, "main.c").isFile }
+            ?.map { it.name }
+            ?.sorted()
+            ?: emptyList()
+
+    fun ensureDefaultProject(): String {
+        val existing = listProjects()
+        if (existing.isNotEmpty()) return existing.first()
+        return createProject("CH32V003_Project") ?: "CH32V003_Project"
+    }
+
+    fun createProject(rawName: String): String? {
+        val safeName = rawName.trim()
+            .replace(Regex("[^A-Za-z0-9_-]+"), "_")
+            .trim('_')
+            .take(40)
+        if (safeName.isBlank()) return null
+        val directory = File(root, safeName)
+        if (directory.exists() || !directory.mkdirs()) return null
+        val starter = """
+            #include <ch32v00x.h>
+
+            int main(void) {
+                // CH32V003F4P6 firmware
+                while (1) {
+                }
+            }
+        """.trimIndent() + "\n"
+        if (!writeAtomically(File(directory, "main.c"), starter)) {
+            directory.deleteRecursively()
+            return null
+        }
+        return safeName
+    }
+
+    fun loadSource(project: String): String {
+        val file = projectFile(project)
+        return if (file.isFile) file.readText() else ""
+    }
+
+    fun saveSource(project: String, source: String): Boolean =
+        writeAtomically(projectFile(project), source)
+
+    private fun projectFile(project: String): File {
+        val safeName = project.trim()
+        require(safeName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) { "Invalid project name." }
+        val directory = File(root, safeName).canonicalFile
+        require(directory.parentFile == root.canonicalFile) { "Project path is outside project storage." }
+        return File(directory, "main.c")
+    }
+
+    private fun writeAtomically(target: File, value: String): Boolean {
+        return try {
+            val temporary = File(target.parentFile, target.name + ".tmp")
+            temporary.writeText(value)
+            if (target.exists() && !target.delete()) return false
+            temporary.renameTo(target)
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CH32StudioApp() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val store = remember { ProjectStore(context) }
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableStateOf(StudioTab.EDITOR) }
-    var source by remember {
-        mutableStateOf(
-            "#include <ch32v00x.h>\n\nint main(void) {\n    // CH32V003 firmware\n    while (1) {\n    }\n}\n"
-        )
-    }
-    var output by remember { mutableStateOf("CH32 Studio is ready.\nSelect Run native test in Tools to verify the Android host environment.") }
+    var tab by remember { mutableStateOf(StudioTab.EDITOR) }
+    var projectNames by remember { mutableStateOf(store.listProjects()) }
+    var projectName by remember { mutableStateOf(store.ensureDefaultProject()) }
+    var projectMenu by remember { mutableStateOf(false) }
+    var newProjectDialog by remember { mutableStateOf(false) }
+    var newProjectName by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf(store.loadSource(projectName)) }
+    var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
     var devices by remember { mutableStateOf(usb.devices()) }
     var toolchainStatus by remember { mutableStateOf(toolchain.checkInstalled().output) }
     var probeRunning by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
-    fun appendOutput(message: String, status: String = "INFO") {
-        output = message
+    fun report(message: String, status: String = "INFO") {
+        output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(50000)
         outputStatus = status
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFFC7A7FF),
-        secondary = androidx.compose.ui.graphics.Color(0xFF9CCBFF),
-        background = androidx.compose.ui.graphics.Color(0xFF111116),
-        surface = androidx.compose.ui.graphics.Color(0xFF1B1B23),
-        surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292832)
-    )) {
+    val importSourceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("Could not read the selected source file.")
+                    }
+                }
+                imported.onSuccess { text ->
+                    source = text
+                    saving = true
+                    val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, text) }
+                    saving = false
+                    report(
+                        if (saved) "Imported source into project '$projectName/main.c'."
+                        else "Source imported into the editor, but could not be saved to project storage.",
+                        if (saved) "PASS" else "ERROR"
+                    )
+                }.onFailure { error ->
+                    report("Import failed: ${error.message}", "ERROR")
+                }
+            }
+        }
+    }
+
+    val exportSourceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/x-c")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                            it.write(source)
+                        } ?: error("Could not open the destination file.")
+                    }
+                }
+                result.onSuccess { report("Source exported successfully.", "PASS") }
+                    .onFailure { report("Export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
+    val exportLogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use {
+                            it.write(output)
+                        } ?: error("Could not open the destination file.")
+                    }
+                }
+                result.onSuccess { report("Build log exported.", "PASS") }
+                    .onFailure { report("Log export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFFC7A7FF),
+            secondary = androidx.compose.ui.graphics.Color(0xFF9CCBFF),
+            background = androidx.compose.ui.graphics.Color(0xFF111116),
+            surface = androidx.compose.ui.graphics.Color(0xFF1B1B23),
+            surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292832)
+        )
+    ) {
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
                             Text("CH32 Studio", style = MaterialTheme.typography.titleLarge)
-                            Text("CH32V003F4P6  •  WCH-LinkE", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "CH32V003F4P6  •  $projectName",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     },
                     actions = {
                         AssistChip(
-                            onClick = { selectedTab = StudioTab.HARDWARE },
-                            label = { Text(if (devices.isEmpty()) "Probe not connected" else "${devices.size} USB device(s)") }
+                            onClick = { tab = StudioTab.HARDWARE },
+                            label = {
+                                Text(if (devices.isEmpty()) "No probe" else "${devices.size} USB")
+                            }
                         )
                         Spacer(Modifier.width(8.dp))
                     }
@@ -91,47 +239,78 @@ private fun CH32StudioApp() {
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(
-                        selected = selectedTab == StudioTab.EDITOR,
-                        onClick = { selectedTab = StudioTab.EDITOR },
-                        icon = { Icon(Icons.Default.Code, contentDescription = null) },
+                        selected = tab == StudioTab.EDITOR,
+                        onClick = { tab = StudioTab.EDITOR },
+                        icon = { Icon(Icons.Default.Code, contentDescription = "Editor") },
                         label = { Text("Editor") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == StudioTab.HARDWARE,
-                        onClick = { selectedTab = StudioTab.HARDWARE },
-                        icon = { Icon(Icons.Default.DeveloperBoard, contentDescription = null) },
+                        selected = tab == StudioTab.HARDWARE,
+                        onClick = { tab = StudioTab.HARDWARE },
+                        icon = { Icon(Icons.Default.DeveloperBoard, contentDescription = "Hardware") },
                         label = { Text("Hardware") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == StudioTab.TOOLS,
-                        onClick = { selectedTab = StudioTab.TOOLS },
-                        icon = { Icon(Icons.Default.Terminal, contentDescription = null) },
+                        selected = tab == StudioTab.TOOLS,
+                        onClick = { tab = StudioTab.TOOLS },
+                        icon = { Icon(Icons.Default.Terminal, contentDescription = "Tools") },
                         label = { Text("Tools") }
                     )
                 }
             }
         ) { padding ->
-            when (selectedTab) {
+            when (tab) {
                 StudioTab.EDITOR -> EditorScreen(
                     modifier = Modifier.padding(padding),
+                    projectName = projectName,
+                    projectNames = projectNames,
+                    projectMenuExpanded = projectMenu,
+                    onProjectMenuChange = { projectMenu = it },
                     source = source,
                     onSourceChange = { source = it },
                     output = output,
                     outputStatus = outputStatus,
-                    onCopyAll = { clipboard.setText(AnnotatedString(output)) },
-                    onClearOutput = { output = ""; outputStatus = "CLEARED" },
+                    saving = saving,
+                    onSelectProject = { name ->
+                        projectName = name
+                        source = store.loadSource(name)
+                        projectMenu = false
+                        report("Opened project '$name'.", "INFO")
+                    },
+                    onNewProject = {
+                        newProjectName = "CH32_Project"
+                        newProjectDialog = true
+                    },
+                    onImport = { importSourceLauncher.launch(arrayOf("text/*", "application/octet-stream")) },
+                    onSave = {
+                        saving = true
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, source) }
+                            saving = false
+                            report(
+                                if (saved) "Saved $projectName/main.c."
+                                else "Could not save project source.",
+                                if (saved) "PASS" else "ERROR"
+                            )
+                        }
+                    },
+                    onExport = { exportSourceLauncher.launch("main.c") },
+                    onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
                     onBuild = {
-                        appendOutput(
-                            "BUILD NOT AVAILABLE YET\n\nThe Android native execution test passed, but the RISC-V compiler and CH32V003 target package are not integrated yet.\n\nYour source is preserved in the editor.",
+                        report(
+                            "BUILD NOT AVAILABLE\nThe Android ARM64 native execution test passed, but CH32-aware Clang/LLD, CH32V003 startup files and target runtime are not bundled yet. No firmware was produced.",
                             "PENDING"
                         )
                     },
                     onFlash = {
-                        appendOutput(
-                            "FLASH NOT AVAILABLE YET\n\nConnect WCH-LinkE through USB OTG. The USB transport, target identification and verified programming sequence are still under development.",
+                        report(
+                            "FLASH NOT AVAILABLE\nUSB permission and descriptor discovery are implemented. WCH-LinkE transport, chip identification, erase/program and readback verification are still pending.",
                             "PENDING"
                         )
-                    }
+                    },
+                    onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
+                    onClearOutput = { output = ""; outputStatus = "CLEARED" },
+                    onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
                 )
                 StudioTab.HARDWARE -> HardwareScreen(
                     modifier = Modifier.padding(padding),
@@ -141,8 +320,18 @@ private fun CH32StudioApp() {
                         scanning = true
                         scope.launch {
                             devices = withContext(Dispatchers.IO) { usb.devices() }
-                            appendOutput("USB scan complete: ${devices.size} device(s) found.", "INFO")
+                            report("USB scan complete: ${devices.size} device(s) found.", "INFO")
                             scanning = false
+                        }
+                    },
+                    onRequestPermission = { device ->
+                        usb.requestPermission(device) { granted ->
+                            devices = usb.devices()
+                            report(
+                                if (granted) "Android USB permission granted. Device identity/protocol still needs validation."
+                                else "Android USB permission denied or unavailable.",
+                                if (granted) "PASS" else "ERROR"
+                            )
                         }
                     }
                 )
@@ -154,14 +343,50 @@ private fun CH32StudioApp() {
                     onRun = {
                         probeRunning = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { toolchain.runHostProbe() }
-                            appendOutput(result.output, if (result.success) "PASS" else "ERROR")
-                            toolchainStatus = toolchain.checkInstalled().output
-                            probeRunning = false
+                            try {
+                                val result = withContext(Dispatchers.IO) { toolchain.runHostProbe() }
+                                report(result.output, if (result.success) "PASS" else "ERROR")
+                                toolchainStatus = toolchain.checkInstalled().output
+                            } finally {
+                                probeRunning = false
+                            }
                         }
                     }
                 )
             }
+        }
+
+        if (newProjectDialog) {
+            AlertDialog(
+                onDismissRequest = { newProjectDialog = false },
+                title = { Text("Create project") },
+                text = {
+                    OutlinedTextField(
+                        value = newProjectName,
+                        onValueChange = { newProjectName = it },
+                        singleLine = true,
+                        label = { Text("Project name") },
+                        supportingText = { Text("Letters, numbers, underscore and hyphen") }
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val created = store.createProject(newProjectName)
+                        if (created == null) {
+                            report("Project name is invalid or already exists.", "ERROR")
+                        } else {
+                            projectNames = store.listProjects()
+                            projectName = created
+                            source = store.loadSource(created)
+                            report("Created project '$created'.", "PASS")
+                        }
+                        newProjectDialog = false
+                    }) { Text("Create") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { newProjectDialog = false }) { Text("Cancel") }
+                }
+            )
         }
     }
 }
@@ -169,36 +394,86 @@ private fun CH32StudioApp() {
 @Composable
 private fun EditorScreen(
     modifier: Modifier,
+    projectName: String,
+    projectNames: List<String>,
+    projectMenuExpanded: Boolean,
+    onProjectMenuChange: (Boolean) -> Unit,
     source: String,
     onSourceChange: (String) -> Unit,
     output: String,
     outputStatus: String,
-    onCopyAll: () -> Unit,
-    onClearOutput: () -> Unit,
+    saving: Boolean,
+    onSelectProject: (String) -> Unit,
+    onNewProject: () -> Unit,
+    onImport: () -> Unit,
+    onSave: () -> Unit,
+    onExport: () -> Unit,
+    onCopySource: () -> Unit,
     onBuild: () -> Unit,
-    onFlash: () -> Unit
+    onFlash: () -> Unit,
+    onCopyAllOutput: () -> Unit,
+    onClearOutput: () -> Unit,
+    onExportOutput: () -> Unit
 ) {
     Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Firmware source", style = MaterialTheme.typography.titleMedium)
-                Text("main.c  •  C source", style = MaterialTheme.typography.labelSmall,
+                Text("Project", style = MaterialTheme.typography.titleMedium)
+                Text("Local workspace", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            AssistChip(onClick = {}, label = { Text("C") })
+            Box {
+                OutlinedButton(onClick = { onProjectMenuChange(true) }) {
+                    Text(projectName)
+                    Text("  ▾")
+                }
+                DropdownMenu(
+                    expanded = projectMenuExpanded,
+                    onDismissRequest = { onProjectMenuChange(false) }
+                ) {
+                    projectNames.forEach { name ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = { onSelectProject(name) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TextButton(onClick = onNewProject) { Text("New") }
+            TextButton(onClick = onImport) { Text("Open file") }
+            TextButton(onClick = onSave, enabled = !saving) { Text(if (saving) "Saving…" else "Save") }
+            TextButton(onClick = onExport) { Text("Export C") }
+            TextButton(onClick = onCopySource) { Text("Copy code") }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("main.c", style = MaterialTheme.typography.titleMedium)
+                Text("C source  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            AssistChip(onClick = {}, label = { Text("CH32V003") })
         }
 
         OutlinedTextField(
             value = source,
             onValueChange = onSourceChange,
-            modifier = Modifier.weight(1.15f).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             label = { Text("main.c") },
-            placeholder = { Text("Write your CH32V003 firmware...") },
-            supportingText = { Text("${source.lineSequence().count()} lines  •  ${source.length} characters") }
+            placeholder = { Text("Write your CH32V003 firmware…") },
+            supportingText = { Text("Source is saved locally inside the app workspace.") }
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -209,7 +484,7 @@ private fun EditorScreen(
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Build output", style = MaterialTheme.typography.titleMedium)
+                Text("Output console", style = MaterialTheme.typography.titleMedium)
                 Text(outputStatus, style = MaterialTheme.typography.labelSmall,
                     color = when (outputStatus) {
                         "PASS" -> MaterialTheme.colorScheme.tertiary
@@ -217,11 +492,12 @@ private fun EditorScreen(
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     })
             }
-            TextButton(onClick = onCopyAll, enabled = output.isNotEmpty()) { Text("Copy all") }
+            TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy all") }
+            TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export") }
             TextButton(onClick = onClearOutput, enabled = output.isNotEmpty()) { Text("Clear") }
         }
         Surface(
-            modifier = Modifier.fillMaxWidth().weight(0.9f),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 230.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = MaterialTheme.shapes.large
         ) {
@@ -241,7 +517,7 @@ private fun EditorScreen(
             }
         }
         Text(
-            "Tip: long-press output to select text and copy only the selected part. Use Copy all for the complete log.",
+            "Long-press to select and copy part of the output. Copy all copies the complete console.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -253,16 +529,20 @@ private fun HardwareScreen(
     modifier: Modifier,
     devices: List<UsbProbeRepository.DeviceInfo>,
     scanning: Boolean,
-    onScan: () -> Unit
+    onScan: () -> Unit,
+    onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit
 ) {
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Programmer connection", style = MaterialTheme.typography.headlineSmall)
-        Text("Connect WCH-LinkE to your phone using a USB-C OTG adapter, then scan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Connect WCH-LinkE to your phone using a USB-C OTG adapter, then scan. Grant Android permission for the detected device.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Button(onClick = onScan, enabled = !scanning, modifier = Modifier.fillMaxWidth()) {
-            Text(if (scanning) "Scanning..." else "Scan USB devices")
+            Text(if (scanning) "Scanning…" else "Scan USB devices")
         }
         if (devices.isEmpty()) {
             EmptyState(
@@ -272,19 +552,39 @@ private fun HardwareScreen(
         } else {
             devices.forEach { item ->
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleMedium)
-                        Text(item.displayName, style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace)
-                        Text(if (item.hasPermission) "USB permission granted" else "Permission not requested",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall)
+                        SelectionContainer {
+                            Text(item.displayName, style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace)
+                        }
+                        SelectionContainer {
+                            Text(item.interfaceDetails, style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (item.hasPermission) "Permission granted" else "Permission required",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (item.hasPermission) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!item.hasPermission) {
+                                Button(onClick = { onRequestPermission(item.device) }) {
+                                    Text("Grant access")
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        Text("Detection only: programming protocol and target verification are not implemented yet.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        EmptyState(
+            title = "Programming protocol pending",
+            body = "USB discovery and Android permission are available. WCH-LinkE mode detection, chip identification and safe flash/readback verification still need implementation and hardware testing."
+        )
     }
 }
 
@@ -301,32 +601,39 @@ private fun ToolsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Native toolchain", style = MaterialTheme.typography.headlineSmall)
-        Text("Checks the Android ARM64 executable bundled inside this APK.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Checks the Android ARM64 executable bundled inside this APK.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Package status", style = MaterialTheme.typography.titleMedium)
-                Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                SelectionContainer {
+                    Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check package") }
                     Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) {
-                        Text(if (running) "Running..." else "Run test")
+                        Text(if (running) "Running…" else "Run test")
                     }
                 }
             }
         }
         EmptyState(
-            title = "RISC-V compiler is not integrated",
-            body = "The ARM64 execution test passed on this phone. Clang, LLD, CH32V003 startup files and firmware output are the next engineering milestones."
+            title = "RISC-V compiler not integrated",
+            body = "Android ARM64 execution is verified on this phone. CH32-aware Clang, LLD, target headers and runtime are the next compiler milestone."
         )
     }
 }
 
 @Composable
 private fun EmptyState(title: String, body: String) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(body, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
