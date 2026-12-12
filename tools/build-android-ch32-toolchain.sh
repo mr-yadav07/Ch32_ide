@@ -25,6 +25,17 @@ ASSETS="$ROOT/app/src/main/assets/toolchain"
 JNI="$ROOT/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$WORK" "$DIST" "$JNI" "$ASSETS"
 
+# Use all available hosted-runner cores (GitHub Ubuntu runners normally expose
+# four vCPUs). Keep LLVM's link concurrency capped separately below to avoid
+# memory spikes during large compiler links.
+BUILD_JOBS="${CH32_BUILD_JOBS:-$(nproc)}"
+if ! [[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "CH32_BUILD_JOBS must be a positive integer." >&2
+  exit 1
+fi
+if (( BUILD_JOBS > 4 )); then BUILD_JOBS=4; fi
+echo "Building LLVM with $BUILD_JOBS parallel Ninja jobs."
+
 # The LLVM 23.1.7 source archive is pinned by the upstream GitHub release digest.
 SRC_ARCHIVE="$WORK/llvm-project-$LLVM_VERSION.src.tar.xz"
 if [[ ! -f "$SRC_ARCHIVE" ]]; then
@@ -66,7 +77,7 @@ cmake -G Ninja -S "$SRC/llvm" -B "$NATIVE" \
   -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF \
   -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF \
   -DCLANG_PLUGIN_SUPPORT=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF
-ninja -C "$NATIVE" -j 2 llvm-tblgen clang-tblgen
+ninja -C "$NATIVE" -j "$BUILD_JOBS" llvm-tblgen clang-tblgen
 
 NDK_BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
@@ -101,7 +112,7 @@ cmake -G Ninja -S "$SRC/llvm" -B "$CROSS" \
   -DLLVM_STATIC_LINK_CXX_STDLIB=ON \
   -DCLANG_PLUGIN_SUPPORT=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF
 
-ninja -C "$CROSS" -j 2 install-distribution-stripped
+ninja -C "$CROSS" -j "$BUILD_JOBS" install-distribution-stripped
 
 # Audit the actual host executables: they must be AArch64 Android ELF files,
 # not Linux/glibc archives accidentally copied into the application.
