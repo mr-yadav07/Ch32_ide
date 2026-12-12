@@ -37,3 +37,20 @@ The upstream toolchain distribution contains LLVM under Apache-2.0 WITH LLVM
 exceptions, picolibc and compiler-rt, and additional components with separate
 licenses. The production Android bundle must ship the complete upstream
 license directory and notices with the binaries.
+
+## WCH-LinkE USB protocol and CH32V003 flash loader
+
+The Android WCH-LinkE transport and the CH32V003 flash-loader byte array in
+`app/src/main/java/in/ch32studio/WchLinkEProgrammer.kt` are adapted from
+`ch32-rs/wlink`, commit
+`97575ad4d1550b576774a5198a645124a3d07eda`.
+
+Copyright (c) 2023 Andelf. The upstream work is dual-licensed under MIT or
+Apache-2.0. Copies of both upstream licenses are included in the APK assets
+as `WLINK-LICENSE-MIT` and `WLINK-LICENSE-APACHE`.
+
+Upstream: https://github.com/ch32-rs/wlink/tree/97575ad4d1550b576774a5198a645124a3d07eda
+
+The Android USB backend is a separate implementation using Android's
+`UsbDeviceConnection` bulk-transfer API. It has not yet been physically
+validated against all WCH-LinkE firmware revisions.
