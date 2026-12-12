@@ -291,7 +291,11 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         }
     }
 
-    private val flashLoader: ByteArray by lazy { decodeHex(FLASH_LOADER_HEX) }
+    private val flashLoader: ByteArray by lazy {
+        decodeHex(FLASH_LOADER_HEX).also {
+            check(it.size == 498) { "Pinned CH32V003 flash loader is truncated or malformed." }
+        }
+    }
 
     companion object {
         private const val VID_WCH = 0x1a86
