@@ -22,7 +22,8 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         val probeVariant: Int,
         val chipId: Long,
         val partName: String,
-        val serial: String?
+        val serial: String?,
+        val deviceId: Int
     )
 
     data class Outcome(
@@ -64,7 +65,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             openSession(device).use { session ->
                 val current = session.identifyTarget()
                 if (!isF4P6(current.chipId) || current.chipId != expectedTarget.chipId ||
-                    current.serial != expectedTarget.serial) {
+                    current.serial != expectedTarget.serial || current.deviceId != expectedTarget.deviceId) {
                     error("Connected probe/target changed after identification. Identify the target again.")
                 }
                 session.flashAndVerify(firmware)
@@ -152,7 +153,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
                 "Wrong target. Expected CH32V003F4P6 (family 0x09, Chip ID mask 0x00300500), got family 0x${family.toString(16)} ID 0x${chipId.toString(16).padStart(8, '0')}."
             }
             val serial = runCatching { device.serialNumber }.getOrNull()
-            return TargetIdentity("$major.$minor", variant, chipId, "CH32V003F4P6", serial)
+            return TargetIdentity("$major.$minor", variant, chipId, "CH32V003F4P6", serial, device.deviceId)
         }
 
         fun flashAndVerify(firmware: ByteArray) {
@@ -268,7 +269,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         }
     }
 
-    private fun isF4P6(chipId: Long): Boolean = (chipId and 0xfffffff0L) == 0x00300500L
+    private fun isF4P6(chipId: Long): Boolean = (chipId and 0xffffff0fL) == 0x00300500L
 
     private fun u32be(value: Int): ByteArray = byteArrayOf(
         (value ushr 24).toByte(), (value ushr 16).toByte(),
