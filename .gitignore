@@ -4,3 +4,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Generated Android host executables; rebuilt by tools/build-android-host-probe.sh
+app/src/main/jniLibs/**/*.so
