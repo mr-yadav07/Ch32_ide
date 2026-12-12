@@ -1,16 +1,17 @@
 # Engineering roadmap
 
-See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence and exit criteria and [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) for architecture decisions.
+See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence and exit criteria, [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) for architecture decisions, and [ANDROID_TOOLCHAIN.md](ANDROID_TOOLCHAIN.md) for the compiler port.
 
 ## M0 — Stable Android baseline
 - [x] Align Kotlin package and Android namespace.
-- [x] Pass clean Gradle debug build (run #16).
+- [x] Pass clean Gradle debug build.
 - [ ] Pin Gradle wrapper and CI dependencies.
 
-## M1 — Android-native host compiler feasibility (critical path)
-- [x] Add NDK-built Android arm64 executable packaging probe.
-- [ ] Verify the packaged probe actually runs on the Realme C55.
-- [ ] Build and package Android-Bionic CH32-aware Clang/LLD/objcopy host tools.
+## M1 — Android-native compiler feasibility (critical path)
+- [x] Build and package NDK-built Android ARM64 executable probe.
+- [x] Install and execute the probe on the actual Realme C55.
+- [ ] Build Android-Bionic CH32-aware Clang/LLD/objcopy host tools.
+- [ ] Launch clang on the phone and validate its runtime dependencies.
 - [ ] Prove offline RV32EC/ILP32E compile/link on the phone.
 - [ ] Produce and validate ELF, HEX, BIN, map and memory report.
 
@@ -20,8 +21,9 @@ See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence and exit criteria an
 - [ ] Enforce Flash/RAM limits.
 
 ## M3 — WCH-LinkE integration
-- [ ] Android USB permission and file-descriptor bridge.
-- [ ] Validate physical WCH-LinkE descriptors and RISC-V mode.
+- [ ] Connect WCH-LinkE through USB OTG and confirm Android enumeration.
+- [ ] Implement USB permission and native file-descriptor bridge.
+- [ ] Validate physical probe descriptors and RISC-V mode.
 - [ ] Identify target, flash, readback-verify and reset/run.
 
 ## M4 — Usable IDE workflow
