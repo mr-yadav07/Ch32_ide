@@ -149,6 +149,7 @@ private fun CH32StudioApp() {
     var saving by remember { mutableStateOf(false) }
     var building by remember { mutableStateOf(false) }
     var firmwareReady by remember { mutableStateOf(false) }
+    var lastBuiltProject by remember { mutableStateOf<String?>(null) }
 
     fun report(message: String, status: String = "INFO") {
         output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(50000)
@@ -215,6 +216,48 @@ private fun CH32StudioApp() {
                 }
                 result.onSuccess { report("Build log exported.", "PASS") }
                     .onFailure { report("Log export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
+    val exportHexLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val builtProject = lastBuiltProject
+        if (uri != null && builtProject != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = File(context.filesDir, "build/$builtProject/firmware.hex")
+                        require(input.isFile) { "HEX file is no longer available." }
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { outputStream ->
+                            input.inputStream().use { it.copyTo(outputStream) }
+                        } ?: error("Could not open the destination file.")
+                    }
+                }
+                result.onSuccess { report("Intel HEX exported.", "PASS") }
+                    .onFailure { report("HEX export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
+    val exportBinLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val builtProject = lastBuiltProject
+        if (uri != null && builtProject != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = File(context.filesDir, "build/$builtProject/firmware.bin")
+                        require(input.isFile) { "BIN file is no longer available." }
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { outputStream ->
+                            input.inputStream().use { it.copyTo(outputStream) }
+                        } ?: error("Could not open the destination file.")
+                    }
+                }
+                result.onSuccess { report("Raw BIN exported.", "PASS") }
+                    .onFailure { report("BIN export failed: ${it.message}", "ERROR") }
             }
         }
     }
@@ -316,6 +359,8 @@ private fun CH32StudioApp() {
                     },
                     onExport = { exportSourceLauncher.launch("main.c") },
                     onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
+                    onExportHex = { exportHexLauncher.launch("firmware.hex") },
+                    onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
                         if (!store.saveSource(projectName, source)) {
                             report("Could not save source before build.", "ERROR")
@@ -328,6 +373,7 @@ private fun CH32StudioApp() {
                                         toolchain.buildProject(projectName, source)
                                     }
                                     firmwareReady = result.success
+                                    lastBuiltProject = if (result.success) projectName else null
                                     report(result.output, if (result.success) "PASS" else "ERROR")
                                     toolchainStatus = toolchain.checkInstalled().output
                                 } finally {
@@ -445,6 +491,8 @@ private fun EditorScreen(
     onSave: () -> Unit,
     onExport: () -> Unit,
     onCopySource: () -> Unit,
+    onExportHex: () -> Unit,
+    onExportBin: () -> Unit,
     onBuild: () -> Unit,
     onFlash: () -> Unit,
     onCopyAllOutput: () -> Unit,
@@ -520,9 +568,19 @@ private fun EditorScreen(
             ) { Text(if (building) "Building…" else "Build") }
             OutlinedButton(
                 onClick = onFlash,
-                enabled = firmwareReady,
+                enabled = false,
                 modifier = Modifier.weight(1f)
-            ) { Text("Flash") }
+            ) { Text("Flash (pending)") }
+        }
+        if (firmwareReady) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onExportHex, modifier = Modifier.weight(1f)) {
+                    Text("Export HEX")
+                }
+                OutlinedButton(onClick = onExportBin, modifier = Modifier.weight(1f)) {
+                    Text("Export BIN")
+                }
+            }
         }
 
         HorizontalDivider()
