@@ -36,7 +36,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         return try {
             openSession(device).use { session ->
                 val target = session.identifyTarget()
-                session.command(0x0d, byteArrayOf(0xff))
+                session.command(0x0d, byteArrayOf(0xff.toByte()))
                 Outcome(
                     true,
                     "WCH-LinkE connected. Probe firmware ${target.probeVersion}; " +
@@ -215,7 +215,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             }
         }
 
-        private fun command(commandId: Int, payload: ByteArray): ByteArray {
+        fun command(commandId: Int, payload: ByteArray): ByteArray {
             require(payload.size <= 60) { "WCH command payload too large." }
             val request = byteArrayOf(0x81.toByte(), commandId.toByte(), payload.size.toByte()) + payload
             val sent = connection.bulkTransfer(commandOut, request, request.size, USB_TIMEOUT_MS)
