@@ -1,0 +1,43 @@
+name: CH32V003 RISC-V target feasibility
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'toolchain/probe/**'
+      - 'tools/test-ndk-riscv.sh'
+      - '.github/workflows/riscv-target-probe.yml'
+  pull_request:
+    paths:
+      - 'toolchain/probe/**'
+      - 'tools/test-ndk-riscv.sh'
+      - '.github/workflows/riscv-target-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  riscv-target-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Android NDK
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n1)"
+          test -x "$SDKMANAGER"
+          if [[ ! -d "$ANDROID_HOME/ndk/27.2.12479018" ]]; then
+            yes | "$SDKMANAGER" --install 'ndk;27.2.12479018'
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Compile and link RV32EC / ILP32E bare-metal image
+        run: bash tools/test-ndk-riscv.sh
+      - name: Upload target probe outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ch32v003-riscv-target-probe
+          path: build/ch32v003-target-probe/
+          if-no-files-found: error
