@@ -148,8 +148,13 @@ private fun CH32StudioApp() {
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var building by remember { mutableStateOf(false) }
-    var firmwareReady by remember { mutableStateOf(false) }
-    var lastBuiltProject by remember { mutableStateOf<String?>(null) }
+    var firmwareReady by remember {
+        mutableStateOf(
+            File(context.filesDir, "build/$projectName/firmware.hex").isFile &&
+                File(context.filesDir, "build/$projectName/firmware.bin").isFile
+        )
+    }
+    var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
 
     fun report(message: String, status: String = "INFO") {
         output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(50000)
@@ -337,6 +342,7 @@ private fun CH32StudioApp() {
                         source = store.loadSource(name)
                         firmwareReady = File(context.filesDir, "build/$name/firmware.hex").isFile &&
                             File(context.filesDir, "build/$name/firmware.bin").isFile
+                        lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
                         report("Opened project '$name'.", "INFO")
                     },
@@ -458,6 +464,8 @@ private fun CH32StudioApp() {
                             projectNames = store.listProjects()
                             projectName = created
                             source = store.loadSource(created)
+                            firmwareReady = false
+                            lastBuiltProject = null
                             report("Created project '$created'.", "PASS")
                         }
                         newProjectDialog = false
