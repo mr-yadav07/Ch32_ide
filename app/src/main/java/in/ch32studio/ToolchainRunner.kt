@@ -2,65 +2,428 @@ package com.ch32studio
 
 import android.content.Context
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/**
+ * CH32 Studio toolchain host.
+ *
+ * Executable tools are launched only from Android's APK-extracted
+ * nativeLibraryDir. Target-side runtime libraries and WCH SDK sources are
+ * copied as data into app-private storage and verified against SHA256SUMS.
+ */
 class ToolchainRunner(context: Context) {
     private val appContext = context.applicationContext
+    private val assets = appContext.assets
     private val nativeDir = File(appContext.applicationInfo.nativeLibraryDir).canonicalFile
-    private val hostProbe = File(nativeDir, HOST_PROBE_NAME)
+    private val hostProbe = executable(HOST_PROBE_NAME)
+    private val clang = executable(CLANG_NAME)
+    private val linker = executable(LLD_NAME)
+    private val linkerWrapper = executable(LLD_WRAPPER_NAME)
+    private val objcopy = executable(OBJCOPY_NAME)
+    private val sizeTool = executable(SIZE_NAME)
+    private val readelf = executable(READELF_NAME)
+    private val toolchainRoot = File(appContext.filesDir, "toolchain")
+    private val sdkRoot = File(toolchainRoot, "sdk/ch32v003")
 
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
 
+    private data class CommandResult(val exitCode: Int?, val output: String) {
+        val success: Boolean get() = exitCode == 0
+    }
+
     fun checkInstalled(): Result {
-        if (!hostProbe.isFile || !hostProbe.canExecute()) {
-            return Result(false, null, "Android ARM64 host probe is not packaged. The RISC-V compiler is not installed yet.")
+        val missing = listOf(
+            hostProbe, clang, linker, linkerWrapper, objcopy, sizeTool, readelf
+        ).filterNot { it.isFile && it.canExecute() }
+        if (missing.isNotEmpty()) {
+            return Result(false, null, "Missing APK-bundled native tools: " +
+                missing.joinToString { it.name } +
+                "\nInstall the compiler-enabled CH32 Studio APK.")
         }
-        return Result(false, null, "Android ARM64 native probe is packaged. The RISC-V compiler is still a separate pending milestone.")
+        val marker = runCatching { assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close(); true }
+            .getOrDefault(false)
+        if (!marker) {
+            return Result(false, null, "Native tools are packaged, but CH32 compiler data is missing from this APK.")
+        }
+        val sdkReady = File(toolchainRoot, "sdk/ch32v003/include/ch32v00x.h").isFile &&
+            File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile
+        return Result(
+            true,
+            0,
+            "PASS: Android ARM64 tool executables are packaged.\n" +
+                "CH32-aware Clang/LLD: present\n" +
+                "Target: RV32EC + Zicsr / ILP32E\n" +
+                "Target SDK/runtime data: " + if (sdkReady) "extracted and present" else "packaged; extraction on first build"
+        )
+    }
+
+    /** Execute the small diagnostic binary and then verify that Clang accepts the exact MCU ABI. */
+    fun runHostProbe(): Result {
+        val probe = runCommand(
+            hostProbe,
+            listOf("--ch32-probe"),
+            appContext.cacheDir,
+            timeoutSeconds = 12
+        )
+        if (!probe.success) {
+            return Result(false, probe.exitCode, "Native host probe failed.\n" + probe.output)
+        }
+
+        val install = ensureToolchainAssets()
+        if (!install.success) return install
+
+        val testDir = File(appContext.cacheDir, "ch32-abi-check").apply { mkdirs() }
+        val source = File(testDir, "abi-check.c")
+        source.writeText("volatile unsigned int test_value; int main(void) { return (int)test_value; }\n")
+        val objectFile = File(testDir, "abi-check.o")
+        val compile = runCommand(
+            clang,
+            compilerBaseArgs() + listOf("-c", source.absolutePath, "-o", objectFile.absolutePath),
+            testDir,
+            timeoutSeconds = 30
+        )
+        val combined = buildString {
+            append(probe.output)
+            append("\nCompiler ABI check:\n")
+            append(compile.output)
+        }
+        return Result(compile.success, compile.exitCode, if (compile.success) {
+            "PASS: Android ARM64 executable launched.\n" +
+                "PASS: bundled Clang accepts RV32EC/ILP32E and produced an object file.\n" +
+                combined
+        } else {
+            "FAIL: Android host probe passed but compiler ABI check failed.\n$combined"
+        })
     }
 
     /**
-     * Runs only an APK-bundled executable from Android installed native library directory.
-     * Never copy executable tools into filesDir, cacheDir or external storage.
+     * Compile the current editor source together with the pinned WCH startup,
+     * clock initialisation and RCC implementation, then generate ELF/HEX/BIN.
      */
-    fun runHostProbe(): Result {
+    fun buildProject(projectName: String, source: String): Result {
+        if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
+            return Result(false, null, "Invalid project name.")
+        }
+        val installed = ensureToolchainAssets()
+        if (!installed.success) return installed
+
         return try {
-            val executable = hostProbe.canonicalFile
-            if (executable.parentFile != nativeDir) {
-                return Result(false, null, "Refusing to run a tool outside nativeLibraryDir.")
+            val projectRoot = File(appContext.filesDir, "build/$projectName").canonicalFile
+            val buildBase = File(appContext.filesDir, "build").canonicalFile
+            if (projectRoot.parentFile != buildBase) {
+                return Result(false, null, "Refusing to build outside the app-private build directory.")
             }
-            if (!executable.isFile || !executable.canExecute()) {
-                return Result(false, null, "Packaged ARM64 probe is missing or not executable.")
+            projectRoot.mkdirs()
+
+            val sourceFile = File(projectRoot, "main.c")
+            atomicWrite(sourceFile, source)
+            val common = compilerBaseArgs()
+            val sdkInclude = File(sdkRoot, "include").absolutePath
+            val startup = File(sdkRoot, "startup/startup_ch32v00x.S")
+            val system = File(sdkRoot, "system/system_ch32v00x.c")
+            val rcc = File(sdkRoot, "peripheral/ch32v00x_rcc.c")
+            val linkerScript = File(sdkRoot, "linker/ch32v003f4p6.ld")
+            val required = listOf(startup, system, rcc, linkerScript, File(sdkInclude, "ch32v00x.h"))
+            val missing = required.filterNot { it.isFile }
+            if (missing.isNotEmpty()) {
+                return Result(false, null, "WCH target SDK files missing: " + missing.joinToString { it.path })
             }
 
-            val logFile = File(appContext.cacheDir, "ch32-host-probe.log")
-            val process = ProcessBuilder(executable.absolutePath, "--ch32-probe")
+            val log = StringBuilder()
+            fun compileObject(name: String, input: File, output: File): CommandResult {
+                val result = runCommand(
+                    clang,
+                    common + listOf("-I$sdkInclude", "-c", input.absolutePath, "-o", output.absolutePath),
+                    projectRoot,
+                    timeoutSeconds = 45
+                )
+                log.append("\n[$name]\n").append(result.output)
+                return result
+            }
+
+            val startupObj = File(projectRoot, "startup.o")
+            val mainObj = File(projectRoot, "main.o")
+            val systemObj = File(projectRoot, "system.o")
+            val rccObj = File(projectRoot, "rcc.o")
+            val objects = listOf(
+                Triple("WCH startup", startup, startupObj),
+                Triple("Project main.c", sourceFile, mainObj),
+                Triple("WCH SystemInit", system, systemObj),
+                Triple("WCH RCC driver", rcc, rccObj)
+            )
+            for ((label, input, output) in objects) {
+                val result = compileObject(label, input, output)
+                if (!result.success) {
+                    return Result(false, result.exitCode, "BUILD FAILED: $label\n$log")
+                }
+            }
+
+            val elf = File(projectRoot, "firmware.elf")
+            val map = File(projectRoot, "firmware.map")
+            val linkArgs = common + listOf(
+                "-I$sdkInclude",
+                "-nostdlib",
+                "-fuse-ld=lld",
+                "--ld-path=${linkerWrapper.absolutePath}",
+                "-Wl,-T,${linkerScript.absolutePath}",
+                "-Wl,--gc-sections",
+                "-Wl,--build-id=none",
+                "-Wl,-Map,${map.absolutePath}",
+                startupObj.absolutePath,
+                mainObj.absolutePath,
+                systemObj.absolutePath,
+                rccObj.absolutePath,
+                "-lc",
+                "-lclang_rt.builtins",
+                "-o",
+                elf.absolutePath
+            )
+            val link = runCommand(
+                clang,
+                linkArgs,
+                projectRoot,
+                timeoutSeconds = 60,
+                extraEnvironment = mapOf("CH32_LLD_REAL" to linker.absolutePath)
+            )
+            log.append("\n[Link]\n").append(link.output)
+            if (!link.success || !elf.isFile || elf.length() == 0L) {
+                return Result(false, link.exitCode, "LINK FAILED\n$log")
+            }
+
+            val hex = File(projectRoot, "firmware.hex")
+            val bin = File(projectRoot, "firmware.bin")
+            val hexResult = runCommand(
+                objcopy, listOf("-O", "ihex", elf.absolutePath, hex.absolutePath),
+                projectRoot, timeoutSeconds = 30
+            )
+            log.append("\n[ELF to Intel HEX]\n").append(hexResult.output)
+            if (!hexResult.success || !hex.isFile || hex.length() == 0L) {
+                return Result(false, hexResult.exitCode, "HEX export failed.\n$log")
+            }
+
+            val binResult = runCommand(
+                objcopy, listOf("-O", "binary", elf.absolutePath, bin.absolutePath),
+                projectRoot, timeoutSeconds = 30
+            )
+            log.append("\n[ELF to BIN]\n").append(binResult.output)
+            if (!binResult.success || !bin.isFile || bin.length() == 0L || bin.length() > 16L * 1024L) {
+                return Result(false, binResult.exitCode, "BIN export failed or exceeded the 16 KB Flash limit.\n$log")
+            }
+
+            val header = runCommand(
+                readelf, listOf("--file-header", elf.absolutePath),
+                projectRoot, timeoutSeconds = 15
+            )
+            log.append("\n[ELF header]\n").append(header.output)
+            if (!header.success || !header.output.contains("ELF32") ||
+                !header.output.contains("RISC-V", ignoreCase = true)) {
+                return Result(false, header.exitCode, "ELF header validation failed.\n$log")
+            }
+
+            val size = runCommand(sizeTool, listOf(elf.absolutePath), projectRoot, timeoutSeconds = 15)
+            log.append("\n[Memory usage]\n").append(size.output)
+            if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
+
+            Result(
+                true,
+                0,
+                "BUILD SUCCESS\n" +
+                    "Target: CH32V003F4P6 / RV32EC / ILP32E\n" +
+                    "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
+                    "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
+                    "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
+                    "BIN: ${bin.absolutePath} (${bin.length()} bytes)\n" +
+                    "MAP: ${map.absolutePath}\n" +
+                    log.toString()
+            )
+        } catch (error: Exception) {
+            Result(false, null, "Build failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
+
+    private fun compilerBaseArgs(): List<String> = listOf(
+        "--target=riscv32-unknown-elf",
+        "-march=rv32ec_zicsr",
+        "-mabi=ilp32e",
+        "-Oz",
+        "-g0",
+        "-ffreestanding",
+        "-fno-builtin",
+        "-fno-common",
+        "-fno-stack-protector",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables",
+        "--sysroot=${File(toolchainRoot, "lib/clang-runtimes").absolutePath}",
+        "--resource-dir=${File(toolchainRoot, "lib/clang/23.1.7").absolutePath}"
+    )
+
+    private fun ensureToolchainAssets(): Result {
+        return try {
+            val manifest = "toolchain/SHA256SUMS"
+            assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close()
+            assets.open(manifest).close()
+            val staging = File(appContext.filesDir, "toolchain-installing")
+            if (staging.exists()) staging.deleteRecursively()
+            staging.mkdirs()
+            copyAssetTree("toolchain", staging)
+            val verification = verifyChecksums(staging)
+            if (!verification.success) {
+                staging.deleteRecursively()
+                return verification
+            }
+            val sdkHeader = File(staging, "sdk/ch32v003/include/ch32v00x.h")
+            val runtimeManifest = File(staging, "lib/clang-runtimes/multilib.yaml")
+            if (!sdkHeader.isFile || !runtimeManifest.isFile) {
+                staging.deleteRecursively()
+                return Result(false, null, "Toolchain package is incomplete: WCH SDK or RV32EC multilib is missing.")
+            }
+            if (toolchainRoot.exists() && !toolchainRoot.deleteRecursively()) {
+                staging.deleteRecursively()
+                return Result(false, null, "Could not replace the previous toolchain data.")
+            }
+            if (!staging.renameTo(toolchainRoot)) {
+                staging.deleteRecursively()
+                return Result(false, null, "Could not install toolchain data into app-private storage.")
+            }
+            Result(true, 0, "PASS: offline target SDK and runtime data installed and SHA-256 verified.")
+        } catch (error: Exception) {
+            Result(false, null, "Toolchain data installation failed: ${error.message}")
+        }
+    }
+
+    private fun copyAssetTree(assetPath: String, target: File) {
+        val children = assets.list(assetPath) ?: emptyArray()
+        if (children.isNotEmpty()) {
+            if (!target.exists() && !target.mkdirs()) error("Could not create ${target.path}")
+            for (child in children) {
+                copyAssetTree("$assetPath/$child", File(target, child))
+            }
+            return
+        }
+
+        try {
+            assets.open(assetPath).use { input ->
+                target.parentFile?.mkdirs()
+                FileOutputStream(target).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
+            }
+        } catch (_: FileNotFoundException) {
+            if (!target.exists() && !target.mkdirs()) error("Could not create ${target.path}")
+        }
+    }
+
+    private fun verifyChecksums(root: File): Result {
+        val manifest = File(root, "SHA256SUMS")
+        if (!manifest.isFile) return Result(false, null, "Toolchain SHA256SUMS manifest is missing.")
+        val lines = manifest.readLines()
+        if (lines.isEmpty()) return Result(false, null, "Toolchain SHA256SUMS manifest is empty.")
+        for (line in lines) {
+            val match = Regex("^([a-fA-F0-9]{64})\\s+\\*?(.*)$").matchEntire(line.trim())
+                ?: return Result(false, null, "Malformed checksum manifest entry.")
+            val expected = match.groupValues[1].lowercase()
+            val relative = match.groupValues[2].removePrefix("./")
+            if (relative.isBlank() || relative.contains("..") || relative.startsWith("/")) {
+                return Result(false, null, "Unsafe path in toolchain checksum manifest.")
+            }
+            val file = File(root, relative).canonicalFile
+            if (!file.toPath().startsWith(root.canonicalFile.toPath()) || !file.isFile) {
+                return Result(false, null, "Missing or unsafe toolchain data file: $relative")
+            }
+            val actual = sha256(file)
+            if (actual != expected) return Result(
+                false, null, "SHA-256 mismatch for $relative (expected $expected, got $actual)."
+            )
+        }
+        return Result(true, 0, "Toolchain file hashes verified (${lines.size} files).")
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun runCommand(
+        executable: File,
+        arguments: List<String>,
+        workingDirectory: File,
+        timeoutSeconds: Long,
+        extraEnvironment: Map<String, String> = emptyMap()
+    ): CommandResult {
+        val safeExecutable = executable.canonicalFile
+        if (safeExecutable.parentFile != nativeDir || !safeExecutable.isFile || !safeExecutable.canExecute()) {
+            return CommandResult(null, "Refusing to execute an unbundled or non-executable tool: ${executable.path}")
+        }
+        val logFile = File(workingDirectory, "command-${System.nanoTime()}.log")
+        return try {
+            val process = ProcessBuilder(listOf(safeExecutable.absolutePath) + arguments)
+                .directory(workingDirectory)
                 .redirectErrorStream(true)
                 .redirectOutput(logFile)
                 .apply {
                     environment()["TMPDIR"] = appContext.cacheDir.absolutePath
                     environment()["HOME"] = appContext.filesDir.absolutePath
+                    environment()["CH32_TOOLCHAIN_ROOT"] = toolchainRoot.absolutePath
+                    environment().putAll(extraEnvironment)
                 }
                 .start()
-
-            if (!process.waitFor(12, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return Result(false, null, "Native probe timed out after 12 seconds.")
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroy()
+                if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+                return CommandResult(null, "Timed out after $timeoutSeconds seconds.")
             }
-
-            val exitCode = process.exitValue()
-            val output = if (logFile.isFile) logFile.readText().trim() else "(no output)"
-            val status = if (exitCode == 0) {
-                "PASS: APK-bundled ARM64 executable launched from nativeLibraryDir.\n$output"
-            } else {
-                "FAIL: native probe exited with code $exitCode.\n$output"
-            }
-            Result(exitCode == 0, exitCode, status)
+            val output = if (logFile.isFile) logFile.readText().takeLast(30000) else "(no output)"
+            logFile.delete()
+            CommandResult(process.exitValue(), output)
         } catch (error: Exception) {
-            Result(false, null, "Native probe could not run: ${error.javaClass.simpleName}: ${error.message}")
+            CommandResult(null, "Could not run ${executable.name}: ${error.javaClass.simpleName}: ${error.message}")
         }
     }
 
+    private fun atomicWrite(target: File, value: String) {
+        target.parentFile?.mkdirs()
+        val temporary = File(target.parentFile, target.name + ".tmp")
+        FileOutputStream(temporary).use { stream ->
+            stream.write(value.toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+        }
+        try {
+            java.nio.file.Files.move(
+                temporary.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            java.nio.file.Files.move(
+                temporary.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+        }
+    }
+
+    private fun executable(name: String) = File(nativeDir, name)
+
     companion object {
         private const val HOST_PROBE_NAME = "libch32-host-probe.so"
+        private const val CLANG_NAME = "libch32clang.so"
+        private const val LLD_NAME = "libch32ldlld.so"
+        private const val LLD_WRAPPER_NAME = "libch32ldwrapper.so"
+        private const val OBJCOPY_NAME = "libch32objcopy.so"
+        private const val SIZE_NAME = "libch32size.so"
+        private const val READELF_NAME = "libch32readelf.so"
     }
 }
