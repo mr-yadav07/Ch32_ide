@@ -1,4 +1,4 @@
-package in.ch32studio
+package com.ch32studio
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
