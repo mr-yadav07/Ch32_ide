@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ch32-studio-${{ github.ref }}
+  group: ch32-studio-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +27,9 @@ jobs:
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n1)"
           test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --install "ndk;27.2.12479018"
+          if [[ ! -d "$ANDROID_HOME/ndk/27.2.12479018" ]]; then
+            yes | "$SDKMANAGER" --install "ndk;27.2.12479018"
+          fi
           test -d "$ANDROID_HOME/ndk/27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Build Android arm64 host probe
