@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbDeviceConnection
 import android.os.Build
 
 /**
@@ -47,7 +48,7 @@ class UsbProbeRepository(context: Context) {
                     append("  VID=%04X PID=%04X".format(device.vendorId, device.productId))
                     device.manufacturerName?.let { append("\nManufacturer: $it") }
                     device.productName?.let { append("\nProduct: $it") }
-                    device.serialNumber?.let { append("\nSerial: $it") }
+                    runCatching { device.serialNumber }.getOrNull()?.let { append("\nSerial: $it") }
                 }
                 DeviceInfo(
                     device = device,
@@ -58,6 +59,10 @@ class UsbProbeRepository(context: Context) {
             }
 
     fun hasPermission(device: UsbDevice): Boolean = manager.hasPermission(device)
+
+    /** Opens a connection only after Android has granted USB permission. */
+    fun openConnection(device: UsbDevice): UsbDeviceConnection? =
+        if (manager.hasPermission(device)) manager.openDevice(device) else null
 
     /**
      * Ask Android to show the USB permission prompt. The callback is invoked
