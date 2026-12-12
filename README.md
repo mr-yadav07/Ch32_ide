@@ -14,9 +14,9 @@ Native Android IDE project for WCH CH32 microcontrollers.
 - [x] Kotlin + Jetpack Compose Android shell.
 - [x] CH32V003F4P6 target label.
 - [x] USB device enumeration through Android USB Host API.
-- [x] NDK-built Android ARM64 host executable probe and in-app execution test.
+- [x] NDK-built Android ARM64 host executable probe.
 - [x] CI checks ELF architecture and APK packaging.
-- [ ] Verify native probe execution on Realme C55.
+- [x] Probe successfully executed on the Realme C55.
 - [ ] Build and bundle Android-Bionic CH32-aware RISC-V compiler/linker/objcopy.
 - [ ] Complete CH32V003 startup/linker/header/runtime package.
 - [ ] WCH-LinkE Android USB transport and flash/verify flow.
@@ -38,4 +38,4 @@ gradle :app:assembleDebug
 
 GitHub Actions builds and uploads the debug APK artifact.
 
-**Status:** native executable packaging feasibility probe added. The RISC-V compiler and WCH-LinkE flash engine are not yet implemented or hardware-validated.
+**Status:** Android ARM64 native execution is verified on the target phone. The RISC-V compiler and WCH-LinkE flash engine are not yet implemented or hardware-validated.
