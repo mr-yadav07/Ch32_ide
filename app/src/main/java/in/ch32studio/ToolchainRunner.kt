@@ -165,6 +165,7 @@ class ToolchainRunner(context: Context) {
             val map = File(projectRoot, "firmware.map")
             val linkArgs = common + listOf(
                 "-I$sdkInclude",
+                "-L${File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib").absolutePath}",
                 "-nostdlib",
                 "-fuse-ld=lld",
                 "--ld-path=${linkerWrapper.absolutePath}",
@@ -264,7 +265,6 @@ class ToolchainRunner(context: Context) {
         // this directory as --sysroot: it is a Clang multilib bundle, not a
         // conventional sysroot. Resolve the selected CH32V003 multilib explicitly.
         "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
-        "-L${File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib").absolutePath}",
         "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
     )
 
