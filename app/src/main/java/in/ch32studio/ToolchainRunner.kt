@@ -1,4 +1,4 @@
-package in.ch32studio
+package com.ch32studio
 
 import android.content.Context
 import java.io.File
