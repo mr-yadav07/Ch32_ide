@@ -1,15 +1,17 @@
 # Engineering roadmap
 
-See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence, architecture and exit criteria and [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) for decisions.
+See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence and exit criteria and [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) for architecture decisions.
 
 ## M0 — Stable Android baseline
-- [ ] Align package/namespace declarations.
-- [ ] Pass clean Gradle debug build.
+- [x] Align Kotlin package and Android namespace.
+- [x] Pass clean Gradle debug build (run #16).
 - [ ] Pin Gradle wrapper and CI dependencies.
 
-## M1 — Android-native compiler feasibility (critical path)
-- [ ] Replace ProcessBuilder/extracted-binary design with JNI compiler library.
-- [ ] Prove offline RV32EC/ILP32E compile/link on Realme C55.
+## M1 — Android-native host compiler feasibility (critical path)
+- [x] Add NDK-built Android arm64 executable packaging probe.
+- [ ] Verify the packaged probe actually runs on the Realme C55.
+- [ ] Build and package Android-Bionic CH32-aware Clang/LLD/objcopy host tools.
+- [ ] Prove offline RV32EC/ILP32E compile/link on the phone.
 - [ ] Produce and validate ELF, HEX, BIN, map and memory report.
 
 ## M2 — CH32V003F4P6 target package
