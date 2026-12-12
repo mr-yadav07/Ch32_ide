@@ -11,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,14 +28,16 @@ private fun CH32StudioApp() {
     val context = LocalContext.current
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
+    val scope = rememberCoroutineScope()
     var source by remember {
         mutableStateOf(
             "#include <ch32v00x.h>\n\nint main(void) {\n    // CH32V003 firmware\n    while (1) {\n    }\n}\n"
         )
     }
-    var log by remember { mutableStateOf("Ready. Scan USB to inspect connected devices.") }
+    var log by remember { mutableStateOf("Ready. Scan USB or run the packaged native-tool test.") }
     var devices by remember { mutableStateOf(usb.devices()) }
     var toolchainStatus by remember { mutableStateOf(toolchain.checkInstalled().output) }
+    var probeRunning by remember { mutableStateOf(false) }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold(topBar = { TopAppBar(title = { Text("CH32 Studio") }) }) { padding ->
@@ -47,16 +52,24 @@ private fun CH32StudioApp() {
                         label = { Text("WCH-LinkE") })
                 }
 
-                Text("Local toolchain", style = MaterialTheme.typography.titleSmall)
+                Text("Android native tool", style = MaterialTheme.typography.titleSmall)
                 Text(toolchainStatus, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = {
-                    toolchainStatus = toolchain.checkInstalled().output
-                }) { Text("Check compiler") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        toolchainStatus = toolchain.checkInstalled().output
+                    }) { Text("Check package") }
+                    Button(enabled = !probeRunning, onClick = {
+                        probeRunning = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { toolchain.runHostProbe() }
+                            log = result.output
+                            toolchainStatus = toolchain.checkInstalled().output
+                            probeRunning = false
+                        }
+                    }) { Text(if (probeRunning) "Testing..." else "Run native test") }
+                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("USB devices", style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = {
                         devices = usb.devices()
@@ -89,13 +102,10 @@ private fun CH32StudioApp() {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        val check = toolchain.checkInstalled()
-                        log = if (check.success) {
-                            "Compiler is present, but project linker/startup package and build integration must be configured before compiling."
-                        } else check.output
-                    }) { Text("Build check") }
+                        log = "RISC-V compilation is not enabled yet. The next gate is the Android-native compiler package."
+                    }) { Text("Build") }
                     OutlinedButton(onClick = {
-                        log = "Flash is not enabled yet. USB enumeration is available; WCH-LinkE protocol and hardware verification remain pending."
+                        log = "Flash is not enabled yet. WCH-LinkE protocol and physical hardware verification remain pending."
                     }) { Text("Flash") }
                 }
                 Text("Output", style = MaterialTheme.typography.titleSmall)
