@@ -131,6 +131,7 @@ private fun CH32StudioApp() {
     val store = remember { ProjectStore(context) }
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
+    val programmer = remember { WchLinkEProgrammer(usb) }
     val scope = rememberCoroutineScope()
 
     var tab by remember { mutableStateOf(StudioTab.EDITOR) }
@@ -145,15 +146,15 @@ private fun CH32StudioApp() {
     var devices by remember { mutableStateOf(usb.devices()) }
     var toolchainStatus by remember { mutableStateOf(toolchain.checkInstalled().output) }
     var probeRunning by remember { mutableStateOf(false) }
+    var identifyingTarget by remember { mutableStateOf(false) }
+    var identifiedTarget by remember { mutableStateOf<WchLinkEProgrammer.TargetIdentity?>(null) }
+    var identifiedDevice by remember { mutableStateOf<android.hardware.usb.UsbDevice?>(null) }
+    var flashConfirmation by remember { mutableStateOf(false) }
+    var flashing by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var building by remember { mutableStateOf(false) }
-    var firmwareReady by remember {
-        mutableStateOf(
-            File(context.filesDir, "build/$projectName/firmware.hex").isFile &&
-                File(context.filesDir, "build/$projectName/firmware.bin").isFile
-        )
-    }
+    var firmwareReady by remember { mutableStateOf(toolchain.verifyBuiltFirmware(projectName, source).success) }
     var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
 
     fun report(message: String, status: String = "INFO") {
@@ -174,6 +175,8 @@ private fun CH32StudioApp() {
                 }
                 imported.onSuccess { text ->
                     source = text
+                    firmwareReady = false
+                    lastBuiltProject = null
                     saving = true
                     val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, text) }
                     saving = false
@@ -331,17 +334,19 @@ private fun CH32StudioApp() {
                     projectMenuExpanded = projectMenu,
                     onProjectMenuChange = { projectMenu = it },
                     source = source,
-                    onSourceChange = { source = it },
+                    onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
+                    flashing = flashing,
                     output = output,
                     outputStatus = outputStatus,
                     saving = saving,
                     building = building,
                     firmwareReady = firmwareReady,
+                    targetIdentified = identifiedTarget != null,
+                    flashing = flashing,
                     onSelectProject = { name ->
                         projectName = name
                         source = store.loadSource(name)
-                        firmwareReady = File(context.filesDir, "build/$name/firmware.hex").isFile &&
-                            File(context.filesDir, "build/$name/firmware.bin").isFile
+                        firmwareReady = toolchain.verifyBuiltFirmware(name, source).success
                         lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
                         report("Opened project '$name'.", "INFO")
@@ -403,6 +408,8 @@ private fun CH32StudioApp() {
                     devices = devices,
                     scanning = scanning,
                     onScan = {
+                        identifiedTarget = null
+                        identifiedDevice = null
                         scanning = true
                         scope.launch {
                             devices = withContext(Dispatchers.IO) { usb.devices() }
@@ -411,6 +418,8 @@ private fun CH32StudioApp() {
                         }
                     },
                     onRequestPermission = { device ->
+                        identifiedTarget = null
+                        identifiedDevice = null
                         usb.requestPermission(device) { granted ->
                             devices = usb.devices()
                             report(
