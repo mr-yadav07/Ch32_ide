@@ -12,10 +12,10 @@ Reason: Android security guidance permits execution of binary code embedded in t
 Prototype the CH32-aware ch32rv-toolchain LLVM/Clang fork as Android arm64 host executables built against Bionic. The published Linux ARM64 release is glibc-based and cannot be treated as an Android binary. Use its CH32 RV32EC/ILP32E and XW runtime support, pin the upstream revision, and prove it on the Realme C55. xPack GCC 15.2 remains a comparison candidate because it offers RV32EC/ILP32E multilib but does not publish a ready Android host build.
 
 ## D-004 — WCH-LinkE
-Prototype minichlink/libusb for compact C code and use wlink as a protocol/reference implementation. wlink documents CH32V003F4P6 flashing but currently labels itself not production-ready. Android transport still requires implementation and hardware testing.
+Use the pinned ch32-rs/wlink protocol and CH32V003 flash-loader data as the reference; implement the Android USB transport with UsbDeviceConnection. The app restricts use to WCH-LinkE RV mode and CH32V003F4P6, refuses protected/unknown target states, and verifies programmed data by readback. The upstream wlink project describes itself as not production-ready, and this Android adaptation remains unverified on physical hardware until the user's probe/MCU test passes.
 
 ## D-005 — Android USB
-UsbManager handles enumeration, permission and opening. Pass the open UsbDeviceConnection file descriptor to native code; validate the actual WCH-LinkE descriptors and endpoints.
+UsbManager handles enumeration, permission and opening. Use Android UsbDeviceConnection bulkTransfer directly for WCH-LinkE endpoints 0x01/0x81 (commands) and 0x02/0x82 (data), claim interface 0 only, and validate the observed vendor-specific interface class/subclass/protocol plus all bulk endpoint descriptors. Do not assume a single PID implies a supported mode.
 
 ## D-006 — Offline release
 All required native libraries/executables, target headers, startup, linker script, runtime, examples and licenses must ship with the offline installation. No mandatory runtime downloads.
