@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "in.ch32studio"
+    namespace = "com.ch32studio"
     compileSdk = 35
     defaultConfig {
         applicationId = "in.ch32studio"
