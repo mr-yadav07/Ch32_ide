@@ -130,7 +130,24 @@ tar -xzf "$LINUX_ARCHIVE" -C "$LINUX_TC"
 LINUX_TC="$LINUX_TC/ch32rv-toolchain"
 test -s "$LINUX_TC/lib/clang-runtimes/multilib.yaml"
 test -d "$LINUX_TC/lib/clang-runtimes/rv32ec/ilp32e/lib"
-test -d "$LINUX_TC/lib/clang/23.1.7/include"
+RUNTIME_LIB="$LINUX_TC/lib/clang-runtimes/rv32ec/ilp32e/lib"
+for library in libc.a libclang_rt.builtins.a; do
+  if [[ ! -s "$RUNTIME_LIB/$library" ]]; then
+    echo "Missing CH32V003 RV32EC runtime library: $RUNTIME_LIB/$library" >&2
+    find "$LINUX_TC/lib/clang-runtimes" -maxdepth 5 -type f -name '*.a' -print | sort >&2
+    exit 1
+  fi
+done
+
+# LLVM installs Clang builtin headers under the LLVM MAJOR version (23), not
+# the full package version (23.1.7). Use headers produced by this same Android
+# LLVM build rather than guessing a directory in the Linux runtime archive.
+CLANG_RESOURCE_DIR="$PREFIX/lib/clang/23"
+if [[ ! -s "$CLANG_RESOURCE_DIR/include/stddef.h" ]]; then
+  echo "Android Clang resource headers missing: $CLANG_RESOURCE_DIR/include" >&2
+  find "$PREFIX/lib/clang" -maxdepth 3 -type f -name stddef.h -print >&2 || true
+  exit 1
+fi
 
 # Package executables as APK-extracted native files. They are launched from
 # nativeLibraryDir, never copied to writable app data. Clang's headers and
@@ -150,7 +167,8 @@ WRAPPER_CC="$NDK_BIN/aarch64-linux-android26-clang"
 rm -rf "$ASSETS/lib"
 mkdir -p "$ASSETS/lib"
 cp -a "$LINUX_TC/lib/clang-runtimes" "$ASSETS/lib/"
-cp -a "$LINUX_TC/lib/clang/23.1.7" "$ASSETS/lib/clang/"
+mkdir -p "$ASSETS/lib/clang"
+cp -a "$CLANG_RESOURCE_DIR" "$ASSETS/lib/clang/"
 cp -a "$LINUX_TC/licenses" "$ASSETS/"
 cp "$LINUX_TC/LICENSE.TXT" "$ASSETS/LICENSE.TXT"
 cp "$LINUX_TC/VERSION.txt" "$ASSETS/UPSTREAM_VERSION.txt"
