@@ -315,6 +315,16 @@ class ToolchainRunner(context: Context) {
             for (child in children) {
                 copyAssetTree("$assetPath/$child", File(target, child))
             }
+            // Android's asset packaging omits Clang's cuda_wrappers/__utility
+            // directory. The build stages that one directory as "utility";
+            // restore the exact LLVM resource-header path in app-private data.
+            if (assetPath == "toolchain/lib/clang/23/include/cuda_wrappers") {
+                val packaged = File(target, "utility")
+                val restored = File(target, "__utility")
+                if (packaged.isDirectory && !restored.exists()) {
+                    packaged.copyRecursively(restored, overwrite = false)
+                }
+            }
             return
         }
 
