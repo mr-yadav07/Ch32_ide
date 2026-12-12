@@ -10,6 +10,7 @@
 * microcontroller manufactured by Nanjing Qinheng Microelectronics.
 *******************************************************************************/
 #include <ch32v00x.h>
+#include <ch32v00x_rcc.h>
 
 /* 
 * Uncomment the line corresponding to the desired System clock (SYSCLK) frequency (after 
@@ -22,7 +23,7 @@
 //#define SYSCLK_FREQ_48MHZ_HSI   48000000
 //#define SYSCLK_FREQ_8MHz_HSE    8000000
 //#define SYSCLK_FREQ_24MHz_HSE   HSE_VALUE
-#define SYSCLK_FREQ_48MHz_HSE   48000000
+#define SYSCLK_FREQ_24MHZ_HSI   HSI_VALUE /* Internal oscillator; no external crystal required. */
 
 /* Clock Definitions */
 #ifdef SYSCLK_FREQ_8MHz_HSI
