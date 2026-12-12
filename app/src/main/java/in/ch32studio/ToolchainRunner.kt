@@ -229,6 +229,16 @@ class ToolchainRunner(context: Context) {
             log.append("\n[Memory usage]\n").append(size.output)
             if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
 
+            File(projectRoot, ".ch32-build-manifest").writeText(
+                "format=1\n" +
+                    "target=CH32V003F4P6\n" +
+                    "flash_base=0x08000000\n" +
+                    "source_sha256=${sha256(sourceFile)}\n" +
+                    "elf_sha256=${sha256(elf)}\n" +
+                    "hex_sha256=${sha256(hex)}\n" +
+                    "bin_sha256=${sha256(bin)}\n"
+            )
+
             Result(
                 true,
                 0,
@@ -243,6 +253,44 @@ class ToolchainRunner(context: Context) {
             )
         } catch (error: Exception) {
             Result(false, null, "Build failed: ${error.javaClass.simpleName}: ${error.message}")
+        }
+    }
+
+    /** Verifies that firmware outputs still match the exact current editor source. */
+    fun verifyBuiltFirmware(projectName: String, source: String): Result {
+        if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
+            return Result(false, null, "Invalid project name.")
+        }
+        return try {
+            val root = File(appContext.filesDir, "build/$projectName").canonicalFile
+            val buildRoot = File(appContext.filesDir, "build").canonicalFile
+            if (root.parentFile != buildRoot) return Result(false, null, "Unsafe firmware path.")
+            val manifest = File(root, ".ch32-build-manifest")
+            if (!manifest.isFile) return Result(false, null, "No verified build manifest. Build the current source first.")
+            val fields = manifest.readLines().mapNotNull { line ->
+                val split = line.indexOf('=')
+                if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
+            }.toMap()
+            if (fields["format"] != "1" || fields["target"] != "CH32V003F4P6" || fields["flash_base"] != "0x08000000") {
+                return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
+            }
+            val sourceFile = File(root, "main.c")
+            val elf = File(root, "firmware.elf")
+            val hex = File(root, "firmware.hex")
+            val bin = File(root, "firmware.bin")
+            val sourceDigest = sha256(source.toByteArray(Charsets.UTF_8))
+            if (fields["source_sha256"] != sourceDigest || !sourceFile.isFile || sha256(sourceFile) != sourceDigest) {
+                return Result(false, null, "Editor source differs from the last successful build. Build again before flashing.")
+            }
+            for ((key, file) in listOf("elf_sha256" to elf, "hex_sha256" to hex, "bin_sha256" to bin)) {
+                if (!file.isFile || file.length() == 0L || fields[key] != sha256(file)) {
+                    return Result(false, null, "Firmware output integrity check failed: ${file.name}. Rebuild before flashing.")
+                }
+            }
+            if (bin.length() > 16L * 1024L) return Result(false, null, "Firmware exceeds the 16 KB Flash limit.")
+            Result(true, 0, "PASS: current source and ELF/HEX/BIN match the successful build manifest.")
+        } catch (error: Exception) {
+            Result(false, null, "Firmware verification failed: ${error.message}")
         }
     }
 
@@ -364,6 +412,11 @@ class ToolchainRunner(context: Context) {
             )
         }
         return Result(true, 0, "Toolchain file hashes verified (${lines.size} files).")
+    }
+
+    private fun sha256(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        return digest.digest(bytes).joinToString("") { "%02x".format(it) }
     }
 
     private fun sha256(file: File): String {
