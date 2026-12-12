@@ -317,10 +317,24 @@ private fun CH32StudioApp() {
                     onExport = { exportSourceLauncher.launch("main.c") },
                     onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
                     onBuild = {
-                        report(
-                            "BUILD NOT AVAILABLE\nThe Android ARM64 native execution test passed, but CH32-aware Clang/LLD, CH32V003 startup files and target runtime are not bundled yet. No firmware was produced.",
-                            "PENDING"
-                        )
+                        if (!store.saveSource(projectName, source)) {
+                            report("Could not save source before build.", "ERROR")
+                        } else {
+                            building = true
+                            firmwareReady = false
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        toolchain.buildProject(projectName, source)
+                                    }
+                                    firmwareReady = result.success
+                                    report(result.output, if (result.success) "PASS" else "ERROR")
+                                    toolchainStatus = toolchain.checkInstalled().output
+                                } finally {
+                                    building = false
+                                }
+                            }
+                        }
                     },
                     onFlash = {
                         report(
