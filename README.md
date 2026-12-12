@@ -1,41 +1,30 @@
 # CH32 Studio
 
-Native Android IDE project for WCH CH32 microcontrollers.
+Native Android IDE for WCH CH32 microcontrollers.
 
-**First release target:** CH32V003F4P6 on Android arm64-v8a (Realme C55), programmed through WCH-LinkE.
+**First target:** CH32V003F4P6 · Android arm64-v8a · WCH-LinkE · Realme C55 test device.
 
-## Product requirements
-- Local/offline C compilation; no cloud compiler.
-- Android-native ARM64 host tools bundled with the APK.
-- Local projects, ELF/HEX/BIN output and device-side flash verification.
-- No success status without verified compiler/programmer results.
+## Current verified capabilities
 
-## Current implementation
-- [x] Kotlin + Jetpack Compose Android shell.
-- [x] CH32V003F4P6 target label.
-- [x] USB device enumeration through Android USB Host API.
-- [x] NDK-built Android ARM64 host executable probe.
-- [x] CI checks ELF architecture and APK packaging.
-- [x] Probe successfully executed on the Realme C55.
-- [ ] Build and bundle Android-Bionic CH32-aware RISC-V compiler/linker/objcopy.
-- [ ] Complete CH32V003 startup/linker/header/runtime package.
-- [ ] WCH-LinkE Android USB transport and flash/verify flow.
-- [ ] Project manager, full editor and release APK.
+- [x] Offline Android-native Clang/LLD compiler package for RV32EC / ILP32E.
+- [x] WCH startup, SystemInit, RCC source and CH32V003F4P6 linker script.
+- [x] Local project/editor, source save/import/export and build diagnostics.
+- [x] ELF, Intel HEX and raw BIN generation.
+- [x] ELF32 / RISC-V / RVE validation and 16 KB Flash / 2 KB SRAM linker assertions.
+- [x] SHA-256 manifest binding the successful firmware outputs to the exact source file.
+- [x] Android USB enumeration and permission request.
+- [x] WCH-LinkE RV-mode protocol implementation, strict CH32V003F4P6 ID check, flash-protection preflight, flash-loader sequence and byte-for-byte readback verification.
 
-## Read before implementation
-- [Engineering plan](docs/ENGINEERING_PLAN.md)
-- [Technical decisions](docs/TECHNICAL_DECISIONS.md)
-- [Android toolchain architecture](docs/ANDROID_TOOLCHAIN.md)
-- [Hardware notes](docs/HARDWARE.md)
+The user has confirmed an offline build on the Realme C55: ELF 9,144 bytes, HEX 1,429 bytes, BIN 500 bytes; memory report 500 bytes text and 256 bytes BSS. This is device-tested compiler evidence.
 
-## Build
-Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9:
+## Hardware status
 
-```bash
-bash tools/build-android-host-probe.sh
-gradle :app:assembleDebug
-```
+**The WCH-LinkE transport and flash workflow are implemented but not yet physically validated.** The next test is to connect the probe to the intended CH32V003F4P6 board, grant USB access, identify the target, then perform a deliberately confirmed flash/readback test. CI cannot prove USB electrical/protocol behaviour.
 
-GitHub Actions builds and uploads the debug APK artifact.
+The app fails closed for wrong probe modes, unsupported probe variants, wrong chip IDs, protected Flash, modified/stale build outputs and readback mismatches. It does not automatically unprotect a target.
 
-**Status:** Android ARM64 native execution is verified on the target phone. The RISC-V compiler and WCH-LinkE flash engine are not yet implemented or hardware-validated.
+## Build and validation
+
+Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
+
+See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
