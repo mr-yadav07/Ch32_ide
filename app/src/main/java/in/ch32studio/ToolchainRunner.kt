@@ -219,8 +219,9 @@ class ToolchainRunner(context: Context) {
             )
             log.append("\n[ELF header]\n").append(header.output)
             if (!header.success || !header.output.contains("ELF32") ||
-                !header.output.contains("RISC-V", ignoreCase = true)) {
-                return Result(false, header.exitCode, "ELF header validation failed.\n$log")
+                !header.output.contains("RISC-V", ignoreCase = true) ||
+                !header.output.contains("RVE")) {
+                return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\n$log")
             }
 
             val size = runCommand(sizeTool, listOf(elf.absolutePath), projectRoot, timeoutSeconds = 15)
@@ -264,6 +265,12 @@ class ToolchainRunner(context: Context) {
 
     private fun ensureToolchainAssets(): Result {
         return try {
+            if (File(toolchainRoot, "SHA256SUMS").isFile &&
+                File(sdkRoot, "include/ch32v00x.h").isFile &&
+                verifyChecksums(toolchainRoot).success
+            ) {
+                return Result(true, 0, "PASS: previously installed toolchain data passed SHA-256 verification.")
+            }
             val manifest = "toolchain/SHA256SUMS"
             assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close()
             assets.open(manifest).close()
