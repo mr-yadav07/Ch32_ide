@@ -176,7 +176,6 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             }
 
             val paddedLength = ((firmware.size + 3) / 4) * 4
-            val paddedFirmware = firmware.copyOf(paddedLength)
             command(0x01, u32be(FLASH_BASE) + u32be(firmware.size))
             command(0x02, byteArrayOf(0x05)) // WriteFlashOP
             writeData(flashLoader, DATA_PACKET_SIZE)
@@ -209,8 +208,9 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
                 readback[i + 1] = readback[i + 2]
                 readback[i + 2] = second
             }
-            require(readback.contentEquals(paddedFirmware)) {
-                val mismatch = readback.indices.firstOrNull { readback[it] != paddedFirmware[it] } ?: 0
+            val verifiedBytes = readback.copyOf(firmware.size)
+            require(verifiedBytes.contentEquals(firmware)) {
+                val mismatch = firmware.indices.firstOrNull { readback[it] != firmware[it] } ?: 0
                 "Flash readback mismatch at offset 0x${mismatch.toString(16)}. Do not reset or disconnect; inspect the target."
             }
         }
