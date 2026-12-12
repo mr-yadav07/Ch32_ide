@@ -1,42 +1,20 @@
-# Android-native toolchain packaging
+# Android-native compiler integration
 
-CH32 Studio must execute a **native Android arm64-v8a** RISC-V cross-compiler. A Linux
-x86_64 or Linux ARM GNU/Linux executable is not an Android executable and must not be
-bundled as if it were one.
+Android security guidance states that apps targeting API 29+ cannot invoke exec() on executable files placed in the writable app-home directory. Do not copy Linux GCC/Clang executables to filesDir and launch them with ProcessBuilder.
 
-## Required tools
+Reference: https://developer.android.com/privacy-and-security/security-best-practices
 
-Place Android-compiled executables in the app's private toolchain directory at runtime:
+## Proposed design
+Build the CH32-aware compiler as an Android arm64 native library packaged inside the APK. Call compiler and linker entry points in-process through JNI. Headers, linker scripts, startup sources and runtime archives are data files and can be unpacked into app-private storage.
 
-- `bin/riscv-none-elf-gcc`
-- `bin/riscv-none-elf-objcopy`
+## Candidate
+https://github.com/ch32-riscv-ug/ch32rv-toolchain
 
-The application-side runner checks their presence and executable permission before use.
-The target compiler itself emits RV32EC firmware; the host executable runs on Android
-arm64-v8a. These are two different architectures and must not be confused.
+This fork provides CH32 runtime variants for rv32ec/ilp32e and rv32ec_xwchc/ilp32e and documents clang + lld bare-metal output. Its published host artifacts do not include Android. A custom Android arm64 build and on-device proof are required before adopting it.
 
-## Target support package
+## Comparison
+xPack GNU RISC-V Embedded GCC 15.2.0-1.1 includes rv32ec/ilp32e but its published Linux ARM64 package requires glibc 2.28+. It is not directly an Android app compiler.
+https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/blog/2025/10/23/riscv-none-elf-gcc-v15-2-0-1-released/
 
-The CH32V003F4P6 package must provide, at minimum:
-
-- a validated CH32V003 startup file and interrupt vector implementation;
-- linker script matching the selected chip's flash and SRAM map;
-- device headers and any required runtime libraries;
-- license texts and pinned upstream source revisions;
-- a known-good blink example and expected ELF/HEX output.
-
-Compiler flags in the initial runner use `-march=rv32ec -mabi=ilp32e`. Confirm these
-against the exact compiler build and CH32V003 support package before release.
-
-## Packaging gate
-
-Do not ship a placeholder, Linux-host executable, or binary downloaded at app runtime.
-A release build is blocked until the Android arm64 binaries, checksums, source revisions,
-licenses, and a clean-install offline build test are present.
-
-## USB / WCH-LinkE
-
-Android USB enumeration is implemented independently from programming. Enumeration
-does not prove that the programmer is recognized, in RISC-V mode, or compatible.
-The next stage must validate descriptors, interfaces, endpoints, permission handling,
-transport framing, and actual erase/program/verify operations on hardware.
+## Release gate
+The JNI library must load on Android 15, compile/link a known source offline, produce a valid RV32EC/ILP32E ELF and checked HEX/BIN, enforce target memory bounds and pass a clean-install network-disabled test.
