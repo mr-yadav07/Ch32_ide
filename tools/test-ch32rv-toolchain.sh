@@ -39,7 +39,7 @@ COMMON=(
   -I"$ROOT/toolchain/ch32v003/include"
   -I"$RUNTIME_INCLUDE"
   -L"$RUNTIME_LIB"
-  "--resource-dir=$CLANG_RESOURCE_DIR"
+  "-resource-dir=$CLANG_RESOURCE_DIR"
 )
 
 echo "Compiler:"
