@@ -100,7 +100,6 @@ private class ProjectStore(context: android.content.Context) {
     private fun writeAtomically(target: File, value: String): Boolean {
         return try {
             val temporary = File(target.parentFile, target.name + ".tmp")
-            temporary.writeText(value)
             java.io.FileOutputStream(temporary).use { stream ->
                 stream.write(value.toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
