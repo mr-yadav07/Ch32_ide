@@ -190,6 +190,8 @@ cp -a "$ROOT/toolchain/ch32v003/peripheral" "$ASSETS/sdk/ch32v003/"
 cp -a "$ROOT/toolchain/ch32v003/startup" "$ASSETS/sdk/ch32v003/"
 cp -a "$ROOT/toolchain/ch32v003/linker" "$ASSETS/sdk/ch32v003/"
 cp "$ROOT/toolchain/THIRD_PARTY_NOTICES.md" "$ASSETS/THIRD_PARTY_NOTICES.md"
+cp "$ROOT/toolchain/WLINK-LICENSE-MIT" "$ASSETS/WLINK-LICENSE-MIT"
+cp "$ROOT/toolchain/WLINK-LICENSE-APACHE" "$ASSETS/WLINK-LICENSE-APACHE"
 cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
 Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
 Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
