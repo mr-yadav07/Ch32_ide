@@ -255,16 +255,21 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         }
 
         private fun readDataExact(length: Int): ByteArray {
+            require(length > 0) { "WCH-LinkE data read length must be positive." }
             val result = ByteArray(length)
-            var offset = 0
-            while (offset < length) {
-                val requestLength = minOf(DATA_PACKET_SIZE, length - offset)
-                val packet = ByteArray(requestLength)
-                val received = connection.bulkTransfer(dataIn, packet, requestLength, USB_TIMEOUT_MS)
-                require(received > 0) { "WCH-LinkE data read timed out at $offset/$length bytes." }
-                require(received <= requestLength) { "WCH-LinkE returned an oversized data packet." }
-                System.arraycopy(packet, 0, result, offset, received)
-                offset += received
+            var bytesRead = 0
+            // Match wlink/libusb semantics: always request a complete 64-byte
+            // endpoint packet, accumulate actual bytes, then truncate to the
+            // requested logical length. This preserves short final USB packets
+            // and 4-byte acknowledgements without issuing undersized IN reads.
+            while (bytesRead < length) {
+                val packet = ByteArray(DATA_PACKET_SIZE)
+                val received = connection.bulkTransfer(dataIn, packet, packet.size, USB_TIMEOUT_MS)
+                require(received > 0) { "WCH-LinkE data read timed out at $bytesRead/$length bytes." }
+                require(received <= DATA_PACKET_SIZE) { "WCH-LinkE returned an oversized data packet." }
+                val copyLength = minOf(received, length - bytesRead)
+                System.arraycopy(packet, 0, result, bytesRead, copyLength)
+                bytesRead += received
             }
             return result
         }
