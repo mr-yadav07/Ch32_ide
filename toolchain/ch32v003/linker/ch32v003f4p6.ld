@@ -169,6 +169,12 @@ SECTIONS
 	    PROVIDE( _eusrstack = .);
 	} >RAM 
 	
+    /* CH32V003F4P6: 16 KiB Flash at alias 0x00000000, 2 KiB SRAM. */
+    ASSERT(_etext <= ORIGIN(FLASH) + LENGTH(FLASH), "CH32V003 Flash overflow in code")
+    ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH), "CH32V003 Flash overflow in .data")
+    ASSERT(LOADADDR(.highcode) + SIZEOF(.highcode) <= ORIGIN(FLASH) + LENGTH(FLASH), "CH32V003 Flash overflow in .highcode")
+    ASSERT(_ebss <= ORIGIN(RAM) + LENGTH(RAM) - __stack_size, "CH32V003 SRAM overflow: .data/.bss collide with stack")
+
 }
 
 
