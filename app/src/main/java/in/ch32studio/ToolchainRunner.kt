@@ -265,7 +265,7 @@ class ToolchainRunner(context: Context) {
         // conventional sysroot. Resolve the selected CH32V003 multilib explicitly.
         "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
         "-L${File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib").absolutePath}",
-        "--resource-dir=${File(toolchainRoot, "lib/clang/23.1.7").absolutePath}"
+        "--resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
     )
 
     private fun ensureToolchainAssets(): Result {
