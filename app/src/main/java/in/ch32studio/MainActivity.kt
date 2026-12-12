@@ -101,8 +101,23 @@ private class ProjectStore(context: android.content.Context) {
         return try {
             val temporary = File(target.parentFile, target.name + ".tmp")
             temporary.writeText(value)
-            if (target.exists() && !target.delete()) return false
-            temporary.renameTo(target)
+            java.io.FileOutputStream(temporary).use { stream ->
+                stream.write(value.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            true
         } catch (_: Exception) {
             false
         }
@@ -133,6 +148,8 @@ private fun CH32StudioApp() {
     var probeRunning by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var building by remember { mutableStateOf(false) }
+    var firmwareReady by remember { mutableStateOf(false) }
 
     fun report(message: String, status: String = "INFO") {
         output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(50000)
@@ -271,9 +288,13 @@ private fun CH32StudioApp() {
                     output = output,
                     outputStatus = outputStatus,
                     saving = saving,
+                    building = building,
+                    firmwareReady = firmwareReady,
                     onSelectProject = { name ->
                         projectName = name
                         source = store.loadSource(name)
+                        firmwareReady = File(context.filesDir, "build/$name/firmware.hex").isFile &&
+                            File(context.filesDir, "build/$name/firmware.bin").isFile
                         projectMenu = false
                         report("Opened project '$name'.", "INFO")
                     },
@@ -403,6 +424,8 @@ private fun EditorScreen(
     output: String,
     outputStatus: String,
     saving: Boolean,
+    building: Boolean,
+    firmwareReady: Boolean,
     onSelectProject: (String) -> Unit,
     onNewProject: () -> Unit,
     onImport: () -> Unit,
@@ -477,8 +500,16 @@ private fun EditorScreen(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onBuild, modifier = Modifier.weight(1f)) { Text("Build") }
-            OutlinedButton(onClick = onFlash, modifier = Modifier.weight(1f)) { Text("Flash") }
+            Button(
+                onClick = onBuild,
+                enabled = !building && !saving,
+                modifier = Modifier.weight(1f)
+            ) { Text(if (building) "Building…" else "Build") }
+            OutlinedButton(
+                onClick = onFlash,
+                enabled = firmwareReady,
+                modifier = Modifier.weight(1f)
+            ) { Text("Flash") }
         }
 
         HorizontalDivider()
@@ -601,7 +632,7 @@ private fun ToolsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Native toolchain", style = MaterialTheme.typography.headlineSmall)
-        Text("Checks the Android ARM64 executable bundled inside this APK.",
+        Text("Checks the Android ARM64 compiler, target ABI and offline CH32V003 SDK.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -618,8 +649,8 @@ private fun ToolsScreen(
             }
         }
         EmptyState(
-            title = "RISC-V compiler not integrated",
-            body = "Android ARM64 execution is verified on this phone. CH32-aware Clang, LLD, target headers and runtime are the next compiler milestone."
+            title = "Offline build pipeline",
+            body = "The app verifies its bundled compiler and RV32EC/ILP32E support, extracts checksum-verified SDK/runtime data, then builds ELF, Intel HEX and BIN locally. Flashing requires the separate WCH-LinkE integration."
         )
     }
 }
