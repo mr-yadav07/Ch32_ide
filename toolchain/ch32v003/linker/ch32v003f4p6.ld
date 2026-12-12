@@ -177,5 +177,14 @@ SECTIONS
 
 }
 
-
-
+/* Enforce the physical CH32V003F4P6 memory budget at link time. */
+ASSERT(LOADADDR(.highcode) + SIZEOF(.highcode) <= ORIGIN(FLASH) + LENGTH(FLASH),
+       "CH32V003F4P6 Flash overflow in .highcode")
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH),
+       "CH32V003F4P6 Flash overflow in .data")
+ASSERT(_ebss <= _susrstack,
+       "CH32V003F4P6 SRAM overflow: .bss collides with reserved stack")
+ASSERT(_eusrstack <= ORIGIN(RAM) + LENGTH(RAM),
+       "CH32V003F4P6 stack exceeds SRAM")
+ASSERT(_susrstack >= ORIGIN(RAM),
+       "CH32V003F4P6 stack starts below SRAM")
