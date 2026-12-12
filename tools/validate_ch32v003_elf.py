@@ -30,8 +30,13 @@ for i in range(e_phnum):
     if p_type != 1 or p_memsz == 0:
         continue
     load_segments.append((p_vaddr, p_paddr, p_filesz, p_memsz))
-    if p_filesz and not (FLASH_START <= p_paddr and p_paddr + p_filesz <= FLASH_START + FLASH_SIZE):
-        raise SystemExit(f"load image exceeds 16 KiB Flash: paddr=0x{p_paddr:08x}, size={p_filesz}")
+    if p_filesz and FLASH_START <= p_paddr < FLASH_START + FLASH_SIZE:
+        if p_paddr + p_filesz > FLASH_START + FLASH_SIZE:
+            raise SystemExit(f"load image exceeds 16 KiB Flash: paddr=0x{p_paddr:08x}, size={p_filesz}")
+    elif p_filesz and RAM_START <= p_paddr < RAM_START + RAM_SIZE:
+        raise SystemExit(f"unexpected file-backed load segment in SRAM: paddr=0x{p_paddr:08x}, size={p_filesz}; RAM reservations must be NOLOAD")
+    elif p_filesz:
+        raise SystemExit(f"load image has an invalid physical address: paddr=0x{p_paddr:08x}, size={p_filesz}")
     if RAM_START <= p_vaddr < RAM_START + RAM_SIZE:
         if p_vaddr + p_memsz > RAM_START + RAM_SIZE:
             raise SystemExit(f"load segment exceeds 2 KiB SRAM: vaddr=0x{p_vaddr:08x}, size={p_memsz}")
