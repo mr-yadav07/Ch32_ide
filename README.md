@@ -1,38 +1,39 @@
 # CH32 Studio
 
-Native Android IDE project for WCH CH32 microcontrollers. Initial target: **CH32V003F4P6**.
-Primary development device target: Android **arm64-v8a** (Realme C55).
+Native Android IDE project for WCH CH32 microcontrollers.
 
-## Goals
+**First release target:** CH32V003F4P6 on Android arm64-v8a (Realme C55), programmed through WCH-LinkE.
 
-- Local/offline C firmware compilation; no cloud compiler or remote build service.
-- Project files stored on-device.
-- ELF and Intel HEX output.
-- USB host integration for WCH-LinkE.
-- Accurate build, flash, and verification status.
+## Product requirements
+- Local/offline C compilation; no cloud compiler.
+- Android-native compiler and programmer backends packaged with the app.
+- Local projects, ELF/HEX/BIN output and device-side flash verification.
+- No success status without verified compiler/programmer results.
 
-## Current status
+## Current implementation
+- [x] Kotlin + Jetpack Compose Android shell.
+- [x] CH32V003F4P6 target label.
+- [x] USB device enumeration through Android USB Host API.
+- [x] Build status accurately reports the compiler backend as unavailable.
+- [x] Engineering plan and technical decisions documented.
+- [ ] Android arm64 in-process compiler JNI backend.
+- [ ] Complete CH32V003 startup/linker/header/runtime package.
+- [ ] WCH-LinkE Android USB transport and flash/verify flow.
+- [ ] Project manager, full editor and release APK.
 
-- [x] Kotlin + Jetpack Compose Android application shell.
-- [x] Local compiler runner interface and missing-tool detection.
-- [x] Android USB device enumeration.
-- [x] Android build workflow.
-- [ ] Bundle validated Android arm64-v8a RISC-V GCC and objcopy executables.
-- [ ] Add validated CH32V003 startup code, linker script, headers and runtime.
-- [ ] Complete source editor and project open/save workflow.
-- [ ] Implement WCH-LinkE USB permission, transport and programming protocol.
-- [ ] Test erase/program/verify on physical CH32V003F4P6 hardware.
-- [ ] Produce signed, offline-installable release APK.
-
-**This repository is not yet a complete or hardware-validated IDE.**
-See [roadmap](docs/ROADMAP.md), [toolchain packaging notes](docs/ANDROID_TOOLCHAIN.md), and [hardware notes](docs/HARDWARE.md).
+## Read before implementation
+- [Engineering plan](docs/ENGINEERING_PLAN.md)
+- [Technical decisions](docs/TECHNICAL_DECISIONS.md)
+- [Android toolchain architecture](docs/ANDROID_TOOLCHAIN.md)
+- [Hardware notes](docs/HARDWARE.md)
 
 ## Build
-
-Requires JDK 17 and Android SDK 35. From a machine with Gradle 8.9 installed:
+Requires JDK 17, Android SDK 35 and Gradle 8.9:
 
 ```bash
 gradle :app:assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+GitHub Actions builds and uploads a debug APK artifact when the workflow passes.
+
+**Status:** early scaffold. This is not yet a working compiler or hardware-validated programmer.
