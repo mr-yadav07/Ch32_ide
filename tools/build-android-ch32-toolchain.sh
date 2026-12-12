@@ -169,6 +169,13 @@ mkdir -p "$ASSETS/lib"
 cp -a "$LINUX_TC/lib/clang-runtimes" "$ASSETS/lib/"
 mkdir -p "$ASSETS/lib/clang"
 cp -a "$CLANG_RESOURCE_DIR" "$ASSETS/lib/clang/"
+# AAPT2 omits the reserved-looking __utility asset directory on Android.
+# Stage it under a neutral name; ToolchainRunner restores the compiler's
+# expected __utility path after extraction and before checksum verification.
+if [[ -d "$ASSETS/lib/clang/23/include/cuda_wrappers/__utility" ]]; then
+  mv "$ASSETS/lib/clang/23/include/cuda_wrappers/__utility" \
+     "$ASSETS/lib/clang/23/include/cuda_wrappers/utility"
+fi
 cp -a "$LINUX_TC/licenses" "$ASSETS/"
 cp "$LINUX_TC/LICENSE.TXT" "$ASSETS/LICENSE.TXT"
 cp "$LINUX_TC/VERSION.txt" "$ASSETS/UPSTREAM_VERSION.txt"
