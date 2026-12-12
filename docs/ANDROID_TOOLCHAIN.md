@@ -1,55 +1,60 @@
 # Android-native host tools
 
-## Supported execution model
+## Verified execution model
 
-Android security guidance says an app targeting API 29 or later cannot invoke exec() on executables in its writable app home directory. It also explicitly allows binary code embedded in the APK. This distinction is important: do not copy a compiler to filesDir, cacheDir or external storage and try to execute it.
+The app packages native Android code inside the APK under `lib/arm64-v8a/`. Android extracts it into `ApplicationInfo.nativeLibraryDir`. CH32 Studio launches only APK-bundled executables from that installed app-code directory; it does not copy executables into writable app storage.
 
-Reference: https://developer.android.com/privacy-and-security/security-best-practices (Executing files from the writable app home directory).
+The first NDK-built ARM64 PIE probe has now been installed and run successfully on the user's Realme C55. The app output confirmed:
 
-## Preferred implementation
+```
+PASS: APK-bundled ARM64 executable launched from nativeLibraryDir.
+CH32_ANDROID_HOST_PROBE_OK
+abi=arm64-v8a
+android_api=26
+compiler=Android_NDK_Clang
+```
 
-Build command-line host tools as Android arm64-v8a ELF PIE executables against Android Bionic using the Android NDK. Package each executable as an APK native-library entry under:
+This verifies the packaging and execution route on the target phone. `android_api=26` is the executable's compile-time minimum API, not the phone's OS version.
 
-`app/src/main/jniLibs/arm64-v8a/lib<tool-name>.so`
+References:
+- https://developer.android.com/privacy-and-security/security-best-practices
+- https://developer.android.com/ndk/guides/abis
+- https://developer.android.com/ndk/guides/other_build_systems
 
-Set `android:extractNativeLibs="true"` and `jniLibs.useLegacyPackaging = true`. After install, Android exposes the extracted APK-bundled code under `ApplicationInfo.nativeLibraryDir`. Launch only from that read-only installed app-code directory. Never copy those executable files into writable app storage.
+## CH32 compiler candidate
 
-This is different from using a Linux ARM64/glibc binary. The host executable must be linked for Android/Bionic and its minimum API level must match the app. The CH32 compiler target is still RV32EC/ILP32E; the Android host ABI is arm64-v8a.
+The leading candidate is [ch32rv-toolchain](https://github.com/ch32-riscv-ug/ch32rv-toolchain), a CH32-aware LLVM/Clang + LLD bare-metal toolchain. Its README explicitly includes `rv32ec/ilp32e` and `rv32ec_xwchc/ilp32e` runtimes for CH32V003-class devices, and documents direct clang + lld + llvm-objcopy use.
 
-Official references:
-- Android security execution restriction: https://developer.android.com/privacy-and-security/security-best-practices
-- Android ABI / nativeLibraryDir packaging: https://developer.android.com/ndk/guides/abis
-- Android NDK cross toolchains: https://developer.android.com/ndk/guides/other_build_systems
-- LLVM cross-compiling LLVM: https://llvm.org/docs/HowToCrossCompileLLVM.html
+Its published host archives currently target Linux/glibc, macOS and Windows; none is an Android/Bionic host build. Do not use its Linux ARM64 archive on Android.
 
-## Current feasibility probe
+The Android host port must build the host executables against Android Bionic with the NDK, while keeping the firmware target as `riscv32-unknown-elf` / RV32EC / ILP32E. These are separate architectures: Android host = arm64-v8a; generated MCU firmware = 32-bit RISC-V.
 
-The repository now builds a small Android arm64 PIE executable named `libch32-host-probe.so`, packages it in the APK native library directory and exposes a **Run native test** action. The test must be performed on the actual Realme C55. CI verifies its ELF architecture/interpreter and checks the APK contains the expected entry; CI cannot prove execution on the phone.
+## Initial tool set
 
-## RISC-V toolchain build
+- clang driver and RISC-V backend
+- ld.lld
+- llvm-objcopy (ELF to Intel HEX / raw BIN)
+- llvm-size and llvm-readelf
+- required shared runtime libraries, if any
+- CH32V003 startup, headers, linker script and compiler runtime archives
 
-The preferred compiler candidate is the CH32-aware `ch32rv-toolchain` LLVM/Clang fork:
-https://github.com/ch32-riscv-ug/ch32rv-toolchain
+The upstream toolchain also includes picolibc, compiler-rt and optional libc++; the first app milestone should stay C-only and omit GDB/C++ until the C path is proven.
 
-It includes RV32EC/ILP32E and RV32EC_XWCHC/ILP32E target runtimes. Its currently published host archives do not include Android; the Linux ARM64 archive is glibc-based and is not suitable for direct execution on Android.
+## Build strategy and constraints
 
-Build a dedicated Android arm64 host-toolchain with the NDK. LLVM documents cross-compiling its host tools and providing native tablegen tools via `LLVM_NATIVE_TOOL_DIR` / `LLVM_TABLEGEN`. Keep the CH32 patches from the selected fork and pin one LLVM revision across clang, lld, objcopy and target runtimes.
+LLVM is large. Cross-building its host tools for Android requires a native build host, CMake/Ninja, NDK cross toolchain configuration, host-native TableGen utilities, and enough RAM/disk. Do not attempt to build LLVM on the phone. Use reproducible CI or a dedicated build runner to create the Android ARM64 binaries, then package the verified outputs into the APK.
 
-Initial command set to package:
-- clang (C frontend/compiler driver)
-- ld.lld (linker, or a validated bundled driver arrangement)
-- llvm-objcopy (Intel HEX and raw BIN output)
-- llvm-size / llvm-readelf (memory and ELF validation)
+Pin the exact upstream ch32rv-toolchain commit, LLVM source revision, patch set, NDK version, build flags and checksums. Build and test clang, lld and objcopy as a consistent set. Audit dependencies with ELF inspection; no glibc dependency is acceptable. Any shared dependencies must be packaged and resolved from the APK native-library directory.
 
-All dynamic dependencies (including any required libc++ shared runtime) must be included in the APK native-library directory and resolved there. Use `$ORIGIN` RUNPATH only after validating Android linker behavior on the minimum supported API. Avoid depending on host glibc or external applications.
+Upstream build instructions and license details: https://github.com/ch32-riscv-ug/ch32rv-toolchain
 
 ## Acceptance gates
 
-1. The host probe launches on Android 15 / arm64-v8a from `nativeLibraryDir`.
-2. A pinned Android-native clang executable launches from the same installed directory.
-3. Compile and link an offline RV32EC/ILP32E sample and validate ELF class, machine, ABI and target flags.
-4. Generate HEX/BIN and compare address/size boundaries against ELF/map output.
-5. Verify flash and RAM usage against the CH32V003F4P6 memory map (16 KB Flash / 2 KB SRAM).
-6. Repeat after clean install with network disabled.
+1. [x] NDK-built Android ARM64 PIE probe launches on the Realme C55 from `nativeLibraryDir`.
+2. [ ] Android-Bionic clang launches on the same phone and prints its version.
+3. [ ] Compile and link an offline RV32EC/ILP32E C sample.
+4. [ ] Generate ELF, HEX and BIN; validate ELF class, machine, ABI and output addresses.
+5. [ ] Check the image against CH32V003F4P6 limits: 16 KB Flash / 2 KB SRAM.
+6. [ ] Repeat after clean install with network disabled.
 
-If the nativeLibraryDir process route is blocked by an OEM build or proves unreliable, use an APK-packaged JNI compiler library as the fallback. Do not revert to binaries extracted into writable storage.
+If the packaged executable route fails for a later compiler binary, investigate dependencies and linker behavior first. APK-packaged JNI compiler entry points remain the fallback. Never execute binaries copied into writable app storage.
