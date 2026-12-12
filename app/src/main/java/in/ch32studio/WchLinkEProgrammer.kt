@@ -65,7 +65,8 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             openSession(device).use { session ->
                 val current = session.identifyTarget()
                 if (!isF4P6(current.chipId) || current.chipId != expectedTarget.chipId ||
-                    current.serial != expectedTarget.serial || current.deviceId != expectedTarget.deviceId) {
+                    current.serial != expectedTarget.serial || current.deviceId != expectedTarget.deviceId ||
+                    current.probeVariant != expectedTarget.probeVariant) {
                     error("Connected probe/target changed after identification. Identify the target again.")
                 }
                 session.flashAndVerify(firmware)
@@ -98,6 +99,11 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         try {
             require(device.interfaceCount > 0) { "WCH-LinkE has no USB interface." }
             val usbInterface = device.getInterface(0)
+            require(
+                usbInterface.interfaceClass == 0xff &&
+                    usbInterface.interfaceSubclass == 0x80 &&
+                    usbInterface.interfaceProtocol == 0x55
+            ) { "Interface 0 does not match the WCH-LinkE RV programming interface descriptor." }
             val endpoints = (0 until usbInterface.endpointCount).map { usbInterface.getEndpoint(it) }
             val commandOut = endpoints.firstOrNull { it.address == EP_COMMAND_OUT }
                 ?: error("WCH-LinkE command OUT endpoint 0x01 is missing.")
@@ -108,8 +114,8 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             val dataIn = endpoints.firstOrNull { it.address == EP_DATA_IN }
                 ?: error("WCH-LinkE data IN endpoint 0x82 is missing.")
             require(listOf(commandOut, commandIn, dataOut, dataIn).all {
-                it.type == UsbConstants.USB_ENDPOINT_XFER_BULK
-            }) { "WCH-LinkE programming endpoints are not all bulk endpoints." }
+                it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.maxPacketSize >= DATA_PACKET_SIZE
+            }) { "WCH-LinkE programming endpoints must be bulk endpoints with 64-byte packets." }
             if (!connection.claimInterface(usbInterface, true)) {
                 error("Could not claim WCH-LinkE interface 0.")
             }
@@ -131,7 +137,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
     ) : AutoCloseable {
         fun identifyTarget(): TargetIdentity {
             val info = command(0x0d, byteArrayOf(0x01))
-            require(info.size >= 3) { "Invalid WCH-Link firmware information reply." }
+            require(info.size == 4) { "Probe firmware reply does not include a verifiable WCH-Link variant." }
             val major = info[0].u()
             val minor = info[1].u()
             val variant = info[2].u()
