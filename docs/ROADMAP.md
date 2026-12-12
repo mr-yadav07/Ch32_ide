@@ -1,39 +1,35 @@
 # Engineering roadmap
 
-## Milestone 0 — Android shell
-- [x] Kotlin/Compose application structure
-- [x] CH32V003 target identity in UI
-- [x] Explicit non-functional Build/Flash states
-- [ ] Verify Gradle build on CI and physical device
+See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence, architecture and exit criteria and [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) for decisions.
 
-## Milestone 1 — Local compiler
-- Select a reproducible RISC-V GCC release and record version, checksum and license notices.
-- Package Android-compatible compiler binaries for supported ABIs (initially arm64-v8a).
-- Run compiler locally and capture stdout, stderr and exit code.
-- Add CH32V003 linker script, startup code, headers and libraries.
-- Produce ELF and convert to Intel HEX/BIN.
-- Validate flash/RAM usage against the selected MCU.
+## M0 — Stable Android baseline
+- [ ] Align package/namespace declarations.
+- [ ] Pass clean Gradle debug build.
+- [ ] Pin Gradle wrapper and CI dependencies.
 
-## Milestone 2 — Projects and editor
-- Create/open/save projects using Android Storage Access Framework.
-- C source editor, tabs, diagnostics and project tree.
-- GPIO, timer, UART and ADC examples.
+## M1 — Android-native compiler feasibility (critical path)
+- [ ] Replace ProcessBuilder/extracted-binary design with JNI compiler library.
+- [ ] Prove offline RV32EC/ILP32E compile/link on Realme C55.
+- [ ] Produce and validate ELF, HEX, BIN, map and memory report.
 
-## Milestone 3 — WCH-LinkE
-- Enumerate USB devices using Android USB Host API.
-- Request USB permission and claim correct interfaces/endpoints.
-- Verify WCH-LinkE protocol against device documentation and hardware.
-- Detect target, erase/program/verify.
-- Never claim success without device-side verification.
+## M2 — CH32V003F4P6 target package
+- [ ] Pin startup, vector table, linker script, headers and runtime.
+- [ ] Compile GPIO, timer and UART examples.
+- [ ] Enforce Flash/RAM limits.
 
-## Milestone 4 — Reliability
-- Offline clean-install test.
-- Disconnect/reconnect and interrupted-flash recovery.
-- Physical tests with WCH-LinkE and CH32V003F4P6.
-- Signed APK and reproducible release instructions.
+## M3 — WCH-LinkE integration
+- [ ] Android USB permission and file-descriptor bridge.
+- [ ] Validate physical WCH-LinkE descriptors and RISC-V mode.
+- [ ] Identify target, flash, readback-verify and reset/run.
 
-## Constraints
-- No remote build service.
-- No mandatory third-party IDE.
-- No runtime download requirement for compiler or target packages.
-- Preserve upstream license notices and publish source modifications.
+## M4 — Usable IDE workflow
+- [ ] Project create/open/save, editor and diagnostics.
+- [ ] Build/cancel/output/HEX export.
+- [ ] USB selection and flash progress/recovery.
+
+## M5 — Release
+- [ ] Offline clean install and physical hardware test.
+- [ ] Disconnect/recovery tests and license notices.
+- [ ] Signed APK and checksums.
+
+A milestone is not complete until its exit criteria pass.
