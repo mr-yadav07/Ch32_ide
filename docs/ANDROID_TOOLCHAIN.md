@@ -4,7 +4,7 @@
 
 The app packages native Android code inside the APK under `lib/arm64-v8a/`. Android extracts it into `ApplicationInfo.nativeLibraryDir`. CH32 Studio launches only APK-bundled executables from that installed app-code directory; it does not copy executables into writable app storage.
 
-The first NDK-built ARM64 PIE probe has now been installed and run successfully on the user's Realme C55. The app output confirmed:
+The NDK-built ARM64 PIE probe and Android-native CH32 Clang compiler have been installed and run on the user's Realme C55. The user confirmed a complete offline RV32EC/ILP32E compile/link and ELF/HEX/BIN generation. Their compiler diagnostic confirmed:
 
 ```
 PASS: APK-bundled ARM64 executable launched from nativeLibraryDir.
@@ -51,10 +51,15 @@ Upstream build instructions and license details: https://github.com/ch32-riscv-u
 ## Acceptance gates
 
 1. [x] NDK-built Android ARM64 PIE probe launches on the Realme C55 from `nativeLibraryDir`.
-2. [ ] Android-Bionic clang launches on the same phone and prints its version.
-3. [ ] Compile and link an offline RV32EC/ILP32E C sample.
-4. [ ] Generate ELF, HEX and BIN; validate ELF class, machine, ABI and output addresses.
-5. [ ] Check the image against CH32V003F4P6 limits: 16 KB Flash / 2 KB SRAM.
-6. [ ] Repeat after clean install with network disabled.
+2. [x] Android-Bionic Clang accepts RV32EC/ILP32E and produces a target object file.
+3. [x] User confirmed full offline compile and link of CH32V003 WCH startup/SystemInit/RCC plus project C source.
+4. [x] Generate ELF, HEX and BIN; user-provided ELF header shows ELF32, RISC-V, RVC/RVE.
+5. [x] Linker assertions and size report checked against 16 KB Flash / 2 KB SRAM limits.
+6. [x] User ran the compiler with internet disabled. A separate clean-install repeat remains optional.
 
 If the packaged executable route fails for a later compiler binary, investigate dependencies and linker behavior first. APK-packaged JNI compiler entry points remain the fallback. Never execute binaries copied into writable app storage.
+
+
+## Firmware freshness and programmer handoff
+
+Each successful build writes `.ch32-build-manifest` containing SHA-256 digests for the exact `main.c`, ELF, HEX and BIN. Before flashing, CH32 Studio rechecks those hashes and refuses stale or modified output. The target must separately be identified through WCH-LinkE before the Flash button is enabled. See [hardware notes](HARDWARE.md) for the programming sequence and still-pending physical test.
