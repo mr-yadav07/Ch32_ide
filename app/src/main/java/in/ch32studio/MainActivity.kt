@@ -335,7 +335,6 @@ private fun CH32StudioApp() {
                     onProjectMenuChange = { projectMenu = it },
                     source = source,
                     onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
-                    flashing = flashing,
                     output = output,
                     outputStatus = outputStatus,
                     saving = saving,
@@ -536,6 +535,8 @@ private fun EditorScreen(
     saving: Boolean,
     building: Boolean,
     firmwareReady: Boolean,
+    targetIdentified: Boolean,
+    flashing: Boolean,
     onSelectProject: (String) -> Unit,
     onNewProject: () -> Unit,
     onImport: () -> Unit,
@@ -604,6 +605,7 @@ private fun EditorScreen(
         OutlinedTextField(
             value = source,
             onValueChange = onSourceChange,
+            enabled = !flashing,
             modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             label = { Text("main.c") },
@@ -614,15 +616,24 @@ private fun EditorScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onBuild,
-                enabled = !building && !saving,
+                enabled = !building && !saving && !flashing,
                 modifier = Modifier.weight(1f)
             ) { Text(if (building) "Building…" else "Build") }
             OutlinedButton(
                 onClick = onFlash,
-                enabled = false,
+                enabled = firmwareReady && targetIdentified && !building && !saving && !flashing,
                 modifier = Modifier.weight(1f)
-            ) { Text("Flash (pending)") }
+            ) { Text(if (flashing) "Flashing…" else "Flash firmware") }
         }
+        Text(
+            when {
+                !firmwareReady -> "Build current source to prepare verified firmware."
+                !targetIdentified -> "Identify the WCH-LinkE target in Hardware to enable flashing."
+                else -> "Ready: source and BIN integrity verified; CH32V003F4P6 target identified."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (firmwareReady) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onExportHex, modifier = Modifier.weight(1f)) {
