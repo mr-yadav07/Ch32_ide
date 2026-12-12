@@ -484,6 +484,66 @@ private fun CH32StudioApp() {
             }
         }
 
+        if (flashConfirmation) {
+            val targetSnapshot = identifiedTarget
+            val deviceSnapshot = identifiedDevice
+            AlertDialog(
+                onDismissRequest = { if (!flashing) flashConfirmation = false },
+                title = { Text("Confirm firmware flash") },
+                text = {
+                    Text(
+                        "This will program the current BIN to CH32V003F4P6 at 0x08000000. " +
+                            "Code Flash may be erased/rewritten. Keep the programmer, target and phone connected. " +
+                            "The app will refuse mismatched or protected targets, then read back and compare the firmware.\n\n" +
+                            "Target: ${targetSnapshot?.partName ?: "not identified"}\n" +
+                            "Chip ID: 0x${targetSnapshot?.chipId?.toString(16)?.padStart(8, '0') ?: "unknown"}\n" +
+                            "Project: $projectName"
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !flashing && targetSnapshot != null && deviceSnapshot != null,
+                        onClick = {
+                            val device = deviceSnapshot
+                            val target = targetSnapshot
+                            val projectSnapshot = projectName
+                            val sourceSnapshot = source
+                            if (device != null && target != null) {
+                                flashConfirmation = false
+                                flashing = true
+                                scope.launch {
+                                    val outcome = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val verification = toolchain.verifyBuiltFirmware(projectSnapshot, sourceSnapshot)
+                                            if (!verification.success) {
+                                                WchLinkEProgrammer.Outcome(false, verification.output)
+                                            } else {
+                                                val bin = File(context.filesDir, "build/$projectSnapshot/firmware.bin")
+                                                require(bin.isFile && bin.length() in 1..(16L * 1024L)) {
+                                                    "Verified firmware BIN is missing or outside the 16 KB Flash limit."
+                                                }
+                                                programmer.flash(device, target, bin.readBytes())
+                                            }
+                                        }.getOrElse {
+                                            WchLinkEProgrammer.Outcome(false, "Flash preparation failed: ${it.message}")
+                                        }
+                                    }
+                                    report(outcome.message, if (outcome.success) "PASS" else "ERROR")
+                                    flashing = false
+                                }
+                            }
+                        }
+                    ) { Text(if (flashing) "Flashing…" else "Flash and verify") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !flashing,
+                        onClick = { flashConfirmation = false }
+                    ) { Text("Cancel") }
+                }
+            )
+        }
+
         if (newProjectDialog) {
             AlertDialog(
                 onDismissRequest = { newProjectDialog = false },
