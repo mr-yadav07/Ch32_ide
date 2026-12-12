@@ -383,9 +383,19 @@ private fun CH32StudioApp() {
                                     val result = withContext(Dispatchers.IO) {
                                         toolchain.buildProject(projectName, source)
                                     }
-                                    firmwareReady = result.success
-                                    lastBuiltProject = if (result.success) projectName else null
-                                    report(result.output, if (result.success) "PASS" else "ERROR")
+                                    val verified = if (result.success) {
+                                        withContext(Dispatchers.IO) {
+                                            toolchain.verifyBuiltFirmware(projectName, source)
+                                        }
+                                    } else null
+                                    firmwareReady = result.success && verified?.success == true
+                                    lastBuiltProject = if (firmwareReady) projectName else null
+                                    report(
+                                        if (result.success && verified?.success != true) {
+                                            result.output + "\n" + (verified?.output ?: "Build verification failed.")
+                                        } else result.output,
+                                        if (firmwareReady) "PASS" else "ERROR"
+                                    )
                                     toolchainStatus = toolchain.checkInstalled().output
                                 } finally {
                                     building = false
@@ -394,10 +404,13 @@ private fun CH32StudioApp() {
                         }
                     },
                     onFlash = {
-                        report(
-                            "FLASH NOT AVAILABLE\nUSB permission and descriptor discovery are implemented. WCH-LinkE transport, chip identification, erase/program and readback verification are still pending.",
-                            "PENDING"
-                        )
+                        if (!firmwareReady || lastBuiltProject != projectName) {
+                            report("Build the current project before flashing.", "ERROR")
+                        } else if (identifiedTarget == null || identifiedDevice == null) {
+                            report("Identify the CH32V003F4P6 target in Hardware before flashing.", "ERROR")
+                        } else {
+                            flashConfirmation = true
+                        }
                     },
                     onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
@@ -427,6 +440,27 @@ private fun CH32StudioApp() {
                                 else "Android USB permission denied or unavailable.",
                                 if (granted) "PASS" else "ERROR"
                             )
+                        }
+                    },
+                    identifyingTarget = identifyingTarget,
+                    targetIdentity = identifiedTarget,
+                    onIdentifyTarget = { device ->
+                        identifyingTarget = true
+                        identifiedTarget = null
+                        identifiedDevice = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                programmer.identify(device)
+                            }
+                            if (result.success && result.target != null) {
+                                identifiedTarget = result.target
+                                identifiedDevice = device
+                                report(result.message, "PASS")
+                            } else {
+                                report(result.message, "ERROR")
+                            }
+                            devices = withContext(Dispatchers.IO) { usb.devices() }
+                            identifyingTarget = false
                         }
                     }
                 )
