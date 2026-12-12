@@ -259,7 +259,12 @@ class ToolchainRunner(context: Context) {
         "-fdata-sections",
         "-fno-unwind-tables",
         "-fno-asynchronous-unwind-tables",
-        "--sysroot=${File(toolchainRoot, "lib/clang-runtimes").absolutePath}",
+        // The Android-hosted clang executable lives in nativeLibraryDir, while
+        // target runtimes are verified data in app-private storage. Do not pass
+        // this directory as --sysroot: it is a Clang multilib bundle, not a
+        // conventional sysroot. Resolve the selected CH32V003 multilib explicitly.
+        "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
+        "-L${File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib").absolutePath}",
         "--resource-dir=${File(toolchainRoot, "lib/clang/23.1.7").absolutePath}"
     )
 
