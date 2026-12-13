@@ -8,7 +8,9 @@ Native Android IDE for WCH CH32 microcontrollers.
 
 - [x] Offline Android-native Clang/LLD compiler package for RV32EC / ILP32E.
 - [x] WCH startup, SystemInit, RCC source and CH32V003F4P6 linker script.
-- [x] Local project/editor, source save/import/export and build diagnostics.
+- [x] Local project/editor with nested project folders and files, save/import/export and build diagnostics.
+- [x] Project ZIP import/export with path validation and extraction limits.
+- [x] Offline and online Library Manager, SHA-256 verified package installation and offline ZIP import.
 - [x] ELF, Intel HEX and raw BIN generation.
 - [x] ELF32 / RISC-V / RVE validation and 16 KB Flash / 2 KB SRAM linker assertions.
 - [x] SHA-256 manifest binding the successful firmware outputs to the exact source file.
@@ -27,4 +29,4 @@ The app fails closed for wrong probe modes, unsupported probe variants, wrong ch
 
 Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
 
-See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
+See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
