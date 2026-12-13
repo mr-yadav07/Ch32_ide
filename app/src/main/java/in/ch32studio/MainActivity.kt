@@ -148,6 +148,53 @@ private fun CH32StudioApp() {
         }
     }
 
+    val importProjectLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val importedName = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Could not open the selected project ZIP.")
+                        input.use { store.importProject(it) }
+                    }.getOrNull()
+                }
+                if (importedName == null) {
+                    report("Project ZIP import failed. Check that it is a valid CH32 Studio project archive containing main.c.", "ERROR")
+                } else {
+                    projectNames = store.listProjects()
+                    projectName = importedName
+                    activeFilePath = "main.c"
+                    selectedEntryPath = "main.c"
+                    projectEntries = store.listEntries(importedName)
+                    source = store.loadSource(importedName)
+                    firmwareReady = false
+                    lastBuiltProject = null
+                    report("Imported project '$importedName'.", "PASS")
+                }
+            }
+        }
+    }
+
+    val exportProjectLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the project ZIP destination.")
+                        output.use { store.exportProject(projectName, it) }
+                    }
+                }
+                result.onSuccess { report("Exported project '$projectName' as a ZIP archive.", "PASS") }
+                    .onFailure { report("Project ZIP export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
     val importLibraryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -344,6 +391,8 @@ private fun CH32StudioApp() {
                         projectMenu = false
                         report("Opened project '$name'.", "INFO")
                     },
+                    onImportProject = { importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                    onExportProject = { exportProjectLauncher.launch("$projectName.zip") },
                     onNewProject = {
                         newProjectName = "CH32_Project"
                         newProjectDialog = true
@@ -792,6 +841,8 @@ private fun EditorScreen(
     flashing: Boolean,
     onSelectProject: (String) -> Unit,
     onNewProject: () -> Unit,
+    onImportProject: () -> Unit,
+    onExportProject: () -> Unit,
     onImport: () -> Unit,
     onSave: () -> Unit,
     onExport: () -> Unit,
@@ -839,6 +890,8 @@ private fun EditorScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             TextButton(onClick = onNewProject) { Text("New project") }
+            TextButton(onClick = onImportProject) { Text("Import project ZIP") }
+            TextButton(onClick = onExportProject) { Text("Export project ZIP") }
             TextButton(onClick = onNewFile) { Text("New file") }
             TextButton(onClick = onNewFolder) { Text("New folder") }
             TextButton(onClick = onImport) { Text("Open file") }
