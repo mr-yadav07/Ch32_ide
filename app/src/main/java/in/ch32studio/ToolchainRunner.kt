@@ -194,7 +194,7 @@ class ToolchainRunner(context: Context) {
                     outputRoot,
                     timeoutSeconds = 45
                 )
-                log.append("\\n[$name]\\n").append(result.output)
+                log.append("\n[$name]\n").append(result.output)
                 return result
             }
 
@@ -213,7 +213,7 @@ class ToolchainRunner(context: Context) {
                 val objectFile = File(objectDirectory, "$objectName.o")
                 val result = compileObject(label, input, objectFile)
                 if (!result.success || !objectFile.isFile) {
-                    return Result(false, result.exitCode, "BUILD FAILED: $label\\n$log")
+                    return Result(false, result.exitCode, "BUILD FAILED: $label\n$log")
                 }
                 objectFiles += objectFile
             }
@@ -243,62 +243,62 @@ class ToolchainRunner(context: Context) {
                 timeoutSeconds = 90,
                 extraEnvironment = mapOf("CH32_LLD_REAL" to linker.absolutePath)
             )
-            log.append("\\n[Link]\\n").append(link.output)
+            log.append("\n[Link]\n").append(link.output)
             if (!link.success || !elf.isFile || elf.length() == 0L) {
-                return Result(false, link.exitCode, "LINK FAILED\\n$log")
+                return Result(false, link.exitCode, "LINK FAILED\n$log")
             }
 
             val hex = File(outputRoot, "firmware.hex")
             val bin = File(outputRoot, "firmware.bin")
             val hexResult = runCommand(objcopy, listOf("-O", "ihex", elf.absolutePath, hex.absolutePath),
                 outputRoot, timeoutSeconds = 30)
-            log.append("\\n[ELF to Intel HEX]\\n").append(hexResult.output)
+            log.append("\n[ELF to Intel HEX]\n").append(hexResult.output)
             if (!hexResult.success || !hex.isFile || hex.length() == 0L) {
-                return Result(false, hexResult.exitCode, "HEX export failed.\\n$log")
+                return Result(false, hexResult.exitCode, "HEX export failed.\n$log")
             }
 
             val binResult = runCommand(objcopy, listOf("-O", "binary", elf.absolutePath, bin.absolutePath),
                 outputRoot, timeoutSeconds = 30)
-            log.append("\\n[ELF to BIN]\\n").append(binResult.output)
+            log.append("\n[ELF to BIN]\n").append(binResult.output)
             if (!binResult.success || !bin.isFile || bin.length() == 0L || bin.length() > 16L * 1024L) {
-                return Result(false, binResult.exitCode, "BIN export failed or exceeded the CH32V003 16 KB Flash limit.\\n$log")
+                return Result(false, binResult.exitCode, "BIN export failed or exceeded the CH32V003 16 KB Flash limit.\n$log")
             }
 
             val header = runCommand(readelf, listOf("--file-header", elf.absolutePath), outputRoot, timeoutSeconds = 15)
-            log.append("\\n[ELF header]\\n").append(header.output)
+            log.append("\n[ELF header]\n").append(header.output)
             if (!header.success || !header.output.contains("ELF32") ||
                 !header.output.contains("RISC-V", ignoreCase = true) || !header.output.contains("RVE")) {
-                return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\\n$log")
+                return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\n$log")
             }
 
             val size = runCommand(sizeTool, listOf(elf.absolutePath), outputRoot, timeoutSeconds = 15)
-            log.append("\\n[Memory usage]\\n").append(size.output)
-            if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\\n$log")
+            log.append("\n[Memory usage]\n").append(size.output)
+            if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
 
             val projectDigest = digestTree(listOf(projectRoot))
             val libraryDigest = digestTree(safeLibraries)
             File(outputRoot, ".ch32-build-manifest").writeText(
-                "format=2\\n" +
-                    "target=CH32V003F4P6\\n" +
-                    "flash_base=0x08000000\\n" +
-                    "project_sha256=$projectDigest\\n" +
-                    "libraries_sha256=$libraryDigest\\n" +
-                    "elf_sha256=${sha256(elf)}\\n" +
-                    "hex_sha256=${sha256(hex)}\\n" +
-                    "bin_sha256=${sha256(bin)}\\n"
+                "format=2\n" +
+                    "target=CH32V003F4P6\n" +
+                    "flash_base=0x08000000\n" +
+                    "project_sha256=$projectDigest\n" +
+                    "libraries_sha256=$libraryDigest\n" +
+                    "elf_sha256=${sha256(elf)}\n" +
+                    "hex_sha256=${sha256(hex)}\n" +
+                    "bin_sha256=${sha256(bin)}\n"
             )
 
             Result(
                 true,
                 0,
-                "BUILD SUCCESS\\n" +
-                    "Target: CH32V003F4P6 / RV32EC / ILP32E\\n" +
-                    "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\\n" +
-                    "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\\n" +
-                    "ELF: ${elf.absolutePath} (${elf.length()} bytes)\\n" +
-                    "HEX: ${hex.absolutePath} (${hex.length()} bytes)\\n" +
-                    "BIN: ${bin.absolutePath} (${bin.length()} bytes)\\n" +
-                    "MAP: ${map.absolutePath}\\n" +
+                "BUILD SUCCESS\n" +
+                    "Target: CH32V003F4P6 / RV32EC / ILP32E\n" +
+                    "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\n" +
+                    "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
+                    "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
+                    "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
+                    "BIN: ${bin.absolutePath} (${bin.length()} bytes)\n" +
+                    "MAP: ${map.absolutePath}\n" +
                     log.toString()
             )
         } catch (error: Exception) {
@@ -376,7 +376,7 @@ class ToolchainRunner(context: Context) {
                 }.sortedBy { it.relativeTo(root).path }
             } else emptyList()
             for (file in files) {
-                digest.update("$rootIndex:${file.relativeTo(root).path}\\n".toByteArray(Charsets.UTF_8))
+                digest.update("$rootIndex:${file.relativeTo(root).path}\n".toByteArray(Charsets.UTF_8))
                 file.inputStream().use { input ->
                     val buffer = ByteArray(32 * 1024)
                     while (true) {
