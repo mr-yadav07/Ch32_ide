@@ -20,9 +20,11 @@ The user has confirmed an offline build on the Realme C55: ELF 9,144 bytes, HEX 
 
 ## Hardware status
 
-**The WCH-LinkE transport and flash workflow are implemented but not yet physically validated.** The next test is to connect the probe to the intended CH32V003F4P6 board, grant USB access, identify the target, then perform a deliberately confirmed flash/readback test. CI cannot prove USB electrical/protocol behaviour.
+**Physical CH32V003F4P6 programming has been confirmed by the user on the Realme C55 with WCH-LinkE.** The app identified Chip ID `0x00300500`, programmed an 804-byte firmware image, verified all 804 bytes by readback, sent the reset command, and the RGB GPIO test ran on the board.
 
-The app fails closed for wrong probe modes, unsupported probe variants, wrong chip IDs, protected Flash, modified/stale build outputs and readback mismatches. It does not automatically unprotect a target.
+The CDC-ACM serial monitor and command sender are integrated in the Hardware tab. Physical UART RX/TX loopback with the MCU, including verification of selected baud rates, remains pending.
+
+The programmer fails closed for wrong probe modes, unsupported probe variants, wrong chip IDs, protected Flash, modified/stale build outputs and readback mismatches. It does not automatically unprotect a target. Reconnect/recovery and broader hardware regression tests remain release checks.
 
 ## Build and validation
 
