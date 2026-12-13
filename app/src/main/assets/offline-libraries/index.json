@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "libraries": [
+    {
+      "id": "embedded-c-helpers",
+      "name": "Embedded C Helpers",
+      "version": "1.0.0",
+      "description": "Portable bit-field and register helpers for freestanding embedded C projects.",
+      "license": "MIT",
+      "targets": [
+        "*"
+      ],
+      "dependencies": [],
+      "files": [
+        {
+          "path": "include/ch32studio/embedded.h",
+          "asset": "offline-libraries/packages/embedded-c-helpers/include/ch32studio/embedded.h",
+          "sha256": "6d9da1c0e7b4bd76d86e816474314d8acbbe6d0026686affc0608693522c2d58"
+        }
+      ]
+    }
+  ]
+}
