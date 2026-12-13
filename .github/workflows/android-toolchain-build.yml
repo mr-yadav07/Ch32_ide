@@ -10,6 +10,8 @@ on:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
       - 'app/src/main/cpp/ld_lld_wrapper.c'
+      - 'app/src/main/**'
+      - 'app/build.gradle.kts'
       - '.github/workflows/android-toolchain-build.yml'
       - 'toolchain/ch32v003/**'
       - 'toolchain/probe/**'
