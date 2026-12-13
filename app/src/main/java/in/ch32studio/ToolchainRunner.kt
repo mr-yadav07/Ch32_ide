@@ -369,10 +369,12 @@ class ToolchainRunner(context: Context) {
     private fun digestTree(roots: List<File>): String {
         val digest = MessageDigest.getInstance("SHA-256")
         for ((rootIndex, root) in roots.withIndex()) {
-            val files = if (root.exists()) root.walkTopDown().filter { file ->
-                file.isFile && (file.name == ".ch32project.json" ||
-                    file.extension.lowercase() in setOf("c", "h", "s", "ld", "a"))
-            }.sortedBy { it.relativeTo(root).path } else emptySequence()
+            val files: List<File> = if (root.exists()) {
+                root.walkTopDown().filter { file ->
+                    file.isFile && (file.name == ".ch32project.json" ||
+                        file.extension.lowercase() in setOf("c", "h", "s", "ld", "a"))
+                }.sortedBy { it.relativeTo(root).path }
+            } else emptyList()
             for (file in files) {
                 digest.update("$rootIndex:${file.relativeTo(root).path}\\n".toByteArray(Charsets.UTF_8))
                 file.inputStream().use { input ->
