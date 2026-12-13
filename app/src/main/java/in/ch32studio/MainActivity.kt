@@ -191,9 +191,10 @@ private fun CH32StudioApp() {
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(serialSession) {
+        val sessionToClose = serialSession
         onDispose {
-            serialSession?.let { runCatching { it.close() } }
+            sessionToClose?.let { runCatching { it.close() } }
         }
     }
 
@@ -474,13 +475,16 @@ private fun CH32StudioApp() {
                         serialConnecting = true
                         serialStatus = "Opening CDC-ACM serial port…"
                         scope.launch {
+                            val previousSession = serialSession
+                            serialSession = null
+                            serialDeviceId = null
+                            if (previousSession != null) {
+                                withContext(Dispatchers.IO) { runCatching { previousSession.close() } }
+                            }
                             val opened = withContext(Dispatchers.IO) {
                                 runCatching { serialTransport.open(device, serialBaudRate) }
                             }
                             opened.onSuccess { session ->
-                                serialSession?.let { old ->
-                                    withContext(Dispatchers.IO) { runCatching { old.close() } }
-                                }
                                 serialSession = session
                                 serialDeviceId = device.deviceId
                                 serialStatus = "Connected • $serialBaudRate baud • 8-N-1"
