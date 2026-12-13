@@ -69,7 +69,7 @@ class LibraryManager(context: Context) {
 
     fun installedRootsForTarget(targetId: String): List<File> =
         installedLibraries().filter { supportsTarget(it, targetId) }
-            .mapNotNull { packageRoot(it.id, it.version).takeIf(File::isDirectory) }
+            .mapNotNull { packageRoot(it.id, it.version).takeIf { path -> path.isDirectory } }
 
     fun refreshOnlineCatalog(): Pair<List<LibraryPackage>, LibraryActionResult> {
         return try {
