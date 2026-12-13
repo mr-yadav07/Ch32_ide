@@ -57,14 +57,22 @@ This CDC stream is a UART bridge, not the WCH-LinkE programming protocol and not
 
 The USB CDC implementation is code-integrated but still requires physical serial validation: check the enumerated interface, confirm RX/TX electrical wiring, send a known UART echo command, and verify both directions at each selected baud rate. A CDC-ACM descriptor alone does not prove the target UART pins are connected.
 
-## Physical test checklist
-1. Connect WCH-LinkE to the phone and CH32V003F4P6 target with correct SWIO/GND wiring.
-2. Scan USB, grant permission, press **Identify target**.
-3. Confirm reported part name and chip ID.
-4. Build a small known-good test image and confirm source manifest.
-5. Press **Flash firmware**, review target identity/address/confirmation, then confirm.
-6. Check complete flash/readback success and reset/run.
-7. Verify intended GPIO output on the board.
-8. Repeat replug, permission and mismatch/protection failure tests.
+## Physical validation record
 
-Protocol/flash-loader reference: `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`; attribution and license texts are included in the repository and APK. The implementation has not yet been physically validated; CI only proves Android build/package correctness.
+**User-confirmed test — 2026-12-13**
+1. Android USB scan detected the WCH-LinkE and permission was granted.
+2. Target identification succeeded: CH32V003F4P6, Chip ID `0x00300500`, WCH-LinkE firmware 2.16.
+3. Firmware programming completed for an 804-byte BIN.
+4. Readback matched all 804 firmware bytes.
+5. MCU reset command was sent.
+6. The user's RGB LED GPIO test subsequently ran on the physical board.
+
+This confirms the primary CH32V003F4P6 flash/readback workflow on the user's hardware. It does not replace wider regression tests.
+
+**Still pending**
+- Repeat disconnect/reconnect and Android permission-recovery tests.
+- Test wrong-target and protected-flash rejection paths.
+- Validate CDC serial physically: connect the WCH-LinkE UART pins to the MCU UART pins (TX-to-RX, RX-to-TX, common GND), run a known echo firmware, and verify RX/TX at several baud rates.
+- Confirm serial behavior across device unplug/replug and screen navigation.
+
+Protocol/flash-loader reference: `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`; attribution and license texts are included in the repository and APK. CI can verify Android compilation, but it cannot prove USB electrical behavior or serial wiring.
