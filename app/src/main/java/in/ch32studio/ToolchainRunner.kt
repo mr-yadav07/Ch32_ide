@@ -371,9 +371,8 @@ class ToolchainRunner(context: Context) {
         for ((rootIndex, root) in roots.withIndex()) {
             val files: List<File> = if (root.exists()) {
                 root.walkTopDown().filter { file ->
-                    file.isFile && (file.name == ".ch32project.json" ||
-                        file.extension.lowercase() in setOf("c", "h", "s", "ld", "a"))
-                }.sortedBy { it.relativeTo(root).path }
+                    file.isFile && !file.name.endsWith(".tmp") && !file.name.startsWith(".staging-")
+                }.sortedBy { it.relativeTo(root).path }.toList()
             } else emptyList()
             for (file in files) {
                 digest.update("$rootIndex:${file.relativeTo(root).path}\n".toByteArray(Charsets.UTF_8))
