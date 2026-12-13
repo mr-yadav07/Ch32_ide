@@ -25,6 +25,16 @@ The user has confirmed an offline build on the Realme C55: ELF 9,144 bytes, HEX 
 
 The app fails closed for wrong probe modes, unsupported probe variants, wrong chip IDs, protected Flash, modified/stale build outputs and readback mismatches. It does not automatically unprotect a target.
 
+## Project workspace and libraries
+
+CH32 Studio stores projects in an app-private workspace with nested folders and files. Projects can be imported or exported as ZIP archives. The Library Manager supports:
+- bundled offline packages;
+- HTTPS online catalogue refresh and package installation;
+- SHA-256 verification before a package is committed;
+- user-provided offline library ZIP import.
+
+Installed compatible library headers and C sources are made available to the current CH32V003 build. Static archive/linker metadata and per-project version pinning are not yet implemented. See [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md).
+
 ## Build and validation
 
 Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
