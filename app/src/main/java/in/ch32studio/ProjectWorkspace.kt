@@ -173,39 +173,34 @@ int main(void) {
         val staging = File(root, ".import-staging-${System.nanoTime()}")
         return try {
             require(staging.mkdirs()) { "Could not create project import staging folder." }
-            var wrapper: String? = null
             var totalBytes = 0L
             var entries = 0
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    var name = entry.name
+                    val name = entry.name
                     require(!name.startsWith("/") && !name.contains('\\') && !name.contains('\u0000')) {
                         "Unsafe ZIP entry path."
                     }
-                    if (name.endsWith("/")) name = name.dropLast(1)
-                    if (name.isBlank()) continue
-                    validateProjectRelativePath(name)
-                    val segments = name.split('/')
-                    if (wrapper == null && segments.size > 1 && segments.first() !in setOf("src", "include", "lib")) {
-                        wrapper = segments.first()
+                    val normalized = if (entry.isDirectory) name.removeSuffix("/") else name
+                    if (normalized.isBlank()) {
+                        zip.closeEntry()
+                        continue
                     }
-                    val relative = if (wrapper != null) {
-                        require(segments.first() == wrapper) { "ZIP must contain one top-level project folder." }
-                        segments.drop(1).joinToString("/")
-                    } else name
-                    if (relative.isBlank()) continue
-                    validateProjectRelativePath(relative)
+                    validateProjectRelativePath(normalized)
+                    val destination = safeProjectPath(staging, normalized)
                     if (entry.isDirectory) {
-                        val folder = safeProjectPath(staging, relative)
-                        require(folder.mkdirs() || folder.isDirectory) { "Could not create imported folder." }
+                        require(destination.mkdirs() || destination.isDirectory) {
+                            "Could not create imported folder."
+                        }
                     } else {
                         entries++
                         require(entries <= MAX_PROJECT_IMPORT_FILES) { "Project ZIP contains too many files." }
                         val bytes = readZipEntry(zip, MAX_PROJECT_IMPORT_FILE_BYTES)
                         totalBytes += bytes.size
-                        require(totalBytes <= MAX_PROJECT_IMPORT_BYTES) { "Project ZIP expands beyond the import limit." }
-                        val destination = safeProjectPath(staging, relative)
+                        require(totalBytes <= MAX_PROJECT_IMPORT_BYTES) {
+                            "Project ZIP expands beyond the import limit."
+                        }
                         val parent = destination.parentFile ?: error("Invalid project ZIP path.")
                         require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
                         FileOutputStream(destination).use { stream ->
@@ -216,8 +211,28 @@ int main(void) {
                     zip.closeEntry()
                 }
             }
-            require(File(staging, "main.c").isFile) { "Project ZIP must contain main.c at its project root." }
-            val nameSeed = requestedName?.takeIf { it.isNotBlank() } ?: wrapper ?: "Imported_Project"
+
+            // CH32 Studio exports <project-name>/<project-files>. Also accept a
+            // flat archive containing main.c directly at its root.
+            val wrappedProject = if (File(staging, "main.c").isFile) {
+                null
+            } else {
+                val candidates = staging.listFiles()?.filter {
+                    it.isDirectory && File(it, "main.c").isFile
+                } ?: emptyList()
+                require(candidates.size == 1) {
+                    "Project ZIP must contain main.c at its root or inside one top-level project folder."
+                }
+                candidates.single()
+            }
+            val projectRoot = wrappedProject ?: staging
+            require(File(projectRoot, "main.c").isFile) {
+                "Project ZIP must contain main.c at its project root."
+            }
+
+            val nameSeed = requestedName?.takeIf { it.isNotBlank() }
+                ?: wrappedProject?.name
+                ?: "Imported_Project"
             val baseName = nameSeed.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
             require(baseName.isNotBlank()) { "Invalid imported project name." }
             var finalName = baseName
@@ -227,7 +242,8 @@ int main(void) {
                 suffix++
                 require(suffix < 1000) { "Too many projects have the same name." }
             }
-            val metadataFile = File(staging, ".ch32project.json")
+
+            val metadataFile = File(projectRoot, ".ch32project.json")
             if (!metadataFile.isFile) {
                 val metadata = JSONObject()
                     .put("schema", 1)
@@ -238,10 +254,18 @@ int main(void) {
             } else {
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
+                val importedTarget = metadata.optString("target", "CH32V003F4P6")
+                require(importedTarget.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
+                    "Project ZIP contains an invalid target identifier."
+                }
+                metadata.put("target", importedTarget)
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             }
+
             val destination = File(root, finalName)
-            require(staging.renameTo(destination)) { "Could not move the imported project into the workspace." }
+            require(projectRoot.renameTo(destination)) {
+                "Could not move the imported project into the workspace."
+            }
             finalName
         } catch (_: Exception) {
             null
