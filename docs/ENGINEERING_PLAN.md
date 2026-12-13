@@ -55,16 +55,28 @@ The following still require the physical board/probe test:
 - [ ] Confirm reset/run and expected GPIO behaviour.
 - [ ] Repeat disconnect/reconnect and failure recovery tests.
 
-Do not report flashing as hardware-verified until those checks pass.
+Primary CH32V003F4P6 flash/readback and GPIO execution are now user-confirmed on physical hardware (2026-12-13). Keep reconnect/recovery regression and CDC serial loopback marked pending.
 
-## M4 — IDE workspace and libraries
+## M4 — IDE and release readiness
 
-- [x] Nested project files/folders with create, open, save, rename and delete.
-- [x] Project ZIP import/export with path validation and extraction limits.
-- [x] Offline bundled library catalogue and package install.
-- [x] Offline user library ZIP import with manifest and calculated SHA-256 hashes.
-- [x] HTTPS online catalogue and per-file SHA-256 verification.
-- [x] Build integration for project C/assembly sources and compatible installed library headers/C sources.
-- [x] Build manifest fingerprints project and installed library inputs.
-- [ ] Per-project library selection/version pinning and automatic static-library/linker metadata.
-- [ ] Multi-target compiler/SDK/programmer resolution remains a separate milestone.
+- [x] Project/editor, import/export, output console and build action.
+- [x] Source-bound firmware manifest and stale-output protection.
+- [x] Flash action requires a target identity and explicit destructive-operation confirmation.
+- [x] CI builds Android APK and validates target toolchain.
+- [x] User tested the programmer-enabled APK and confirmed CH32V003F4P6 flash/readback plus GPIO execution.
+- [ ] Physical CDC serial monitor / UART command loopback test.
+- [ ] Repeated runtime/device tests, signed release build and size optimization (deferred until functionality is stable).
+
+## M5 — Project workspace and library manager
+
+- [x] App-private project workspace with nested directories and files.
+- [x] Create, open, save, rename and delete project entries with canonical-path checks; protect `main.c` and project metadata.
+- [x] Project ZIP import/export with file-count, per-file and total expanded-size limits.
+- [x] Bundled offline library catalogue and package install.
+- [x] User-provided offline library ZIP import with manifest and computed SHA-256 digests.
+- [x] HTTPS online library catalogue, package downloads and per-file SHA-256 verification.
+- [x] Dependency and target-compatibility checks, staging install and uninstall.
+- [x] Build project C/assembly sources plus compatible installed-library C sources and include directories.
+- [x] Fingerprint all project/library inputs and firmware outputs before flashing.
+- [ ] Per-project library version pinning and automatic static-archive/custom linker-flag support.
+- [ ] Multi-target compiler, SDK and programmer profiles remain a separate milestone.
