@@ -24,6 +24,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -172,9 +173,11 @@ private fun CH32StudioApp() {
     LaunchedEffect(serialSession) {
         val activeSession = serialSession ?: return@LaunchedEffect
         while (isActive && serialSession === activeSession) {
-            val chunk = runCatching {
+            val chunk = try {
                 withContext(Dispatchers.IO) { activeSession.readAvailable() }
-            }.getOrElse { error ->
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 serialStatus = "Disconnected: ${error.message ?: "USB read failed"}"
                 runCatching { withContext(Dispatchers.IO) { activeSession.close() } }
                 if (serialSession === activeSession) {
