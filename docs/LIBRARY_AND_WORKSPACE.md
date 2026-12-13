@@ -78,3 +78,30 @@ The existing CH32V003 build path remains the active compiler target. The build n
 - refuses flashing if project or installed-library inputs changed after the last build.
 
 The current WCH-LinkE flashing implementation still only accepts CH32V003F4P6. Multi-chip target profiles and per-project dependency selection remain separate engineering milestones; this workspace/library work does not claim to enable flashing other CH32 chips.
+
+## ZIP formats
+
+A project ZIP exported by CH32 Studio uses a single top-level folder:
+
+```text
+MyProject/
+├── .ch32project.json
+├── main.c
+├── include/
+└── src/
+```
+
+Import also accepts a flat archive containing `main.c` at the ZIP root. Archives with multiple candidate top-level project folders are rejected rather than guessed.
+
+An offline library ZIP uses a root `library.json` manifest:
+
+```text
+my-library.zip
+├── library.json
+├── include/
+│   └── my_library.h
+└── src/
+    └── my_library.c
+```
+
+The package importer computes SHA-256 for every extracted library file, so the library manifest does not need to carry precomputed hashes. A library ID/version is installed only after all files and declared compatibility/dependencies have passed validation.
