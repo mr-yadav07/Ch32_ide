@@ -160,7 +160,7 @@ class WchLinkSerialTransport(private val usb: UsbProbeRepository) {
         /** Reads one available USB serial chunk. Empty output means no bytes arrived in this poll. */
         fun readAvailable(): ByteArray {
             checkOpen()
-            val capacity = maxOf(64, minOf(1024, port.input.maxPacketSize * 8))
+            val capacity = maxOf(512, minOf(4096, port.input.maxPacketSize * 64))
             val buffer = ByteArray(capacity)
             val received = connection.bulkTransfer(
                 port.input,
