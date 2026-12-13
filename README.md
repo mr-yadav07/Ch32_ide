@@ -14,6 +14,7 @@ Native Android IDE for WCH CH32 microcontrollers.
 - [x] SHA-256 manifest binding the successful firmware outputs to the exact source file.
 - [x] Android USB enumeration and permission request.
 - [x] WCH-LinkE RV-mode protocol implementation, strict CH32V003F4P6 ID check, flash-protection preflight, flash-loader sequence and byte-for-byte readback verification.
+- [x] WCH-LinkE CDC-ACM interface discovery, selectable UART baud rate, 8-N-1 serial RX/TX monitor and command sender with configurable line endings (physical UART wiring/loopback validation pending).
 
 The user has confirmed an offline build on the Realme C55: ELF 9,144 bytes, HEX 1,429 bytes, BIN 500 bytes; memory report 500 bytes text and 256 bytes BSS. This is device-tested compiler evidence.
 
