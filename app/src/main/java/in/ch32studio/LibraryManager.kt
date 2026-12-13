@@ -7,6 +7,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URL
+import java.io.InputStream
+import java.util.zip.ZipInputStream
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
@@ -108,6 +110,73 @@ class LibraryManager(context: Context) {
             LibraryActionResult(true, "Installed $id from the online catalogue.")
         } catch (error: Exception) {
             LibraryActionResult(false, "Online install failed: ${error.message}")
+        }
+    }
+
+    /** Import a user-selected offline ZIP with a root library.json manifest. */
+    fun importZip(input: InputStream, targetId: String): LibraryActionResult {
+        val extraction = File(root, ".import-staging-${System.nanoTime()}")
+        return try {
+            require(extraction.mkdirs()) { "Could not create offline import staging folder." }
+            val extractedFiles = mutableListOf<LibraryFile>()
+            var manifestBytes: ByteArray? = null
+            var totalBytes = 0
+            var entryCount = 0
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    entryCount++
+                    require(entryCount <= MAX_PACKAGE_FILES + 1) { "ZIP contains too many files." }
+                    validateRelativePath(entry.name)
+                    val bytes = readLimited(zip, MAX_PACKAGE_FILE_BYTES)
+                    totalBytes += bytes.size
+                    require(totalBytes <= MAX_IMPORT_BYTES) { "ZIP expands beyond the offline import limit." }
+                    if (entry.name == "library.json") {
+                        require(manifestBytes == null) { "ZIP contains more than one library.json." }
+                        manifestBytes = bytes
+                    } else {
+                        require(entry.name != PACKAGE_METADATA) { "ZIP cannot supply internal package metadata." }
+                        val output = safePackagePath(extraction, entry.name)
+                        val parent = output.parentFile ?: error("Invalid ZIP output path.")
+                        require(parent.mkdirs() || parent.isDirectory) { "Could not create folder for ${entry.name}." }
+                        FileOutputStream(output).use { stream ->
+                            stream.write(bytes)
+                            stream.fd.sync()
+                        }
+                        extractedFiles += LibraryFile(entry.name, sha256(bytes))
+                    }
+                    zip.closeEntry()
+                }
+            }
+            val manifestText = requireNotNull(manifestBytes) {
+                "Offline ZIP must contain library.json at its root."
+            }.toString(Charsets.UTF_8)
+            val metadata = JSONObject(manifestText)
+            val pkg = LibraryPackage(
+                id = metadata.getString("id"),
+                name = metadata.getString("name"),
+                version = metadata.getString("version"),
+                description = metadata.optString("description"),
+                license = metadata.optString("license", "Unspecified"),
+                targets = jsonArrayStrings(metadata.optJSONArray("targets")),
+                dependencies = jsonArrayStrings(metadata.optJSONArray("dependencies")),
+                files = extractedFiles
+            )
+            validatePackage(pkg)
+            require(supportsTarget(pkg, targetId)) { "${pkg.name} does not support $targetId." }
+            val installedIds = installedLibraries().map { it.id }.toSet()
+            require(pkg.dependencies.all { it in installedIds }) {
+                "Install the package dependencies first: ${pkg.dependencies.filterNot { it in installedIds }.joinToString()}."
+            }
+            installPackage(pkg) { file ->
+                safePackagePath(extraction, file.path).readBytes()
+            }
+            LibraryActionResult(true, "Imported offline library ${pkg.name} (${pkg.version}).")
+        } catch (error: Exception) {
+            LibraryActionResult(false, "Offline ZIP import failed: ${error.message}")
+        } finally {
+            extraction.deleteRecursively()
         }
     }
 
@@ -362,6 +431,7 @@ class LibraryManager(context: Context) {
         private const val PACKAGE_METADATA = ".ch32-library.json"
         private const val MAX_CATALOG_BYTES = 1024 * 1024
         private const val MAX_PACKAGE_FILE_BYTES = 8 * 1024 * 1024
+        private const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
         private const val MAX_PACKAGE_FILES = 256
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 30000
