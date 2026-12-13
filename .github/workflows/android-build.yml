@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, audit/target-toolchain ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, audit/target-toolchain ]
   workflow_dispatch:
 
 concurrency:
