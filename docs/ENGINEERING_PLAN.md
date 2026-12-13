@@ -57,12 +57,14 @@ The following still require the physical board/probe test:
 
 Do not report flashing as hardware-verified until those checks pass.
 
-## M4 — IDE and release readiness
+## M4 — IDE workspace and libraries
 
-- [x] Project/editor, import/export, output console and build action.
-- [x] Source-bound firmware manifest and stale-output protection.
-- [x] Flash action requires a target identity and explicit destructive-operation confirmation.
-- [x] CI builds Android APK and validates target toolchain.
-- [ ] User tests the newly built programmer-enabled APK.
-- [ ] Physical WCH-LinkE/MCU flash validation.
-- [ ] Repeated runtime/device tests, signed release build and size optimization (deferred until functionality is stable).
+- [x] Nested project files/folders with create, open, save, rename and delete.
+- [x] Project ZIP import/export with path validation and extraction limits.
+- [x] Offline bundled library catalogue and package install.
+- [x] Offline user library ZIP import with manifest and calculated SHA-256 hashes.
+- [x] HTTPS online catalogue and per-file SHA-256 verification.
+- [x] Build integration for project C/assembly sources and compatible installed library headers/C sources.
+- [x] Build manifest fingerprints project and installed library inputs.
+- [ ] Per-project library selection/version pinning and automatic static-library/linker metadata.
+- [ ] Multi-target compiler/SDK/programmer resolution remains a separate milestone.
