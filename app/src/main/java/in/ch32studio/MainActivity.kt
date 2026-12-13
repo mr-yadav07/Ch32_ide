@@ -367,7 +367,7 @@ private fun CH32StudioApp() {
                     },
                     onNewFile = { newEntryPath = "new_file.c"; createFileDialog = true },
                     onNewFolder = { newEntryPath = "include"; createFolderDialog = true },
-                    onRenameFile = { newEntryPath = activeFilePath; renameFileDialog = true },
+                    onRenameFile = { newEntryPath = selectedEntryPath; renameFileDialog = true },
                     onDeleteFile = { deleteFileDialog = true },
                     source = source,
                     onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
@@ -381,6 +381,7 @@ private fun CH32StudioApp() {
                     onSelectProject = { name ->
                         projectName = name
                         activeFilePath = "main.c"
+                        selectedEntryPath = "main.c"
                         projectEntries = store.listEntries(name)
                         source = store.loadSource(name)
                         firmwareReady = toolchain.verifyBuiltFirmware(
@@ -789,7 +790,7 @@ private fun CH32StudioApp() {
             AlertDialog(
                 onDismissRequest = { deleteFileDialog = false },
                 title = { Text("Delete project file?") },
-                text = { Text("Delete $activeFilePath from this project? This cannot be undone.") },
+                text = { Text("Delete $selectedEntryPath from this project? This cannot be undone.") },
                 confirmButton = {
                     TextButton(onClick = {
                         val pathToDelete = selectedEntryPath
