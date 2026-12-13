@@ -40,6 +40,23 @@ Any other family/ID or unknown probe variant is rejected. The USB device ID, ser
 - Every programmed byte is read back and compared before reset/run is requested.
 - User must explicitly confirm the destructive write and keep the OTG/probe/target powered throughout.
 
+## USB CDC-ACM serial monitor
+
+The WCH-Link composite USB descriptor exposes a separate CDC-ACM serial function in addition to the vendor-specific programming interface:
+
+- Interface 0: WCH vendor-specific RV programming interface. The serial transport never claims it.
+- Interface 1: CDC communications / ACM control interface.
+- Interface 2: CDC data interface.
+- Documented data endpoints: bulk IN `0x83` and bulk OUT `0x03`.
+- The Android transport discovers the CDC control/data interfaces and bulk endpoints from USB descriptors; it does not hardcode interface numbers or endpoint addresses.
+- Serial configuration uses CDC `SET_LINE_CODING` (selected baud, 8 data bits, no parity, one stop bit) and `SET_CONTROL_LINE_STATE` (DTR + RTS).
+- Supported baud choices in the current UI: 9600, 19200, 38400, 57600, 115200, 230400, 460800 and 921600.
+- The Hardware tab shows USB/permission/target/serial status at the top, followed by the serial monitor and command console.
+
+This CDC stream is a UART bridge, not the WCH-LinkE programming protocol and not the SWIO debug channel. For MCU UART monitoring, wire the probe UART TX to the MCU UART RX, probe UART RX to MCU UART TX, and share ground. The MCU firmware must initialize the matching UART peripheral and baud rate. The exact pin positions depend on the WCH-LinkE hardware revision and target board.
+
+The USB CDC implementation is code-integrated but still requires physical serial validation: check the enumerated interface, confirm RX/TX electrical wiring, send a known UART echo command, and verify both directions at each selected baud rate. A CDC-ACM descriptor alone does not prove the target UART pins are connected.
+
 ## Physical test checklist
 1. Connect WCH-LinkE to the phone and CH32V003F4P6 target with correct SWIO/GND wiring.
 2. Scan USB, grant permission, press **Identify target**.
