@@ -172,7 +172,8 @@ class LibraryManager(context: Context) {
                     "SHA-256 mismatch for ${entry.path}; package was not installed."
                 }
                 val output = safePackagePath(staging, entry.path)
-                require(output.parentFile?.mkdirs() != false) { "Could not create package folder for ${entry.path}." }
+                val outputParent = output.parentFile ?: error("Invalid package output path.")
+                require(outputParent.mkdirs() || outputParent.isDirectory) { "Could not create package folder for ${entry.path}." }
                 FileOutputStream(output).use { stream ->
                     stream.write(bytes)
                     stream.fd.sync()
@@ -337,7 +338,8 @@ class LibraryManager(context: Context) {
     }
 
     private fun writeAtomic(file: File, text: String) {
-        require(file.parentFile?.mkdirs() != false) { "Could not create package metadata folder." }
+        val parent = file.parentFile ?: error("Invalid package metadata path.")
+        require(parent.mkdirs() || parent.isDirectory) { "Could not create package metadata folder." }
         val temp = File(file.parentFile, file.name + ".tmp")
         FileOutputStream(temp).use { stream ->
             stream.write(text.toByteArray(Charsets.UTF_8))
