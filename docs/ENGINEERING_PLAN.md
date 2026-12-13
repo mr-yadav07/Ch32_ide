@@ -55,7 +55,7 @@ The following still require the physical board/probe test:
 - [ ] Confirm reset/run and expected GPIO behaviour.
 - [ ] Repeat disconnect/reconnect and failure recovery tests.
 
-Do not report flashing as hardware-verified until those checks pass.
+Primary CH32V003F4P6 flash/readback and GPIO execution are now user-confirmed on physical hardware (2026-12-13). Keep reconnect/recovery regression and CDC serial loopback marked pending.
 
 ## M4 — IDE and release readiness
 
@@ -63,6 +63,6 @@ Do not report flashing as hardware-verified until those checks pass.
 - [x] Source-bound firmware manifest and stale-output protection.
 - [x] Flash action requires a target identity and explicit destructive-operation confirmation.
 - [x] CI builds Android APK and validates target toolchain.
-- [ ] User tests the newly built programmer-enabled APK.
-- [ ] Physical WCH-LinkE/MCU flash validation.
+- [x] User tested the programmer-enabled APK and confirmed CH32V003F4P6 flash/readback plus GPIO execution.
+- [ ] Physical CDC serial monitor / UART command loopback test.
 - [ ] Repeated runtime/device tests, signed release build and size optimization (deferred until functionality is stable).
