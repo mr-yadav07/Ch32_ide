@@ -28,6 +28,7 @@ fun LibraryManagerScreen(
     busy: Boolean,
     status: String,
     onRefresh: () -> Unit,
+    onImportOffline: () -> Unit,
     onInstallOffline: (String) -> Unit,
     onInstallOnline: (String) -> Unit,
     onUninstall: (String) -> Unit
@@ -58,6 +59,9 @@ fun LibraryManagerScreen(
                     Text(if (busy) "Working…" else status, Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall)
                     Button(onClick = onRefresh, enabled = !busy) { Text("Refresh online") }
+                }
+                OutlinedButton(onClick = onImportOffline, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Import offline library ZIP")
                 }
             }
         }
