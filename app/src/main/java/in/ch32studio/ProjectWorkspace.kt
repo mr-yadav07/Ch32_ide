@@ -4,6 +4,11 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -143,6 +148,139 @@ int main(void) {
         return if (entry.isDirectory) entry.deleteRecursively() else entry.delete()
     }
 
+    /** Export the complete project folder into a portable ZIP archive. */
+    fun exportProject(project: String, output: OutputStream) {
+        val base = projectDirectory(project)
+        ZipOutputStream(output.buffered()).use { zip ->
+            val children = base.walkTopDown().toList()
+            for (entry in children) {
+                if (entry == base) continue
+                if (entry.isFile && (entry.name.endsWith(".tmp") || entry.name.startsWith(".staging-"))) continue
+                val relative = entry.relativeTo(base).invariantSeparatorsPath
+                val archivePath = "$project/$relative" + if (entry.isDirectory) "/" else ""
+                zip.putNextEntry(ZipEntry(archivePath))
+                if (entry.isFile) entry.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+    }
+
+    /**
+     * Import a CH32 Studio project ZIP. Archives produced by exportProject use
+     * one top-level project folder and preserve nested directories and metadata.
+     */
+    fun importProject(input: InputStream, requestedName: String? = null): String? {
+        val staging = File(root, ".import-staging-${System.nanoTime()}")
+        return try {
+            require(staging.mkdirs()) { "Could not create project import staging folder." }
+            var wrapper: String? = null
+            var totalBytes = 0L
+            var entries = 0
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    var name = entry.name
+                    require(!name.startsWith("/") && !name.contains('\\') && !name.contains('\u0000')) {
+                        "Unsafe ZIP entry path."
+                    }
+                    if (name.endsWith("/")) name = name.dropLast(1)
+                    if (name.isBlank()) continue
+                    validateProjectRelativePath(name)
+                    val segments = name.split('/')
+                    if (wrapper == null && segments.size > 1 && segments.first() !in setOf("src", "include", "lib")) {
+                        wrapper = segments.first()
+                    }
+                    val relative = if (wrapper != null) {
+                        require(segments.first() == wrapper) { "ZIP must contain one top-level project folder." }
+                        segments.drop(1).joinToString("/")
+                    } else name
+                    if (relative.isBlank()) continue
+                    validateProjectRelativePath(relative)
+                    if (entry.isDirectory) {
+                        val folder = safeProjectPath(staging, relative)
+                        require(folder.mkdirs() || folder.isDirectory) { "Could not create imported folder." }
+                    } else {
+                        entries++
+                        require(entries <= MAX_PROJECT_IMPORT_FILES) { "Project ZIP contains too many files." }
+                        val bytes = readZipEntry(zip, MAX_PROJECT_IMPORT_FILE_BYTES)
+                        totalBytes += bytes.size
+                        require(totalBytes <= MAX_PROJECT_IMPORT_BYTES) { "Project ZIP expands beyond the import limit." }
+                        val destination = safeProjectPath(staging, relative)
+                        val parent = destination.parentFile ?: error("Invalid project ZIP path.")
+                        require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
+                        FileOutputStream(destination).use { stream ->
+                            stream.write(bytes)
+                            stream.fd.sync()
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            require(File(staging, "main.c").isFile) { "Project ZIP must contain main.c at its project root." }
+            val nameSeed = requestedName?.takeIf { it.isNotBlank() } ?: wrapper ?: "Imported_Project"
+            val baseName = nameSeed.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
+            require(baseName.isNotBlank()) { "Invalid imported project name." }
+            var finalName = baseName
+            var suffix = 2
+            while (File(root, finalName).exists()) {
+                finalName = "${baseName.take(35)}_$suffix"
+                suffix++
+                require(suffix < 1000) { "Too many projects have the same name." }
+            }
+            val metadataFile = File(staging, ".ch32project.json")
+            if (!metadataFile.isFile) {
+                val metadata = JSONObject()
+                    .put("schema", 1)
+                    .put("name", finalName)
+                    .put("target", "CH32V003F4P6")
+                    .put("libraries", org.json.JSONArray())
+                check(writeAtomic(metadataFile, metadata.toString(2)))
+            } else {
+                val metadata = JSONObject(metadataFile.readText())
+                metadata.put("name", finalName)
+                check(writeAtomic(metadataFile, metadata.toString(2)))
+            }
+            val destination = File(root, finalName)
+            require(staging.renameTo(destination)) { "Could not move the imported project into the workspace." }
+            finalName
+        } catch (_: Exception) {
+            null
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun safeProjectPath(base: File, relative: String): File {
+        validateProjectRelativePath(relative)
+        val file = File(base, relative.replace('/', File.separatorChar)).canonicalFile
+        require(file.toPath().startsWith(base.canonicalFile.toPath())) { "Project ZIP entry escapes staging folder." }
+        return file
+    }
+
+    private fun validateProjectRelativePath(path: String) {
+        require(path.isNotBlank() && !path.startsWith("/") && !path.contains('\\') && !path.contains('\u0000')) {
+            "Invalid project path."
+        }
+        val segments = path.split('/')
+        require(segments.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
+            "Unsafe project path: $path"
+        }
+    }
+
+    private fun readZipEntry(zip: ZipInputStream, maxBytes: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = zip.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "A project file exceeds the import size limit." }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
     fun targetId(project: String): String {
         val metadata = File(projectDirectory(project), ".ch32project.json")
         return runCatching { JSONObject(metadata.readText()).optString("target", "CH32V003F4P6") }
@@ -185,5 +323,8 @@ int main(void) {
 
     companion object {
         private const val MAX_TEXT_FILE_BYTES = 2L * 1024L * 1024L
+        private const val MAX_PROJECT_IMPORT_FILE_BYTES = 8 * 1024 * 1024
+        private const val MAX_PROJECT_IMPORT_BYTES = 64L * 1024L * 1024L
+        private const val MAX_PROJECT_IMPORT_FILES = 512
     }
 }
