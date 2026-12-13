@@ -57,6 +57,7 @@ private fun CH32StudioApp() {
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
     var activeFilePath by remember { mutableStateOf("main.c") }
+    var selectedEntryPath by remember { mutableStateOf("main.c") }
     var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
     var source by remember { mutableStateOf(store.loadSource(projectName)) }
     var createFileDialog by remember { mutableStateOf(false) }
@@ -278,12 +279,21 @@ private fun CH32StudioApp() {
                     onProjectMenuChange = { projectMenu = it },
                     activeFilePath = activeFilePath,
                     projectEntries = projectEntries,
-                    onOpenFile = { filePath ->
-                        runCatching { store.readFile(projectName, filePath) }
-                            .onSuccess { activeFilePath = filePath; source = it; report("Opened $filePath.", "INFO") }
-                            .onFailure { report("Could not open $filePath: ${it.message}", "ERROR") }
+                    selectedEntryPath = selectedEntryPath,
+                    onSelectEntry = { entry ->
+                        selectedEntryPath = entry.path
+                        if (!entry.isDirectory) {
+                            val saved = runCatching { store.writeFile(projectName, activeFilePath, source) }.getOrDefault(false)
+                            if (!saved) {
+                                report("Could not save the current file before switching.", "ERROR")
+                            } else {
+                                runCatching { store.readFile(projectName, entry.path) }
+                                    .onSuccess { activeFilePath = entry.path; source = it; report("Opened ${entry.path}.", "INFO") }
+                                    .onFailure { report("Could not open ${entry.path}: ${it.message}", "ERROR") }
+                            }
+                        }
                     },
-                    onNewFile = { newEntryPath = "src/new_file.c"; createFileDialog = true },
+                    onNewFile = { newEntryPath = "new_file.c"; createFileDialog = true },
                     onNewFolder = { newEntryPath = "include"; createFolderDialog = true },
                     onRenameFile = { newEntryPath = activeFilePath; renameFileDialog = true },
                     onDeleteFile = { deleteFileDialog = true },
@@ -591,6 +601,7 @@ private fun CH32StudioApp() {
                             projectNames = store.listProjects()
                             projectName = created
                             activeFilePath = "main.c"
+                            selectedEntryPath = "main.c"
                             projectEntries = store.listEntries(created)
                             source = store.loadSource(created)
                             firmwareReady = false
@@ -630,6 +641,7 @@ private fun CH32StudioApp() {
                         if (created) {
                             projectEntries = store.listEntries(projectName)
                             activeFilePath = path
+                            selectedEntryPath = path
                             source = store.readFile(projectName, path)
                             firmwareReady = false
                             lastBuiltProject = null
@@ -671,11 +683,21 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val renamed = runCatching { store.renameEntry(projectName, activeFilePath, newEntryPath.trim()) }.getOrDefault(false)
+                        val oldPath = selectedEntryPath
+                        val newPath = newEntryPath.trim()
+                        val wasDirectory = projectEntries.firstOrNull { it.path == oldPath }?.isDirectory == true
+                        val renamed = runCatching { store.renameEntry(projectName, oldPath, newPath) }.getOrDefault(false)
                         if (renamed) {
-                            activeFilePath = newEntryPath.trim()
+                            if (wasDirectory && activeFilePath.startsWith("$oldPath/")) {
+                                activeFilePath = newPath + activeFilePath.removePrefix(oldPath)
+                            } else if (!wasDirectory && activeFilePath == oldPath) {
+                                activeFilePath = newPath
+                            }
+                            selectedEntryPath = newPath
                             projectEntries = store.listEntries(projectName)
-                            source = store.readFile(projectName, activeFilePath)
+                            if (!wasDirectory && activeFilePath == newPath || wasDirectory && activeFilePath.startsWith("$newPath/")) {
+                                source = store.readFile(projectName, activeFilePath)
+                            }
                             firmwareReady = false
                             lastBuiltProject = null
                             report("Renamed project file to $activeFilePath.", "PASS")
@@ -693,10 +715,15 @@ private fun CH32StudioApp() {
                 text = { Text("Delete $activeFilePath from this project? This cannot be undone.") },
                 confirmButton = {
                     TextButton(onClick = {
-                        val deleted = runCatching { store.deleteEntry(projectName, activeFilePath) }.getOrDefault(false)
+                        val pathToDelete = selectedEntryPath
+                        val removedActiveFile = activeFilePath == pathToDelete || activeFilePath.startsWith("$pathToDelete/")
+                        val deleted = runCatching { store.deleteEntry(projectName, pathToDelete) }.getOrDefault(false)
                         if (deleted) {
-                            activeFilePath = "main.c"
-                            source = store.loadSource(projectName)
+                            if (removedActiveFile) {
+                                activeFilePath = "main.c"
+                                source = store.loadSource(projectName)
+                            }
+                            selectedEntryPath = "main.c"
                             projectEntries = store.listEntries(projectName)
                             firmwareReady = false
                             lastBuiltProject = null
@@ -719,8 +746,9 @@ private fun EditorScreen(
     projectMenuExpanded: Boolean,
     onProjectMenuChange: (Boolean) -> Unit,
     activeFilePath: String,
+    selectedEntryPath: String,
     projectEntries: List<ProjectEntry>,
-    onOpenFile: (String) -> Unit,
+    onSelectEntry: (ProjectEntry) -> Unit,
     onNewFile: () -> Unit,
     onNewFolder: () -> Unit,
     onRenameFile: () -> Unit,
@@ -806,21 +834,19 @@ private fun EditorScreen(
                         modifier = Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(if (entry.isDirectory) "📁" else "•")
+                        Text(if (entry.isDirectory) "[DIR]" else "[FILE]")
                         Text(entry.path, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                            color = if (entry.path == activeFilePath) MaterialTheme.colorScheme.primary
+                            color = if (entry.path == selectedEntryPath) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurface)
-                        if (!entry.isDirectory) {
-                            TextButton(onClick = { onOpenFile(entry.path) }) {
-                                Text(if (entry.path == activeFilePath) "Open" else "Edit")
-                            }
+                        TextButton(onClick = { onSelectEntry(entry) }) {
+                            Text(if (entry.path == selectedEntryPath) "Selected" else "Select")
                         }
                     }
                 }
                 HorizontalDivider()
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = onRenameFile, enabled = activeFilePath != "main.c") { Text("Rename file") }
-                    OutlinedButton(onClick = onDeleteFile, enabled = activeFilePath != "main.c") { Text("Delete file") }
+                    OutlinedButton(onClick = onRenameFile, enabled = selectedEntryPath != "main.c") { Text("Rename selected") }
+                    OutlinedButton(onClick = onDeleteFile, enabled = selectedEntryPath != "main.c") { Text("Delete selected") }
                 }
             }
         }
