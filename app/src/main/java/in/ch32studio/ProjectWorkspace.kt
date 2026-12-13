@@ -156,7 +156,7 @@ int main(void) {
             for (entry in children) {
                 if (entry == base) continue
                 if (entry.isFile && (entry.name.endsWith(".tmp") || entry.name.startsWith(".staging-"))) continue
-                val relative = entry.relativeTo(base).invariantSeparatorsPath
+                val relative = entry.relativeTo(base).path.replace(File.separatorChar, '/')
                 val archivePath = "$project/$relative" + if (entry.isDirectory) "/" else ""
                 zip.putNextEntry(ZipEntry(archivePath))
                 if (entry.isFile) entry.inputStream().use { it.copyTo(zip) }
