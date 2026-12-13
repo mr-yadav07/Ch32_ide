@@ -148,6 +148,31 @@ private fun CH32StudioApp() {
         }
     }
 
+    val importLibraryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            libraryBusy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Could not open the selected library ZIP.")
+                        input.use { libraryManager.importZip(it, store.targetId(projectName)) }
+                    }.getOrElse { LibraryActionResult(false, "Offline import failed: ${it.message}") }
+                }
+                installedLibraries = libraryManager.installedLibraries()
+                libraryStatus = result.message
+                report(result.message, if (result.success) "PASS" else "ERROR")
+                if (result.success) {
+                    firmwareReady = false
+                    lastBuiltProject = null
+                }
+                libraryBusy = false
+            }
+        }
+    }
+
     val exportLogLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
@@ -456,6 +481,9 @@ private fun CH32StudioApp() {
                             report(refreshed.second.message, if (refreshed.second.success) "PASS" else "INFO")
                             libraryBusy = false
                         }
+                    },
+                    onImportOffline = {
+                        importLibraryLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                     },
                     onInstallOffline = { id ->
                         libraryBusy = true
