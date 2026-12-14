@@ -26,6 +26,25 @@ The CDC-ACM serial monitor and command sender are integrated in the Hardware tab
 
 The programmer fails closed for wrong probe modes, unsupported probe variants, wrong chip IDs, protected Flash, modified/stale build outputs and readback mismatches. It does not automatically unprotect a target. Reconnect/recovery and broader hardware regression tests remain release checks.
 
+## Workspace and library system
+
+The current multi-feature implementation adds:
+
+- Nested project folders and files stored offline in app-private project storage.
+- File explorer operations: create folders/files, navigate, open, edit, save and delete.
+- Multi-source C builds: all project `.c` files are compiled and linked.
+- Offline library installation from packages bundled in the APK.
+- Online registry refresh and package installation over HTTPS.
+- SHA-256 verification, safe package paths, bounded downloads and staged installation.
+- Installed library `include/` and `src/` paths are automatically used by the build.
+- Build manifests track project C/header files and installed libraries; changing either requires a rebuild before flashing.
+
+The bundled demonstration package is **CH32 Studio Utility Helpers**. The online registry is published at `packages/registry.json`. The online registry URL points to the default `main` branch, so it becomes available to installed builds after this feature is merged into `main`.
+
+See [Library manager and workspace design](docs/LIBRARY_AND_WORKSPACE.md).
+
+**Validation boundary:** the Android CI build must pass, then offline installation, online refresh/install, nested file operations and multi-source compilation must be exercised on an Android device. The current compiler and programmer target remains CH32V003F4P6 only.
+
 ## Build and validation
 
 Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
