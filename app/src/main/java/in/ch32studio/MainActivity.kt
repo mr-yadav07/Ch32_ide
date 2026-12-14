@@ -451,6 +451,18 @@ private fun CH32StudioApp() {
                         label = { Text("Editor") }
                     )
                     NavigationBarItem(
+                        selected = tab == StudioTab.FILES,
+                        onClick = { tab = StudioTab.FILES },
+                        icon = { Icon(Icons.Default.Folder, contentDescription = "Files") },
+                        label = { Text("Files") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == StudioTab.LIBRARIES,
+                        onClick = { tab = StudioTab.LIBRARIES },
+                        icon = { Icon(Icons.Default.LibraryBooks, contentDescription = "Libraries") },
+                        label = { Text("Libraries") }
+                    )
+                    NavigationBarItem(
                         selected = tab == StudioTab.HARDWARE,
                         onClick = { tab = StudioTab.HARDWARE },
                         icon = { Icon(Icons.Default.DeveloperBoard, contentDescription = "Hardware") },
