@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,98 +33,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class StudioTab { EDITOR, HARDWARE, TOOLS }
+private enum class StudioTab { EDITOR, FILES, LIBRARIES, HARDWARE, TOOLS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { CH32StudioApp() }
-    }
-}
-
-/**
- * Local, offline-first project storage. Each first-release project contains main.c.
- * Project files remain in app-private storage; SAF is used for import and export.
- */
-private class ProjectStore(context: android.content.Context) {
-    private val root = File(context.filesDir, "projects").apply { mkdirs() }
-
-    fun listProjects(): List<String> =
-        root.listFiles()
-            ?.filter { it.isDirectory && File(it, "main.c").isFile }
-            ?.map { it.name }
-            ?.sorted()
-            ?: emptyList()
-
-    fun ensureDefaultProject(): String {
-        val existing = listProjects()
-        if (existing.isNotEmpty()) return existing.first()
-        return createProject("CH32V003_Project") ?: "CH32V003_Project"
-    }
-
-    fun createProject(rawName: String): String? {
-        val safeName = rawName.trim()
-            .replace(Regex("[^A-Za-z0-9_-]+"), "_")
-            .trim('_')
-            .take(40)
-        if (safeName.isBlank()) return null
-        val directory = File(root, safeName)
-        if (directory.exists() || !directory.mkdirs()) return null
-        val starter = """
-            #include <ch32v00x.h>
-
-            int main(void) {
-                // CH32V003F4P6 firmware
-                while (1) {
-                }
-            }
-        """.trimIndent() + "\n"
-        if (!writeAtomically(File(directory, "main.c"), starter)) {
-            directory.deleteRecursively()
-            return null
-        }
-        return safeName
-    }
-
-    fun loadSource(project: String): String {
-        val file = projectFile(project)
-        return if (file.isFile) file.readText() else ""
-    }
-
-    fun saveSource(project: String, source: String): Boolean =
-        writeAtomically(projectFile(project), source)
-
-    private fun projectFile(project: String): File {
-        val safeName = project.trim()
-        require(safeName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) { "Invalid project name." }
-        val directory = File(root, safeName).canonicalFile
-        require(directory.parentFile == root.canonicalFile) { "Project path is outside project storage." }
-        return File(directory, "main.c")
-    }
-
-    private fun writeAtomically(target: File, value: String): Boolean {
-        return try {
-            val temporary = File(target.parentFile, target.name + ".tmp")
-            java.io.FileOutputStream(temporary).use { stream ->
-                stream.write(value.toByteArray(Charsets.UTF_8))
-                stream.fd.sync()
-            }
-            try {
-                java.nio.file.Files.move(
-                    temporary.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                java.nio.file.Files.move(
-                    temporary.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
     }
 }
 
@@ -134,6 +50,7 @@ private fun CH32StudioApp() {
     val store = remember { ProjectStore(context) }
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
+    val libraryManager = remember { LibraryManager(context) }
     val programmer = remember { WchLinkEProgrammer(usb) }
     val serialTransport = remember { WchLinkSerialTransport(usb) }
     val scope = rememberCoroutineScope()
@@ -154,6 +71,14 @@ private fun CH32StudioApp() {
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
     var source by remember { mutableStateOf(store.loadSource(projectName)) }
+    var activeFilePath by remember { mutableStateOf("main.c") }
+    var workspaceDirectory by remember { mutableStateOf("") }
+    var workspaceRevision by remember { mutableStateOf(0) }
+    val workspaceEntries = remember(projectName, workspaceDirectory, workspaceRevision) { store.listEntries(projectName, workspaceDirectory) }
+    var libraryPackages by remember { mutableStateOf(libraryManager.packages()) }
+    var libraryStatus by remember { mutableStateOf("Offline library bundle ready. Refresh to check online packages.") }
+    var refreshingLibraries by remember { mutableStateOf(false) }
+    var busyPackageId by remember { mutableStateOf<String?>(null) }
     var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
     var devices by remember { mutableStateOf(usb.devices()) }
@@ -167,7 +92,7 @@ private fun CH32StudioApp() {
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var building by remember { mutableStateOf(false) }
-    var firmwareReady by remember { mutableStateOf(toolchain.verifyBuiltFirmware(projectName, source).success) }
+    var firmwareReady by remember { mutableStateOf(toolchain.verifyBuiltFirmware(projectName, store.loadSource(projectName), store.projectDirectory(projectName)).success) }
     var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
 
     LaunchedEffect(serialSession) {
@@ -222,10 +147,10 @@ private fun CH32StudioApp() {
                     firmwareReady = false
                     lastBuiltProject = null
                     saving = true
-                    val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, text) }
+                    val saved = withContext(Dispatchers.IO) { store.saveTextFile(projectName, activeFilePath, text) }
                     saving = false
                     report(
-                        if (saved) "Imported source into project '$projectName/main.c'."
+                        if (saved) "Imported source into project '$projectName/$activeFilePath'."
                         else "Source imported into the editor, but could not be saved to project storage.",
                         if (saved) "PASS" else "ERROR"
                     )
@@ -356,6 +281,18 @@ private fun CH32StudioApp() {
                         label = { Text("Editor") }
                     )
                     NavigationBarItem(
+                        selected = tab == StudioTab.FILES,
+                        onClick = { tab = StudioTab.FILES },
+                        icon = { Icon(Icons.Default.FolderOpen, contentDescription = "Files") },
+                        label = { Text("Files") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == StudioTab.LIBRARIES,
+                        onClick = { tab = StudioTab.LIBRARIES },
+                        icon = { Icon(Icons.Default.LibraryBooks, contentDescription = "Libraries") },
+                        label = { Text("Libraries") }
+                    )
+                    NavigationBarItem(
                         selected = tab == StudioTab.HARDWARE,
                         onClick = { tab = StudioTab.HARDWARE },
                         icon = { Icon(Icons.Default.DeveloperBoard, contentDescription = "Hardware") },
@@ -374,6 +311,7 @@ private fun CH32StudioApp() {
                 StudioTab.EDITOR -> EditorScreen(
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
+                    activeFilePath = activeFilePath,
                     projectNames = projectNames,
                     projectMenuExpanded = projectMenu,
                     onProjectMenuChange = { projectMenu = it },
@@ -388,8 +326,11 @@ private fun CH32StudioApp() {
                     flashing = flashing,
                     onSelectProject = { name ->
                         projectName = name
+                        activeFilePath = "main.c"
+                        workspaceDirectory = ""
+                        workspaceRevision++
                         source = store.loadSource(name)
-                        firmwareReady = toolchain.verifyBuiltFirmware(name, source).success
+                        firmwareReady = toolchain.verifyBuiltFirmware(name, source, store.projectDirectory(name)).success
                         lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
                         report("Opened project '$name'.", "INFO")
@@ -402,46 +343,53 @@ private fun CH32StudioApp() {
                     onSave = {
                         saving = true
                         scope.launch {
-                            val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, source) }
+                            val saved = withContext(Dispatchers.IO) { store.saveTextFile(projectName, activeFilePath, source) }
                             saving = false
                             report(
-                                if (saved) "Saved $projectName/main.c."
+                                if (saved) "Saved $projectName/$activeFilePath."
                                 else "Could not save project source.",
                                 if (saved) "PASS" else "ERROR"
                             )
                         }
                     },
-                    onExport = { exportSourceLauncher.launch("main.c") },
+                    onExport = { exportSourceLauncher.launch(activeFilePath.substringAfterLast('/')) },
                     onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
                     onExportHex = { exportHexLauncher.launch("firmware.hex") },
                     onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
-                        if (!store.saveSource(projectName, source)) {
-                            report("Could not save source before build.", "ERROR")
+                        val saved = store.saveTextFile(projectName, activeFilePath, source)
+                        if (!saved) {
+                            report("Could not save the current editor file before build.", "ERROR")
                         } else {
-                            building = true
-                            firmwareReady = false
-                            scope.launch {
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        toolchain.buildProject(projectName, source)
-                                    }
-                                    val verified = if (result.success) {
-                                        withContext(Dispatchers.IO) {
-                                            toolchain.verifyBuiltFirmware(projectName, source)
+                            val mainSource = store.loadSource(projectName)
+                            if (mainSource.isBlank()) {
+                                report("Project main.c is missing or empty. Create main.c before building.", "ERROR")
+                            } else {
+                                building = true
+                                firmwareReady = false
+                                scope.launch {
+                                    try {
+                                        val workspaceRoot = store.projectDirectory(projectName)
+                                        val result = withContext(Dispatchers.IO) {
+                                            toolchain.buildProject(projectName, mainSource, workspaceRoot)
                                         }
-                                    } else null
-                                    firmwareReady = result.success && verified?.success == true
-                                    lastBuiltProject = if (firmwareReady) projectName else null
-                                    report(
-                                        if (result.success && verified?.success != true) {
-                                            result.output + "\n" + (verified?.output ?: "Build verification failed.")
-                                        } else result.output,
-                                        if (firmwareReady) "PASS" else "ERROR"
-                                    )
-                                    toolchainStatus = toolchain.checkInstalled().output
-                                } finally {
-                                    building = false
+                                        val verified = if (result.success) {
+                                            withContext(Dispatchers.IO) {
+                                                toolchain.verifyBuiltFirmware(projectName, mainSource, workspaceRoot)
+                                            }
+                                        } else null
+                                        firmwareReady = result.success && verified?.success == true
+                                        lastBuiltProject = if (firmwareReady) projectName else null
+                                        report(
+                                            if (result.success && verified?.success != true) {
+                                                result.output + "\n" + (verified?.output ?: "Build verification failed.")
+                                            } else result.output,
+                                            if (firmwareReady) "PASS" else "ERROR"
+                                        )
+                                        toolchainStatus = toolchain.checkInstalled().output
+                                    } finally {
+                                        building = false
+                                    }
                                 }
                             }
                         }
@@ -458,6 +406,96 @@ private fun CH32StudioApp() {
                     onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
                     onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
+                )
+                StudioTab.FILES -> WorkspaceScreen(
+                    projectName = projectName,
+                    currentDirectory = workspaceDirectory,
+                    entries = workspaceEntries,
+                    onNavigate = { path -> workspaceDirectory = path; workspaceRevision++ },
+                    onOpenFile = { path ->
+                        runCatching { store.readTextFile(projectName, path) }
+                            .onSuccess { text ->
+                                activeFilePath = path
+                                source = text
+                                firmwareReady = false
+                                lastBuiltProject = null
+                                tab = StudioTab.EDITOR
+                                report("Opened " + projectName + "/" + path + ".", "INFO")
+                            }
+                            .onFailure { error -> report("Could not open file: " + error.message, "ERROR") }
+                    },
+                    onCreateFile = { name ->
+                        val created = store.createFile(projectName, workspaceDirectory, name)
+                        if (created) { workspaceRevision++; report("Created file " + name + ".", "PASS") }
+                        else report("Could not create file. Check the name and destination.", "ERROR")
+                    },
+                    onCreateFolder = { name ->
+                        val created = store.createDirectory(projectName, workspaceDirectory, name)
+                        if (created) { workspaceRevision++; report("Created folder " + name + ".", "PASS") }
+                        else report("Could not create folder. Check the name and destination.", "ERROR")
+                    },
+                    onDelete = { path ->
+                        val deleted = store.deleteEntry(projectName, path)
+                        if (deleted) {
+                            if (activeFilePath == path || activeFilePath.startsWith(path + "/")) {
+                                activeFilePath = "main.c"
+                                source = store.loadSource(projectName)
+                            }
+                            workspaceRevision++
+                            firmwareReady = false
+                            lastBuiltProject = null
+                            report("Deleted " + path + ".", "PASS")
+                        } else report("Could not delete " + path + ".", "ERROR")
+                    }
+                )
+                StudioTab.LIBRARIES -> LibraryScreen(
+                    packages = libraryPackages,
+                    status = libraryStatus,
+                    refreshing = refreshingLibraries,
+                    busyPackageId = busyPackageId,
+                    onRefreshOnline = {
+                        refreshingLibraries = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { libraryManager.refreshOnlineCatalog() }
+                            libraryPackages = libraryManager.packages()
+                            libraryStatus = result.message
+                            report(result.message, if (result.success) "PASS" else "INFO")
+                            refreshingLibraries = false
+                        }
+                    },
+                    onInstallOffline = { id ->
+                        busyPackageId = id
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { libraryManager.installOffline(id) }
+                            libraryPackages = libraryManager.packages()
+                            busyPackageId = null
+                            libraryStatus = result.message
+                            report(result.message, if (result.success) "PASS" else "ERROR")
+                            if (result.success) { firmwareReady = false; lastBuiltProject = null }
+                        }
+                    },
+                    onInstallOnline = { id ->
+                        busyPackageId = id
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { libraryManager.installOnline(id) }
+                            libraryPackages = libraryManager.packages()
+                            busyPackageId = null
+                            libraryStatus = result.message
+                            report(result.message, if (result.success) "PASS" else "ERROR")
+                            if (result.success) { firmwareReady = false; lastBuiltProject = null }
+                        }
+                    },
+                    onUninstall = { id ->
+                        busyPackageId = id
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { libraryManager.uninstall(id) }
+                            libraryPackages = libraryManager.packages()
+                            busyPackageId = null
+                            libraryStatus = result.message
+                            report(result.message, if (result.success) "PASS" else "ERROR")
+                            if (result.success) { firmwareReady = false; lastBuiltProject = null }
+                        }
+                    }
                 )
                 StudioTab.HARDWARE -> HardwareScreen(
                     modifier = Modifier.padding(padding),
@@ -651,7 +689,8 @@ private fun CH32StudioApp() {
                                 scope.launch {
                                     val outcome = withContext(Dispatchers.IO) {
                                         runCatching {
-                                            val verification = toolchain.verifyBuiltFirmware(projectSnapshot, sourceSnapshot)
+                                            val mainSource = store.loadSource(projectSnapshot)
+                                            val verification = toolchain.verifyBuiltFirmware(projectSnapshot, mainSource, store.projectDirectory(projectSnapshot))
                                             if (!verification.success) {
                                                 WchLinkEProgrammer.Outcome(false, verification.output)
                                             } else {
@@ -702,6 +741,9 @@ private fun CH32StudioApp() {
                         } else {
                             projectNames = store.listProjects()
                             projectName = created
+                            activeFilePath = "main.c"
+                            workspaceDirectory = ""
+                            workspaceRevision++
                             source = store.loadSource(created)
                             firmwareReady = false
                             lastBuiltProject = null
@@ -722,6 +764,7 @@ private fun CH32StudioApp() {
 private fun EditorScreen(
     modifier: Modifier,
     projectName: String,
+    activeFilePath: String,
     projectNames: List<String>,
     projectMenuExpanded: Boolean,
     onProjectMenuChange: (Boolean) -> Unit,
@@ -791,7 +834,7 @@ private fun EditorScreen(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("main.c", style = MaterialTheme.typography.titleMedium)
+                Text(activeFilePath, style = MaterialTheme.typography.titleMedium)
                 Text("C source  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -805,8 +848,8 @@ private fun EditorScreen(
             enabled = !flashing,
             modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            label = { Text("main.c") },
-            placeholder = { Text("Write your CH32V003 firmware…") },
+            label = { Text(activeFilePath) },
+            placeholder = { Text("Edit project file…") },
             supportingText = { Text("Source is saved locally inside the app workspace.") }
         )
 
