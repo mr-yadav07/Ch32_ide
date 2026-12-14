@@ -261,6 +261,128 @@ private fun CH32StudioApp() {
         }
     }
 
+    val importWorkspaceFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                        ?.takeIf { it.isNotBlank() } ?: "imported.txt"
+                    val input = context.contentResolver.openInputStream(uri) ?: error("Could not read selected file.")
+                    workspace.importFile(projectName, pendingImportDirectory, name, input)
+                }
+            }
+            result.onSuccess {
+                firmwareReady = false
+                lastBuiltProject = null
+                projectNames = store.listProjects()
+                report("Imported project file: $it", "PASS")
+            }.onFailure { report("Project file import failed: \x24{it.message}", "ERROR") }
+        }
+    }
+
+    val exportWorkspaceFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null && pendingExportPath.isNotBlank()) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outputStream = context.contentResolver.openOutputStream(uri, "w")
+                        ?: error("Could not open destination.")
+                    workspace.exportFile(projectName, pendingExportPath, outputStream)
+                }
+            }
+            result.onSuccess { report("Exported $pendingExportPath.", "PASS") }
+                .onFailure { report("File export failed: \x24{it.message}", "ERROR") }
+        }
+    }
+
+    val exportProjectArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outputStream = context.contentResolver.openOutputStream(uri, "w")
+                        ?: error("Could not open destination.")
+                    workspace.exportProjectArchive(projectName, outputStream)
+                }
+            }
+            result.onSuccess { report("Project '$projectName' exported as ZIP.", "PASS") }
+                .onFailure { report("Project export failed: \x24{it.message}", "ERROR") }
+        }
+    }
+
+    val importProjectArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = context.contentResolver.openInputStream(uri) ?: error("Could not read project archive.")
+                    workspace.importProjectArchive(input)
+                }
+            }
+            result.onSuccess { name ->
+                projectNames = store.listProjects()
+                projectName = name
+                editingFile = "main.c"
+                source = store.loadSource(name)
+                firmwareReady = false
+                lastBuiltProject = null
+                report("Imported project '$name'.", "PASS")
+            }.onFailure { report("Project import failed: \x24{it.message}", "ERROR") }
+        }
+    }
+
+    val importOfflineLibraryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            libraryBusy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Could not read offline library package.")
+                        libraryManager.importOffline(input)
+                    }
+                }
+                result.onSuccess {
+                    installedLibraries = libraryManager.installedLibraries()
+                    libraryStatus = "Offline package installed: \x24{it.name} v\x24{it.version}."
+                    report(libraryStatus, "PASS")
+                }.onFailure {
+                    libraryStatus = "Offline install failed: \x24{it.message}"
+                    report(libraryStatus, "ERROR")
+                }
+                libraryBusy = false
+            }
+        }
+    }
+
+    val exportOfflineLibraryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val selected = pendingLibraryExport
+        if (uri != null && selected != null) {
+            libraryBusy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val outputStream = context.contentResolver.openOutputStream(uri, "w")
+                            ?: error("Could not open destination.")
+                        libraryManager.exportOffline(selected.first, selected.second, outputStream)
+                    }
+                }
+                result.onSuccess { report("Exported \x24{selected.first} v\x24{selected.second} as offline package.", "PASS") }
+                    .onFailure { report("Library export failed: \x24{it.message}", "ERROR") }
+                libraryBusy = false
+            }
+        }
+    }
+
     val exportBinLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -280,6 +402,11 @@ private fun CH32StudioApp() {
                     .onFailure { report("BIN export failed: ${it.message}", "ERROR") }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        libraryStatus = if (libraryCatalog.isEmpty()) "No cached catalogue. Tap Refresh while online."
+            else "Loaded ${libraryCatalog.size} cached catalogue package(s)."
     }
 
     MaterialTheme(
