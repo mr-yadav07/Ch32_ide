@@ -119,12 +119,22 @@ class ToolchainRunner(context: Context) {
      * Build every C/assembly source in the project and attached library roots.
      * Project and library files are fingerprinted into the flash manifest.
      */
-    fun buildProject(projectName: String, workspace: File, libraryRoots: List<File>): Result {
+    fun buildProject(
+        projectName: String,
+        workspace: File,
+        libraryRoots: List<File>,
+        onOutput: (String) -> Unit = {}
+    ): Result {
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
+        onOutput("[Build] Checking Android compiler and CH32V003 SDK...\n")
         val installed = ensureToolchainAssets()
-        if (!installed.success) return installed
+        if (!installed.success) {
+            onOutput(installed.output + "\n")
+            return installed
+        }
+        onOutput(installed.output + "\n")
 
         return try {
             val projectsRoot = File(appContext.filesDir, "projects").canonicalFile
@@ -164,6 +174,27 @@ class ToolchainRunner(context: Context) {
             }
             outputRoot.mkdirs()
 
+            val log = StringBuilder()
+            fun publish(chunk: String) {
+                log.append(chunk)
+                runCatching { onOutput(chunk) }
+            }
+            fun runStage(
+                label: String,
+                executable: File,
+                arguments: List<String>,
+                timeoutSeconds: Long,
+                extraEnvironment: Map<String, String> = emptyMap()
+            ): CommandResult {
+                publish("\n[$label]\n")
+                return runCommand(
+                    executable, arguments, outputRoot, timeoutSeconds,
+                    extraEnvironment = extraEnvironment,
+                    onOutput = ::publish
+                )
+            }
+
+            publish("[Build] Preparing project sources and target SDK...\n")
             val common = compilerBaseArgs()
             val sdkInclude = File(sdkRoot, "include")
             val startup = File(sdkRoot, "startup/startup_ch32v00x.S")
@@ -185,17 +216,15 @@ class ToolchainRunner(context: Context) {
             collectIncludeDirs(projectRoot)
             safeLibraries.forEach(::collectIncludeDirs)
             val includeArgs = includeDirs.flatMap { listOf("-I${it.absolutePath}") }
-            val log = StringBuilder()
 
             fun compileObject(name: String, input: File, output: File): CommandResult {
-                val result = runCommand(
+                publish("[Build] Compiling $name...\n")
+                return runStage(
+                    name,
                     clang,
                     common + includeArgs + listOf("-c", input.absolutePath, "-o", output.absolutePath),
-                    outputRoot,
                     timeoutSeconds = 45
                 )
-                log.append("\n[$name]\n").append(result.output)
-                return result
             }
 
             val objectDirectory = File(outputRoot, "objects").apply { mkdirs() }
@@ -213,6 +242,7 @@ class ToolchainRunner(context: Context) {
                 val objectFile = File(objectDirectory, "$objectName.o")
                 val result = compileObject(label, input, objectFile)
                 if (!result.success || !objectFile.isFile) {
+                    publish("\nBUILD FAILED: $label\n")
                     return Result(false, result.exitCode, "BUILD FAILED: $label\n$log")
                 }
                 objectFiles += objectFile
@@ -236,44 +266,50 @@ class ToolchainRunner(context: Context) {
                 "-o",
                 elf.absolutePath
             )
-            val link = runCommand(
+            publish("[Build] Linking firmware...\n")
+            val link = runStage(
+                "Link",
                 clang,
                 linkArgs,
-                outputRoot,
                 timeoutSeconds = 90,
                 extraEnvironment = mapOf("CH32_LLD_REAL" to linker.absolutePath)
             )
-            log.append("\n[Link]\n").append(link.output)
             if (!link.success || !elf.isFile || elf.length() == 0L) {
+                publish("\nLINK FAILED\n")
                 return Result(false, link.exitCode, "LINK FAILED\n$log")
             }
 
             val hex = File(outputRoot, "firmware.hex")
             val bin = File(outputRoot, "firmware.bin")
-            val hexResult = runCommand(objcopy, listOf("-O", "ihex", elf.absolutePath, hex.absolutePath),
-                outputRoot, timeoutSeconds = 30)
-            log.append("\n[ELF to Intel HEX]\n").append(hexResult.output)
+            publish("[Build] Generating Intel HEX...\n")
+            val hexResult = runStage("ELF to Intel HEX", objcopy,
+                listOf("-O", "ihex", elf.absolutePath, hex.absolutePath), timeoutSeconds = 30)
             if (!hexResult.success || !hex.isFile || hex.length() == 0L) {
+                publish("\nHEX export failed.\n")
                 return Result(false, hexResult.exitCode, "HEX export failed.\n$log")
             }
 
-            val binResult = runCommand(objcopy, listOf("-O", "binary", elf.absolutePath, bin.absolutePath),
-                outputRoot, timeoutSeconds = 30)
-            log.append("\n[ELF to BIN]\n").append(binResult.output)
+            publish("[Build] Generating raw BIN...\n")
+            val binResult = runStage("ELF to BIN", objcopy,
+                listOf("-O", "binary", elf.absolutePath, bin.absolutePath), timeoutSeconds = 30)
             if (!binResult.success || !bin.isFile || bin.length() == 0L || bin.length() > 16L * 1024L) {
+                publish("\nBIN export failed or exceeded the CH32V003 16 KB Flash limit.\n")
                 return Result(false, binResult.exitCode, "BIN export failed or exceeded the CH32V003 16 KB Flash limit.\n$log")
             }
 
-            val header = runCommand(readelf, listOf("--file-header", elf.absolutePath), outputRoot, timeoutSeconds = 15)
-            log.append("\n[ELF header]\n").append(header.output)
+            val header = runStage("ELF header validation", readelf,
+                listOf("--file-header", elf.absolutePath), timeoutSeconds = 15)
             if (!header.success || !header.output.contains("ELF32") ||
                 !header.output.contains("RISC-V", ignoreCase = true) || !header.output.contains("RVE")) {
+                publish("\nELF header validation failed or ILP32E RVE flag is missing.\n")
                 return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\n$log")
             }
 
-            val size = runCommand(sizeTool, listOf(elf.absolutePath), outputRoot, timeoutSeconds = 15)
-            log.append("\n[Memory usage]\n").append(size.output)
-            if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
+            val size = runStage("Memory usage", sizeTool, listOf(elf.absolutePath), timeoutSeconds = 15)
+            if (!size.success) {
+                publish("\nCould not inspect firmware size.\n")
+                return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
+            }
 
             val projectDigest = digestTree(listOf(projectRoot))
             val libraryDigest = digestTree(safeLibraries)
@@ -288,21 +324,20 @@ class ToolchainRunner(context: Context) {
                     "bin_sha256=${sha256(bin)}\n"
             )
 
-            Result(
-                true,
-                0,
-                "BUILD SUCCESS\n" +
-                    "Target: CH32V003F4P6 / RV32EC / ILP32E\n" +
-                    "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\n" +
-                    "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
-                    "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
-                    "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
-                    "BIN: ${bin.absolutePath} (${bin.length()} bytes)\n" +
-                    "MAP: ${map.absolutePath}\n" +
-                    log.toString()
-            )
+            val summary = "BUILD SUCCESS\n" +
+                "Target: CH32V003F4P6 / RV32EC / ILP32E\n" +
+                "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\n" +
+                "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
+                "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
+                "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
+                "BIN: ${bin.absolutePath} (${bin.length()} bytes)\n" +
+                "MAP: ${map.absolutePath}"
+            publish("\n$summary\n")
+            Result(true, 0, summary + "\n" + log.toString())
         } catch (error: Exception) {
-            Result(false, null, "Build failed: ${error.javaClass.simpleName}: ${error.message}")
+            val message = "BUILD ERROR: ${error.javaClass.simpleName}: ${error.message}"
+            onOutput("\n$message\n")
+            Result(false, null, message)
         }
     }
 
@@ -532,18 +567,19 @@ class ToolchainRunner(context: Context) {
         arguments: List<String>,
         workingDirectory: File,
         timeoutSeconds: Long,
-        extraEnvironment: Map<String, String> = emptyMap()
+        extraEnvironment: Map<String, String> = emptyMap(),
+        onOutput: (String) -> Unit = {}
     ): CommandResult {
         val safeExecutable = executable.canonicalFile
         if (safeExecutable.parentFile != nativeDir || !safeExecutable.isFile || !safeExecutable.canExecute()) {
-            return CommandResult(null, "Refusing to execute an unbundled or non-executable tool: ${executable.path}")
+            val message = "Refusing to execute an unbundled or non-executable tool: ${executable.path}"
+            runCatching { onOutput(message + "\n") }
+            return CommandResult(null, message)
         }
-        val logFile = File(workingDirectory, "command-${System.nanoTime()}.log")
         return try {
             val process = ProcessBuilder(listOf(safeExecutable.absolutePath) + arguments)
                 .directory(workingDirectory)
                 .redirectErrorStream(true)
-                .redirectOutput(logFile)
                 .apply {
                     environment()["TMPDIR"] = appContext.cacheDir.absolutePath
                     environment()["HOME"] = appContext.filesDir.absolutePath
@@ -551,16 +587,47 @@ class ToolchainRunner(context: Context) {
                     environment().putAll(extraEnvironment)
                 }
                 .start()
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+
+            val captured = StringBuilder()
+            val captureLock = Any()
+            val readerThread = Thread({
+                try {
+                    process.inputStream.bufferedReader().use { reader ->
+                        val buffer = CharArray(2048)
+                        while (true) {
+                            val count = reader.read(buffer)
+                            if (count < 0) break
+                            val chunk = String(buffer, 0, count)
+                            synchronized(captureLock) { captured.append(chunk) }
+                            runCatching { onOutput(chunk) }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // A timeout or process teardown can close the stream while it is being read.
+                }
+            }, "CH32-Studio-Compiler-Output").apply { isDaemon = true }
+            readerThread.start()
+
+            val completed = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!completed) {
                 process.destroy()
                 if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
-                return CommandResult(null, "Timed out after $timeoutSeconds seconds.")
+                runCatching { process.inputStream.close() }
             }
-            val output = if (logFile.isFile) logFile.readText().takeLast(30000) else "(no output)"
-            logFile.delete()
-            CommandResult(process.exitValue(), output)
+            readerThread.join(2500)
+
+            val text = synchronized(captureLock) { captured.toString() }
+            if (!completed) {
+                val timeoutMessage = "\nERROR: timed out after $timeoutSeconds seconds.\n"
+                runCatching { onOutput(timeoutMessage) }
+                CommandResult(null, text + timeoutMessage)
+            } else {
+                CommandResult(process.exitValue(), text.ifBlank { "(no output)" })
+            }
         } catch (error: Exception) {
-            CommandResult(null, "Could not run ${executable.name}: ${error.javaClass.simpleName}: ${error.message}")
+            val message = "Could not run ${executable.name}: ${error.javaClass.simpleName}: ${error.message}"
+            runCatching { onOutput(message + "\n") }
+            CommandResult(null, message)
         }
     }
 

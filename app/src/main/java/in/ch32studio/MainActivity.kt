@@ -28,9 +28,30 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private fun extractBuildErrors(output: String): String {
+    val errorPattern = Regex(
+        """(?i)(\berror\s*:|\bfatal error\s*:|\bundefined reference\b|\bundefined symbol\b|\bbuild failed\b|\blink failed\b|\berror generated\b|\berrors generated\b|\bno such file or directory\b|\bpermission denied\b|\bmultiple definition\b|\bregion .+ overflowed\b|\blink command failed\b)"""
+    )
+    val matching = output.lineSequence()
+        .map { it.trimEnd() }
+        .filter { it.isNotBlank() && errorPattern.containsMatchIn(it) }
+        .distinct()
+        .toList()
+    if (matching.isEmpty()) return ""
+    return buildString {
+        append("CH32 STUDIO BUILD ERRORS (")
+        append(matching.size)
+        append(")\n")
+        append(matching.joinToString("\n"))
+    }
+}
+
+private data class BuildArtifact(val name: String, val sizeBytes: Long)
 
 private enum class StudioTab { EDITOR, HARDWARE, LIBRARIES, TOOLS }
 
@@ -106,6 +127,8 @@ private fun CH32StudioApp() {
         )
     }
     var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
+    var buildArtifacts by remember { mutableStateOf(emptyList<BuildArtifact>()) }
+    val buildErrorOutput = remember(output) { extractBuildErrors(output) }
 
     LaunchedEffect(serialSession) {
         val activeSession = serialSession ?: return@LaunchedEffect
@@ -139,8 +162,12 @@ private fun CH32StudioApp() {
     }
 
     fun report(message: String, status: String = "INFO") {
-        output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(50000)
+        output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(500000)
         outputStatus = status
+    }
+
+    fun appendBuildOutput(chunk: String) {
+        if (chunk.isNotEmpty()) output = (output + chunk).takeLast(500000)
     }
 
     val importSourceLauncher = rememberLauncherForActivityResult(
@@ -417,6 +444,8 @@ private fun CH32StudioApp() {
                     onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
                     output = output,
                     outputStatus = outputStatus,
+                    errorOutput = buildErrorOutput,
+                    buildArtifacts = buildArtifacts,
                     saving = saving,
                     building = building,
                     firmwareReady = firmwareReady,
@@ -434,6 +463,7 @@ private fun CH32StudioApp() {
                         ).success
                         lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
+                        buildArtifacts = emptyList()
                         report("Opened project '$name'.", "INFO")
                     },
                     onImportProject = { importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
@@ -464,36 +494,69 @@ private fun CH32StudioApp() {
                         if (!store.writeFile(projectName, activeFilePath, source)) {
                             report("Could not save source before build.", "ERROR")
                         } else {
+                            val buildProject = projectName
+                            val buildWorkspace = store.projectDirectory(buildProject)
+                            val buildLibraries = libraryManager.installedRootsForTarget(store.targetId(buildProject))
                             building = true
                             firmwareReady = false
+                            lastBuiltProject = null
+                            buildArtifacts = emptyList()
+                            output = "[CH32 Studio] Build started for $buildProject\n"
+                            outputStatus = "BUILDING"
                             scope.launch {
+                                val chunks = Channel<String>(Channel.UNLIMITED)
+                                val outputCollector = launch {
+                                    for (chunk in chunks) appendBuildOutput(chunk)
+                                }
                                 try {
                                     val result = withContext(Dispatchers.IO) {
                                         toolchain.buildProject(
-                                            projectName,
-                                            store.projectDirectory(projectName),
-                                            libraryManager.installedRootsForTarget(store.targetId(projectName))
-                                        )
+                                            buildProject,
+                                            buildWorkspace,
+                                            buildLibraries
+                                        ) { chunk -> chunks.trySend(chunk) }
                                     }
                                     val verified = if (result.success) {
                                         withContext(Dispatchers.IO) {
                                             toolchain.verifyBuiltFirmware(
-                                                projectName,
-                                                store.projectDirectory(projectName),
-                                                libraryManager.installedRootsForTarget(store.targetId(projectName))
+                                                buildProject,
+                                                buildWorkspace,
+                                                libraryManager.installedRootsForTarget(store.targetId(buildProject))
                                             )
                                         }
                                     } else null
                                     firmwareReady = result.success && verified?.success == true
-                                    lastBuiltProject = if (firmwareReady) projectName else null
-                                    report(
-                                        if (result.success && verified?.success != true) {
-                                            result.output + "\n" + (verified?.output ?: "Build verification failed.")
-                                        } else result.output,
-                                        if (firmwareReady) "PASS" else "ERROR"
+                                    lastBuiltProject = if (firmwareReady) buildProject else null
+                                    if (result.success && verified?.success != true) {
+                                        chunks.trySend("\nFIRMWARE VERIFICATION FAILED\n${verified?.output ?: "Build verification failed."}\n")
+                                    }
+                                    val firstDiagnostic = result.output.lineSequence().firstOrNull().orEmpty()
+                                    if (!result.success && firstDiagnostic.isNotBlank() && !output.contains(firstDiagnostic)) {
+                                        chunks.trySend("\n$firstDiagnostic\n")
+                                    }
+                                    if (firmwareReady) {
+                                        val artifactDirectory = File(context.filesDir, "build/$buildProject")
+                                        buildArtifacts = listOf("firmware.elf", "firmware.hex", "firmware.bin", "firmware.map")
+                                            .mapNotNull { name ->
+                                                File(artifactDirectory, name).takeIf { it.isFile && it.length() > 0L }
+                                                    ?.let { BuildArtifact(name, it.length()) }
+                                            }
+                                    }
+                                    chunks.trySend(
+                                        if (firmwareReady) "\nBUILD AND FIRMWARE INTEGRITY CHECK PASSED.\n"
+                                        else "\nBUILD FAILED. Fix the reported errors and build again.\n"
                                     )
+                                    outputStatus = if (firmwareReady) "PASS" else "ERROR"
                                     toolchainStatus = toolchain.checkInstalled().output
+                                } catch (error: Exception) {
+                                    chunks.trySend("\nBUILD ERROR: ${error.javaClass.simpleName}: ${error.message}\n")
+                                    outputStatus = "ERROR"
+                                    firmwareReady = false
+                                    lastBuiltProject = null
+                                    buildArtifacts = emptyList()
                                 } finally {
+                                    chunks.close()
+                                    outputCollector.join()
                                     building = false
                                 }
                             }
@@ -509,6 +572,12 @@ private fun CH32StudioApp() {
                         }
                     },
                     onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
+                    onCopyErrors = {
+                        if (buildErrorOutput.isNotBlank()) {
+                            clipboard.setText(AnnotatedString(buildErrorOutput))
+                            report("Build errors copied to clipboard.", "PASS")
+                        }
+                    },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
                     onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
                 )
@@ -975,6 +1044,8 @@ private fun EditorScreen(
     onSourceChange: (String) -> Unit,
     output: String,
     outputStatus: String,
+    errorOutput: String,
+    buildArtifacts: List<BuildArtifact>,
     saving: Boolean,
     building: Boolean,
     firmwareReady: Boolean,
@@ -991,9 +1062,15 @@ private fun EditorScreen(
     onBuild: () -> Unit,
     onFlash: () -> Unit,
     onCopyAllOutput: () -> Unit,
+    onCopyErrors: () -> Unit,
     onClearOutput: () -> Unit,
     onExportOutput: () -> Unit
 ) {
+    val consoleScrollState = rememberScrollState()
+    LaunchedEffect(output) {
+        consoleScrollState.scrollTo(consoleScrollState.maxValue)
+    }
+
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1104,6 +1181,9 @@ private fun EditorScreen(
                 modifier = Modifier.weight(1f)
             ) { Text(if (flashing) "Flashing…" else "Flash firmware") }
         }
+        if (building) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
         Text(
             when {
                 !firmwareReady -> "Build current source to prepare verified firmware."
@@ -1124,10 +1204,29 @@ private fun EditorScreen(
             }
         }
 
+        if (firmwareReady && buildArtifacts.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Build artifacts", style = MaterialTheme.typography.titleMedium)
+                    buildArtifacts.forEach { artifact ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(artifact.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("${artifact.sizeBytes} bytes", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text("Stored locally in the current project's build directory.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Output console", style = MaterialTheme.typography.titleMedium)
+                Text("Build output and log", style = MaterialTheme.typography.titleMedium)
                 Text(outputStatus, style = MaterialTheme.typography.labelSmall,
                     color = when (outputStatus) {
                         "PASS" -> MaterialTheme.colorScheme.tertiary
@@ -1136,6 +1235,7 @@ private fun EditorScreen(
                     })
             }
             TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy all") }
+            TextButton(onClick = onCopyErrors, enabled = errorOutput.isNotBlank()) { Text("Copy errors") }
             TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export") }
             TextButton(onClick = onClearOutput, enabled = output.isNotEmpty()) { Text("Clear") }
         }
@@ -1152,7 +1252,7 @@ private fun EditorScreen(
                 SelectionContainer {
                     Text(
                         output,
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+                        modifier = Modifier.fillMaxSize().verticalScroll(consoleScrollState).padding(14.dp),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1160,7 +1260,7 @@ private fun EditorScreen(
             }
         }
         Text(
-            "Long-press to select and copy part of the output. Copy all copies the complete console.",
+            "Build output streams live. Copy errors extracts compiler/linker diagnostics only; Copy all includes the complete console.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
