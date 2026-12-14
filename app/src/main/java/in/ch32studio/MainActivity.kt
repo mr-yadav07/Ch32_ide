@@ -485,6 +485,7 @@ private fun CH32StudioApp() {
                     projectMenuExpanded = projectMenu,
                     onProjectMenuChange = { projectMenu = it },
                     source = source,
+                    editingFile = editingFile,
                     onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
                     output = output,
                     outputStatus = outputStatus,
@@ -495,6 +496,7 @@ private fun CH32StudioApp() {
                     flashing = flashing,
                     onSelectProject = { name ->
                         projectName = name
+                        editingFile = "main.c"
                         source = store.loadSource(name)
                         firmwareReady = toolchain.verifyBuiltFirmware(name, source).success
                         lastBuiltProject = name.takeIf { firmwareReady }
@@ -509,22 +511,25 @@ private fun CH32StudioApp() {
                     onSave = {
                         saving = true
                         scope.launch {
-                            val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, source) }
+                            val saved = withContext(Dispatchers.IO) { workspace.writeText(projectName, editingFile, source) }
                             saving = false
+                            if (saved) firmwareReady = false
                             report(
-                                if (saved) "Saved $projectName/main.c."
-                                else "Could not save project source.",
+                                if (saved) "Saved $projectName/$editingFile."
+                                else "Could not save project file.",
                                 if (saved) "PASS" else "ERROR"
                             )
                         }
                     },
-                    onExport = { exportSourceLauncher.launch("main.c") },
+                    onExport = { exportSourceLauncher.launch(editingFile.substringAfterLast("/")) },
                     onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
                     onExportHex = { exportHexLauncher.launch("firmware.hex") },
                     onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
-                        if (!store.saveSource(projectName, source)) {
-                            report("Could not save source before build.", "ERROR")
+                        if (editingFile != "main.c") {
+                            report("Select main.c before building. Additional project .c files are compiled automatically.", "ERROR")
+                        } else if (!workspace.writeText(projectName, "main.c", source)) {
+                            report("Could not save main.c before build.", "ERROR")
                         } else {
                             building = true
                             firmwareReady = false
@@ -792,6 +797,7 @@ private fun CH32StudioApp() {
                         } else {
                             projectNames = store.listProjects()
                             projectName = created
+                            editingFile = "main.c"
                             source = store.loadSource(created)
                             firmwareReady = false
                             lastBuiltProject = null
@@ -816,6 +822,7 @@ private fun EditorScreen(
     projectMenuExpanded: Boolean,
     onProjectMenuChange: (Boolean) -> Unit,
     source: String,
+    editingFile: String,
     onSourceChange: (String) -> Unit,
     output: String,
     outputStatus: String,
@@ -881,8 +888,8 @@ private fun EditorScreen(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("main.c", style = MaterialTheme.typography.titleMedium)
-                Text("C source  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
+                Text(editingFile, style = MaterialTheme.typography.titleMedium)
+                Text("Source file  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -895,15 +902,15 @@ private fun EditorScreen(
             enabled = !flashing,
             modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            label = { Text("main.c") },
-            placeholder = { Text("Write your CH32V003 firmware…") },
+            label = { Text(editingFile) },
+            placeholder = { Text("Edit project source…") },
             supportingText = { Text("Source is saved locally inside the app workspace.") }
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onBuild,
-                enabled = !building && !saving && !flashing,
+                enabled = editingFile == "main.c" && !building && !saving && !flashing,
                 modifier = Modifier.weight(1f)
             ) { Text(if (building) "Building…" else "Build") }
             OutlinedButton(

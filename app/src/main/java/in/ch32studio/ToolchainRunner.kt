@@ -116,12 +116,35 @@ class ToolchainRunner(context: Context) {
             if (projectRoot.parentFile != buildBase) {
                 return Result(false, null, "Refusing to build outside the app-private build directory.")
             }
+            val workspaceRoot = File(appContext.filesDir, "projects/$projectName").canonicalFile
+            val workspaceBase = File(appContext.filesDir, "projects").canonicalFile
+            if (workspaceRoot.parentFile != workspaceBase || !workspaceRoot.isDirectory) {
+                return Result(false, null, "Project workspace is missing or outside project storage.")
+            }
             projectRoot.mkdirs()
+            File(workspaceRoot, "main.c").writeText(source, Charsets.UTF_8)
+            val projectFiles = File(projectRoot, "project-files")
+            if (projectFiles.exists()) projectFiles.deleteRecursively()
+            projectFiles.mkdirs()
+            workspaceRoot.walkTopDown().filter { it.isDirectory }.forEach { directory ->
+                val relative = directory.relativeTo(workspaceRoot).path
+                if (relative.isNotBlank()) File(projectFiles, relative).mkdirs()
+            }
+            workspaceRoot.walkTopDown().filter { it.isFile && it.name != "main.c" }.forEach { file ->
+                val destination = File(projectFiles, file.relativeTo(workspaceRoot).path).canonicalFile
+                require(destination.toPath().startsWith(projectFiles.canonicalFile.toPath())) {
+                    "Project source path escapes build workspace."
+                }
+                destination.parentFile?.mkdirs()
+                file.copyTo(destination, overwrite = true)
+            }
 
             val sourceFile = File(projectRoot, "main.c")
             atomicWrite(sourceFile, source)
             val common = compilerBaseArgs()
             val sdkInclude = File(sdkRoot, "include").absolutePath
+            val projectIncludeArgs = projectFiles.walkTopDown().filter { it.isDirectory }
+                .map { "-I${it.absolutePath}" }.toList()
             val startup = File(sdkRoot, "startup/startup_ch32v00x.S")
             val system = File(sdkRoot, "system/system_ch32v00x.c")
             val rcc = File(sdkRoot, "peripheral/ch32v00x_rcc.c")
@@ -136,7 +159,7 @@ class ToolchainRunner(context: Context) {
             fun compileObject(name: String, input: File, output: File): CommandResult {
                 val result = runCommand(
                     clang,
-                    common + listOf("-I$sdkInclude", "-c", input.absolutePath, "-o", output.absolutePath),
+                    common + projectIncludeArgs + listOf("-I$sdkInclude", "-c", input.absolutePath, "-o", output.absolutePath),
                     projectRoot,
                     timeoutSeconds = 45
                 )
@@ -154,16 +177,32 @@ class ToolchainRunner(context: Context) {
                 Triple("WCH SystemInit", system, systemObj),
                 Triple("WCH RCC driver", rcc, rccObj)
             )
+            val objectFiles = ArrayList<File>()
             for ((label, input, output) in objects) {
                 val result = compileObject(label, input, output)
                 if (!result.success) {
                     return Result(false, result.exitCode, "BUILD FAILED: $label\n$log")
                 }
+                objectFiles += output
+            }
+
+            val extraSources = projectFiles.walkTopDown()
+                .filter { it.isFile && it.extension.equals("c", ignoreCase = true) }
+                .sortedBy { it.relativeTo(projectFiles).path }
+                .toList()
+            for ((index, input) in extraSources.withIndex()) {
+                val output = File(projectRoot, "project-source-$index.o")
+                val relative = input.relativeTo(projectFiles).path
+                val result = compileObject("Project source $relative", input, output)
+                if (!result.success) {
+                    return Result(false, result.exitCode, "BUILD FAILED: project source $relative\n$log")
+                }
+                objectFiles += output
             }
 
             val elf = File(projectRoot, "firmware.elf")
             val map = File(projectRoot, "firmware.map")
-            val linkArgs = common + listOf(
+            val linkArgs = common + projectIncludeArgs + listOf(
                 "-I$sdkInclude",
                 "-L${File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib").absolutePath}",
                 "-nostdlib",
@@ -173,10 +212,7 @@ class ToolchainRunner(context: Context) {
                 "-Wl,--gc-sections",
                 "-Wl,--build-id=none",
                 "-Wl,-Map,${map.absolutePath}",
-                startupObj.absolutePath,
-                mainObj.absolutePath,
-                systemObj.absolutePath,
-                rccObj.absolutePath,
+                *objectFiles.map { it.absolutePath }.toTypedArray(),
                 "-lc",
                 "-lclang_rt.builtins",
                 "-o",
@@ -230,9 +266,10 @@ class ToolchainRunner(context: Context) {
             if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
 
             File(projectRoot, ".ch32-build-manifest").writeText(
-                "format=1\n" +
+                "format=2\n" +
                     "target=CH32V003F4P6\n" +
                     "flash_base=0x08000000\n" +
+                    "project_sha256=${workspaceDigest(workspaceRoot)}\n" +
                     "source_sha256=${sha256(sourceFile)}\n" +
                     "elf_sha256=${sha256(elf)}\n" +
                     "hex_sha256=${sha256(hex)}\n" +
@@ -271,8 +308,14 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "1" || fields["target"] != "CH32V003F4P6" || fields["flash_base"] != "0x08000000") {
+            if (fields["format"] != "2" || fields["target"] != "CH32V003F4P6" || fields["flash_base"] != "0x08000000") {
                 return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
+            }
+            val currentProjectRoot = File(appContext.filesDir, "projects/$projectName").canonicalFile
+            val projectsRoot = File(appContext.filesDir, "projects").canonicalFile
+            if (currentProjectRoot.parentFile != projectsRoot || !currentProjectRoot.isDirectory ||
+                fields["project_sha256"] != workspaceDigest(currentProjectRoot)) {
+                return Result(false, null, "Project files or installed libraries changed after the last build. Rebuild before flashing.")
             }
             val sourceFile = File(root, "main.c")
             val elf = File(root, "firmware.elf")
@@ -412,6 +455,24 @@ class ToolchainRunner(context: Context) {
             )
         }
         return Result(true, 0, "Toolchain file hashes verified (${lines.size} files).")
+    }
+
+    private fun workspaceDigest(root: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        root.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(root).path }.forEach { file ->
+            digest.update(file.relativeTo(root).path.replace(File.separatorChar, '/').toByteArray(Charsets.UTF_8))
+            digest.update(0)
+            file.inputStream().use { input ->
+                val buffer = ByteArray(32768)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.update(0)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun sha256(bytes: ByteArray): String {

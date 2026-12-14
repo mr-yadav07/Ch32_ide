@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "packages": [
+    {
+      "id": "ch32-core-utils",
+      "name": "CH32 Core Utilities",
+      "version": "1.0.0",
+      "description": "Small hardware-neutral C helpers for bit masks, bounded 32-bit values and boolean normalization.",
+      "files": [
+        {
+          "path": "include/ch32_core_utils.h",
+          "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/main/packages/libraries/ch32-core-utils/include/ch32_core_utils.h",
+          "sha256": "3e09448317825361cdd77ba8229d1eba3f77375906a0bab8e5f3647c74805ce7"
+        }
+      ]
+    }
+  ]
+}
