@@ -278,7 +278,7 @@ private fun CH32StudioApp() {
                 lastBuiltProject = null
                 projectNames = store.listProjects()
                 report("Imported project file: $it", "PASS")
-            }.onFailure { report("Project file import failed: \x24{it.message}", "ERROR") }
+            }.onFailure { report("Project file import failed: ${it.message}", "ERROR") }
         }
     }
 
@@ -294,7 +294,7 @@ private fun CH32StudioApp() {
                 }
             }
             result.onSuccess { report("Exported $pendingExportPath.", "PASS") }
-                .onFailure { report("File export failed: \x24{it.message}", "ERROR") }
+                .onFailure { report("File export failed: ${it.message}", "ERROR") }
         }
     }
 
@@ -310,7 +310,7 @@ private fun CH32StudioApp() {
                 }
             }
             result.onSuccess { report("Project '$projectName' exported as ZIP.", "PASS") }
-                .onFailure { report("Project export failed: \x24{it.message}", "ERROR") }
+                .onFailure { report("Project export failed: ${it.message}", "ERROR") }
         }
     }
 
@@ -332,7 +332,7 @@ private fun CH32StudioApp() {
                 firmwareReady = false
                 lastBuiltProject = null
                 report("Imported project '$name'.", "PASS")
-            }.onFailure { report("Project import failed: \x24{it.message}", "ERROR") }
+            }.onFailure { report("Project import failed: ${it.message}", "ERROR") }
         }
     }
 
@@ -351,10 +351,10 @@ private fun CH32StudioApp() {
                 }
                 result.onSuccess {
                     installedLibraries = libraryManager.installedLibraries()
-                    libraryStatus = "Offline package installed: \x24{it.name} v\x24{it.version}."
+                    libraryStatus = "Offline package installed: ${it.name} v${it.version}."
                     report(libraryStatus, "PASS")
                 }.onFailure {
-                    libraryStatus = "Offline install failed: \x24{it.message}"
+                    libraryStatus = "Offline install failed: ${it.message}"
                     report(libraryStatus, "ERROR")
                 }
                 libraryBusy = false
@@ -376,8 +376,8 @@ private fun CH32StudioApp() {
                         libraryManager.exportOffline(selected.first, selected.second, outputStream)
                     }
                 }
-                result.onSuccess { report("Exported \x24{selected.first} v\x24{selected.second} as offline package.", "PASS") }
-                    .onFailure { report("Library export failed: \x24{it.message}", "ERROR") }
+                result.onSuccess { report("Exported ${selected.first} v${selected.second} as offline package.", "PASS") }
+                    .onFailure { report("Library export failed: ${it.message}", "ERROR") }
                 libraryBusy = false
             }
         }
@@ -610,9 +610,9 @@ private fun CH32StudioApp() {
                             val result = withContext(Dispatchers.IO) { runCatching { libraryManager.refreshCatalog() } }
                             result.onSuccess {
                                 libraryCatalog = it
-                                libraryStatus = "Catalogue loaded: \x24{it.size} package(s)."
+                                libraryStatus = "Catalogue loaded: ${it.size} package(s)."
                             }.onFailure {
-                                libraryStatus = "Catalogue refresh failed: \x24{it.message}"
+                                libraryStatus = "Catalogue refresh failed: ${it.message}"
                             }
                             libraryBusy = false
                         }
@@ -623,10 +623,10 @@ private fun CH32StudioApp() {
                             val result = withContext(Dispatchers.IO) { runCatching { libraryManager.installOnline(id) } }
                             result.onSuccess {
                                 installedLibraries = libraryManager.installedLibraries()
-                                libraryStatus = "Installed \x24{it.name} v\x24{it.version}."
+                                libraryStatus = "Installed ${it.name} v${it.version}."
                                 report(libraryStatus, "PASS")
                             }.onFailure {
-                                libraryStatus = "Install failed: \x24{it.message}"
+                                libraryStatus = "Install failed: ${it.message}"
                                 report(libraryStatus, "ERROR")
                             }
                             libraryBusy = false
@@ -644,7 +644,7 @@ private fun CH32StudioApp() {
                                 lastBuiltProject = null
                                 report("Added library '$id' to project '$projectName'. Build to compile its C sources and use its headers.", "PASS")
                             }
-                            .onFailure { report("Could not add library: \x24{it.message}", "ERROR") }
+                            .onFailure { report("Could not add library: ${it.message}", "ERROR") }
                     }
                 )
                 StudioTab.HARDWARE -> HardwareScreen(

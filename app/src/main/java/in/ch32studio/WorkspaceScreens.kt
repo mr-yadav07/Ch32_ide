@@ -77,7 +77,7 @@ fun ProjectFilesScreen(
                     }) {
                         Text((if (entry.isDirectory) "Folder: " else "File: ") + entry.name,
                             style = MaterialTheme.typography.titleSmall)
-                        Text(if (entry.isDirectory) "Open folder" else "\${entry.size} bytes",
+                        Text(if (entry.isDirectory) "Open folder" else "${entry.size} bytes",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -172,7 +172,7 @@ fun LibraryManagerScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Library manager", style = MaterialTheme.typography.headlineSmall)
-        Text("Install C/C++ libraries online or import checksum-verified .ch32lib packages for offline use.",
+        Text("Install C libraries online or import checksum-verified .ch32lib packages for offline use.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onRefresh, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Refresh catalogue") }
@@ -187,9 +187,9 @@ fun LibraryManagerScreen(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall)
-                    Text("\${item.id} • v\${item.version}", style = MaterialTheme.typography.labelSmall)
+                    Text("${item.id} • v${item.version}", style = MaterialTheme.typography.labelSmall)
                     Text(item.description, style = MaterialTheme.typography.bodySmall)
-                    Text("\${item.files.size} source/header/documentation files",
+                    Text("${item.files.size} source/header/documentation files",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { onInstall(item.id) }, enabled = !busy && !present) {
                         Text(if (present) "Installed" else "Install online")
@@ -203,7 +203,7 @@ fun LibraryManagerScreen(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall)
-                    Text("\${item.id} • v\${item.version} • \${item.fileCount} files",
+                    Text("${item.id} • v${item.version} • ${item.fileCount} files",
                         style = MaterialTheme.typography.labelSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { onAttach(item.id) }, enabled = !busy) { Text("Add to project") }

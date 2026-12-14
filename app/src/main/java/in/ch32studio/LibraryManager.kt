@@ -256,7 +256,7 @@ class LibraryManager(context: Context) {
         val parts = path.split('/')
         if (!parts.all { it.isNotBlank() && it != "." && it != ".." && it.matches(Regex("[A-Za-z0-9._ -]{1,80}")) }) return false
         return parts.last().substringAfterLast('.', "").lowercase() in
-            setOf("h", "hpp", "c", "cc", "cpp", "s", "txt", "md")
+            setOf("h", "c", "s", "txt", "md")
     }
 
     private fun validId(value: String) = value.matches(Regex("[a-z0-9][a-z0-9-]{1,63}"))
