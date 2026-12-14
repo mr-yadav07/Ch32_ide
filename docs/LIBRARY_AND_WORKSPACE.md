@@ -1,5 +1,7 @@
 # CH32 Studio — Project Workspace and Library Manager
 
+Registry maintenance instructions: [Maintaining the CH32 Studio library registry](MAINTAINING_LIBRARY_REGISTRY.md).
+
 ## Project workspace
 
 Projects live in the app-private `filesDir/projects/<project-name>/` directory. They are available offline and are not tied to an Android public-storage path.
