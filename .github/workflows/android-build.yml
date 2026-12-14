@@ -3,6 +3,12 @@ name: Android build
 on:
   push:
     branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui ]
+    paths:
+      - 'app/**'
+      - 'tools/build-android-host-probe.sh'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
   pull_request:
     branches: [ main, audit/target-toolchain ]
   workflow_dispatch:
