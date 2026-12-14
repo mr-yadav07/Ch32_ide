@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class StudioTab { EDITOR, HARDWARE, TOOLS }
+private enum class StudioTab { EDITOR, FILES, LIBRARIES, HARDWARE, TOOLS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,6 +131,8 @@ private fun CH32StudioApp() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val store = remember { ProjectStore(context) }
+    val workspace = remember { WorkspaceRepository(context) }
+    val libraryManager = remember { LibraryManager(context) }
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
     val programmer = remember { WchLinkEProgrammer(usb) }
@@ -141,6 +145,14 @@ private fun CH32StudioApp() {
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
     var source by remember { mutableStateOf(store.loadSource(projectName)) }
+    var editingFile by remember { mutableStateOf("main.c") }
+    var libraryCatalog by remember { mutableStateOf(libraryManager.cachedCatalog()) }
+    var installedLibraries by remember { mutableStateOf(libraryManager.installedLibraries()) }
+    var libraryStatus by remember { mutableStateOf("Refresh the catalogue or import an offline .ch32lib package.") }
+    var libraryBusy by remember { mutableStateOf(false) }
+    var pendingImportDirectory by remember { mutableStateOf("") }
+    var pendingExportPath by remember { mutableStateOf("") }
+    var pendingLibraryExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
     var devices by remember { mutableStateOf(usb.devices()) }
@@ -178,10 +190,10 @@ private fun CH32StudioApp() {
                     firmwareReady = false
                     lastBuiltProject = null
                     saving = true
-                    val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, text) }
+                    val saved = withContext(Dispatchers.IO) { workspace.writeText(projectName, editingFile, text) }
                     saving = false
                     report(
-                        if (saved) "Imported source into project '$projectName/main.c'."
+                        if (saved) "Imported source into project '$projectName/$editingFile'."
                         else "Source imported into the editor, but could not be saved to project storage.",
                         if (saved) "PASS" else "ERROR"
                     )
