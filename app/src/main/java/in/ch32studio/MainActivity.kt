@@ -566,6 +566,82 @@ private fun CH32StudioApp() {
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
                     onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
                 )
+                StudioTab.FILES -> ProjectFilesScreen(
+                    modifier = Modifier.padding(padding),
+                    projectName = projectName,
+                    workspace = workspace,
+                    onOpenFile = { path, text ->
+                        editingFile = path
+                        source = text
+                        firmwareReady = false
+                        lastBuiltProject = null
+                        tab = StudioTab.EDITOR
+                    },
+                    onImportFile = { directory ->
+                        pendingImportDirectory = directory
+                        importWorkspaceFileLauncher.launch(arrayOf("*/*"))
+                    },
+                    onExportFile = { path ->
+                        pendingExportPath = path
+                        exportWorkspaceFileLauncher.launch(path.substringAfterLast("/"))
+                    },
+                    onExportProject = { exportProjectArchiveLauncher.launch("$projectName.zip") },
+                    onImportProject = { importProjectArchiveLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onChanged = {
+                        projectNames = store.listProjects()
+                        firmwareReady = false
+                        lastBuiltProject = null
+                    }
+                )
+                StudioTab.LIBRARIES -> LibraryManagerScreen(
+                    modifier = Modifier.padding(padding),
+                    catalog = libraryCatalog,
+                    installed = installedLibraries,
+                    status = libraryStatus,
+                    busy = libraryBusy,
+                    onRefresh = {
+                        libraryBusy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { libraryManager.refreshCatalog() } }
+                            result.onSuccess {
+                                libraryCatalog = it
+                                libraryStatus = "Catalogue loaded: \x24{it.size} package(s)."
+                            }.onFailure {
+                                libraryStatus = "Catalogue refresh failed: \x24{it.message}"
+                            }
+                            libraryBusy = false
+                        }
+                    },
+                    onInstall = { id ->
+                        libraryBusy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { libraryManager.installOnline(id) } }
+                            result.onSuccess {
+                                installedLibraries = libraryManager.installedLibraries()
+                                libraryStatus = "Installed \x24{it.name} v\x24{it.version}."
+                                report(libraryStatus, "PASS")
+                            }.onFailure {
+                                libraryStatus = "Install failed: \x24{it.message}"
+                                report(libraryStatus, "ERROR")
+                            }
+                            libraryBusy = false
+                        }
+                    },
+                    onImportOffline = { importOfflineLibraryLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onExportOffline = { id, version ->
+                        pendingLibraryExport = id to version
+                        exportOfflineLibraryLauncher.launch("$id-$version.ch32lib")
+                    },
+                    onAttach = { id ->
+                        runCatching { libraryManager.attachToProject(id, workspace, projectName) }
+                            .onSuccess {
+                                firmwareReady = false
+                                lastBuiltProject = null
+                                report("Added library '$id' to project '$projectName'. Build to compile its C sources and use its headers.", "PASS")
+                            }
+                            .onFailure { report("Could not add library: \x24{it.message}", "ERROR") }
+                    }
+                )
                 StudioTab.HARDWARE -> HardwareScreen(
                     modifier = Modifier.padding(padding),
                     devices = devices,
