@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "packages": [
+    {
+      "id": "ch32studio-utils",
+      "name": "CH32 Studio Utility Helpers",
+      "version": "1.0.0",
+      "description": "Small header-only C helpers for clamping, integer mapping and bit operations. No MCU-specific register assumptions.",
+      "files": [
+        {
+          "path": "include/ch32studio_utils.h",
+          "sha256": "1cec122c3bc197fc9a590b0b4d5e9d38dc8deaef4d3de55bd7d334cd22bfacc7",
+          "asset": "offline-libraries/ch32studio-utils/include/ch32studio_utils.h",
+          "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/main/packages/ch32studio-utils/include/ch32studio_utils.h"
+        }
+      ]
+    }
+  ]
+}
