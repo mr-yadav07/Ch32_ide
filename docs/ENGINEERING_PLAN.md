@@ -66,3 +66,17 @@ Primary CH32V003F4P6 flash/readback and GPIO execution are now user-confirmed on
 - [x] User tested the programmer-enabled APK and confirmed CH32V003F4P6 flash/readback plus GPIO execution.
 - [ ] Physical CDC serial monitor / UART command loopback test.
 - [ ] Repeated runtime/device tests, signed release build and size optimization (deferred until functionality is stable).
+
+## M5 — Project workspace and library manager
+
+- [x] App-private project workspace with nested directories and files.
+- [x] Create, open, save, rename and delete project entries with canonical-path checks; protect `main.c` and project metadata.
+- [x] Project ZIP import/export with file-count, per-file and total expanded-size limits.
+- [x] Bundled offline library catalogue and package install.
+- [x] User-provided offline library ZIP import with manifest and computed SHA-256 digests.
+- [x] HTTPS online library catalogue, package downloads and per-file SHA-256 verification.
+- [x] Dependency and target-compatibility checks, staging install and uninstall.
+- [x] Build project C/assembly sources plus compatible installed-library C sources and include directories.
+- [x] Fingerprint all project/library inputs and firmware outputs before flashing.
+- [ ] Per-project library version pinning and automatic static-archive/custom linker-flag support.
+- [ ] Multi-target compiler, SDK and programmer profiles remain a separate milestone.

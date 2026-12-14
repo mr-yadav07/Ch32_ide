@@ -103,7 +103,23 @@ class ToolchainRunner(context: Context) {
      * Compile the current editor source together with the pinned WCH startup,
      * clock initialisation and RCC implementation, then generate ELF/HEX/BIN.
      */
+    /** Backwards-compatible single-file build entry point. */
     fun buildProject(projectName: String, source: String): Result {
+        val workspace = File(appContext.filesDir, "projects/$projectName")
+        return try {
+            if (!workspace.isDirectory) return Result(false, null, "Project workspace does not exist.")
+            atomicWrite(File(workspace, "main.c"), source)
+            buildProject(projectName, workspace, emptyList())
+        } catch (error: Exception) {
+            Result(false, null, "Could not prepare project source: ${error.message}")
+        }
+    }
+
+    /**
+     * Build every C/assembly source in the project and attached library roots.
+     * Project and library files are fingerprinted into the flash manifest.
+     */
+    fun buildProject(projectName: String, workspace: File, libraryRoots: List<File>): Result {
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -111,17 +127,45 @@ class ToolchainRunner(context: Context) {
         if (!installed.success) return installed
 
         return try {
-            val projectRoot = File(appContext.filesDir, "build/$projectName").canonicalFile
+            val projectsRoot = File(appContext.filesDir, "projects").canonicalFile
+            val projectRoot = workspace.canonicalFile
+            if (projectRoot.parentFile != projectsRoot || !projectRoot.isDirectory) {
+                return Result(false, null, "Refusing to build outside the selected app-private project.")
+            }
+            val safeLibraries = libraryRoots.map { it.canonicalFile }
+            val librariesRoot = File(appContext.filesDir, "libraries").canonicalFile
+            if (safeLibraries.any { !it.toPath().startsWith(librariesRoot.toPath()) || !it.isDirectory }) {
+                return Result(false, null, "A selected library path is outside the installed library store.")
+            }
+
+            val sourceFiles = mutableListOf<File>()
+            fun collectSources(directory: File) {
+                directory.walkTopDown().filter { file ->
+                    file.isFile && !file.name.startsWith(".") &&
+                        file.extension.lowercase() in setOf("c", "s")
+                }.forEach { sourceFiles += it.canonicalFile }
+            }
+            collectSources(projectRoot)
+            safeLibraries.forEach(::collectSources)
+            val mainSource = File(projectRoot, "main.c")
+            if (!mainSource.isFile) return Result(false, null, "Project main.c is missing.")
+            val uniqueSources = sourceFiles.distinctBy { it.absolutePath }.sortedBy { it.absolutePath }
+            if (uniqueSources.none { it == mainSource.canonicalFile }) {
+                return Result(false, null, "Project main.c is not inside the source set.")
+            }
+
             val buildBase = File(appContext.filesDir, "build").canonicalFile
-            if (projectRoot.parentFile != buildBase) {
+            val outputRoot = File(buildBase, projectName).canonicalFile
+            if (outputRoot.parentFile != buildBase) {
                 return Result(false, null, "Refusing to build outside the app-private build directory.")
             }
-            projectRoot.mkdirs()
+            if (outputRoot.exists() && !outputRoot.deleteRecursively()) {
+                return Result(false, null, "Could not clear stale build outputs.")
+            }
+            outputRoot.mkdirs()
 
-            val sourceFile = File(projectRoot, "main.c")
-            atomicWrite(sourceFile, source)
             val common = compilerBaseArgs()
-            val sdkInclude = File(sdkRoot, "include").absolutePath
+            val sdkInclude = File(sdkRoot, "include")
             val startup = File(sdkRoot, "startup/startup_ch32v00x.S")
             val system = File(sdkRoot, "system/system_ch32v00x.c")
             val rcc = File(sdkRoot, "peripheral/ch32v00x_rcc.c")
@@ -132,51 +176,61 @@ class ToolchainRunner(context: Context) {
                 return Result(false, null, "WCH target SDK files missing: " + missing.joinToString { it.path })
             }
 
+            val includeDirs = linkedSetOf<File>()
+            includeDirs += sdkInclude.canonicalFile
+            includeDirs += projectRoot
+            fun collectIncludeDirs(directory: File) {
+                directory.walkTopDown().filter { it.isDirectory }.forEach { includeDirs += it.canonicalFile }
+            }
+            collectIncludeDirs(projectRoot)
+            safeLibraries.forEach(::collectIncludeDirs)
+            val includeArgs = includeDirs.flatMap { listOf("-I${it.absolutePath}") }
             val log = StringBuilder()
+
             fun compileObject(name: String, input: File, output: File): CommandResult {
                 val result = runCommand(
                     clang,
-                    common + listOf("-I$sdkInclude", "-c", input.absolutePath, "-o", output.absolutePath),
-                    projectRoot,
+                    common + includeArgs + listOf("-c", input.absolutePath, "-o", output.absolutePath),
+                    outputRoot,
                     timeoutSeconds = 45
                 )
                 log.append("\n[$name]\n").append(result.output)
                 return result
             }
 
-            val startupObj = File(projectRoot, "startup.o")
-            val mainObj = File(projectRoot, "main.o")
-            val systemObj = File(projectRoot, "system.o")
-            val rccObj = File(projectRoot, "rcc.o")
-            val objects = listOf(
-                Triple("WCH startup", startup, startupObj),
-                Triple("Project main.c", sourceFile, mainObj),
-                Triple("WCH SystemInit", system, systemObj),
-                Triple("WCH RCC driver", rcc, rccObj)
-            )
-            for ((label, input, output) in objects) {
-                val result = compileObject(label, input, output)
-                if (!result.success) {
+            val objectDirectory = File(outputRoot, "objects").apply { mkdirs() }
+            val objectFiles = mutableListOf<File>()
+            val allInputs = listOf(Triple("WCH startup", startup, "startup")) +
+                uniqueSources.mapIndexed { index, file ->
+                    Triple("Source ${file.relativeToOrSelf(projectRoot)}", file, "source_$index")
+                } +
+                listOf(
+                    Triple("WCH SystemInit", system, "system"),
+                    Triple("WCH RCC driver", rcc, "rcc")
+                )
+
+            for ((label, input, objectName) in allInputs) {
+                val objectFile = File(objectDirectory, "$objectName.o")
+                val result = compileObject(label, input, objectFile)
+                if (!result.success || !objectFile.isFile) {
                     return Result(false, result.exitCode, "BUILD FAILED: $label\n$log")
                 }
+                objectFiles += objectFile
             }
 
-            val elf = File(projectRoot, "firmware.elf")
-            val map = File(projectRoot, "firmware.map")
-            val linkArgs = common + listOf(
-                "-I$sdkInclude",
-                "-L${File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib").absolutePath}",
+            val elf = File(outputRoot, "firmware.elf")
+            val map = File(outputRoot, "firmware.map")
+            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib")
+            val linkArgs = common + includeArgs + listOf(
+                "-L${runtimeLib.absolutePath}",
                 "-nostdlib",
                 "-fuse-ld=lld",
                 "--ld-path=${linkerWrapper.absolutePath}",
                 "-Wl,-T,${linkerScript.absolutePath}",
                 "-Wl,--gc-sections",
                 "-Wl,--build-id=none",
-                "-Wl,-Map,${map.absolutePath}",
-                startupObj.absolutePath,
-                mainObj.absolutePath,
-                systemObj.absolutePath,
-                rccObj.absolutePath,
+                "-Wl,-Map,${map.absolutePath}"
+            ) + objectFiles.map { it.absolutePath } + listOf(
                 "-lc",
                 "-lclang_rt.builtins",
                 "-o",
@@ -185,8 +239,8 @@ class ToolchainRunner(context: Context) {
             val link = runCommand(
                 clang,
                 linkArgs,
-                projectRoot,
-                timeoutSeconds = 60,
+                outputRoot,
+                timeoutSeconds = 90,
                 extraEnvironment = mapOf("CH32_LLD_REAL" to linker.absolutePath)
             )
             log.append("\n[Link]\n").append(link.output)
@@ -194,46 +248,41 @@ class ToolchainRunner(context: Context) {
                 return Result(false, link.exitCode, "LINK FAILED\n$log")
             }
 
-            val hex = File(projectRoot, "firmware.hex")
-            val bin = File(projectRoot, "firmware.bin")
-            val hexResult = runCommand(
-                objcopy, listOf("-O", "ihex", elf.absolutePath, hex.absolutePath),
-                projectRoot, timeoutSeconds = 30
-            )
+            val hex = File(outputRoot, "firmware.hex")
+            val bin = File(outputRoot, "firmware.bin")
+            val hexResult = runCommand(objcopy, listOf("-O", "ihex", elf.absolutePath, hex.absolutePath),
+                outputRoot, timeoutSeconds = 30)
             log.append("\n[ELF to Intel HEX]\n").append(hexResult.output)
             if (!hexResult.success || !hex.isFile || hex.length() == 0L) {
                 return Result(false, hexResult.exitCode, "HEX export failed.\n$log")
             }
 
-            val binResult = runCommand(
-                objcopy, listOf("-O", "binary", elf.absolutePath, bin.absolutePath),
-                projectRoot, timeoutSeconds = 30
-            )
+            val binResult = runCommand(objcopy, listOf("-O", "binary", elf.absolutePath, bin.absolutePath),
+                outputRoot, timeoutSeconds = 30)
             log.append("\n[ELF to BIN]\n").append(binResult.output)
             if (!binResult.success || !bin.isFile || bin.length() == 0L || bin.length() > 16L * 1024L) {
-                return Result(false, binResult.exitCode, "BIN export failed or exceeded the 16 KB Flash limit.\n$log")
+                return Result(false, binResult.exitCode, "BIN export failed or exceeded the CH32V003 16 KB Flash limit.\n$log")
             }
 
-            val header = runCommand(
-                readelf, listOf("--file-header", elf.absolutePath),
-                projectRoot, timeoutSeconds = 15
-            )
+            val header = runCommand(readelf, listOf("--file-header", elf.absolutePath), outputRoot, timeoutSeconds = 15)
             log.append("\n[ELF header]\n").append(header.output)
             if (!header.success || !header.output.contains("ELF32") ||
-                !header.output.contains("RISC-V", ignoreCase = true) ||
-                !header.output.contains("RVE")) {
+                !header.output.contains("RISC-V", ignoreCase = true) || !header.output.contains("RVE")) {
                 return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\n$log")
             }
 
-            val size = runCommand(sizeTool, listOf(elf.absolutePath), projectRoot, timeoutSeconds = 15)
+            val size = runCommand(sizeTool, listOf(elf.absolutePath), outputRoot, timeoutSeconds = 15)
             log.append("\n[Memory usage]\n").append(size.output)
             if (!size.success) return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
 
-            File(projectRoot, ".ch32-build-manifest").writeText(
-                "format=1\n" +
+            val projectDigest = digestTree(listOf(projectRoot))
+            val libraryDigest = digestTree(safeLibraries)
+            File(outputRoot, ".ch32-build-manifest").writeText(
+                "format=2\n" +
                     "target=CH32V003F4P6\n" +
                     "flash_base=0x08000000\n" +
-                    "source_sha256=${sha256(sourceFile)}\n" +
+                    "project_sha256=$projectDigest\n" +
+                    "libraries_sha256=$libraryDigest\n" +
                     "elf_sha256=${sha256(elf)}\n" +
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
@@ -244,6 +293,7 @@ class ToolchainRunner(context: Context) {
                 0,
                 "BUILD SUCCESS\n" +
                     "Target: CH32V003F4P6 / RV32EC / ILP32E\n" +
+                    "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\n" +
                     "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
                     "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
                     "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
@@ -256,42 +306,87 @@ class ToolchainRunner(context: Context) {
         }
     }
 
-    /** Verifies that firmware outputs still match the exact current editor source. */
     fun verifyBuiltFirmware(projectName: String, source: String): Result {
+        val workspace = File(appContext.filesDir, "projects/$projectName")
+        return try {
+            if (!workspace.isDirectory) return Result(false, null, "Project workspace is missing.")
+            atomicWrite(File(workspace, "main.c"), source)
+            verifyBuiltFirmware(projectName, workspace, emptyList())
+        } catch (error: Exception) {
+            Result(false, null, "Firmware verification failed: ${error.message}")
+        }
+    }
+
+    fun verifyBuiltFirmware(projectName: String, workspace: File, libraryRoots: List<File>): Result {
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
         return try {
-            val root = File(appContext.filesDir, "build/$projectName").canonicalFile
+            val projectsRoot = File(appContext.filesDir, "projects").canonicalFile
+            val projectRoot = workspace.canonicalFile
+            if (projectRoot.parentFile != projectsRoot || !projectRoot.isDirectory) {
+                return Result(false, null, "Unsafe project workspace.")
+            }
+            val librariesRoot = File(appContext.filesDir, "libraries").canonicalFile
+            val safeLibraries = libraryRoots.map { it.canonicalFile }
+            if (safeLibraries.any { !it.toPath().startsWith(librariesRoot.toPath()) || !it.isDirectory }) {
+                return Result(false, null, "Unsafe or missing library directory.")
+            }
+            val outputRoot = File(appContext.filesDir, "build/$projectName").canonicalFile
             val buildRoot = File(appContext.filesDir, "build").canonicalFile
-            if (root.parentFile != buildRoot) return Result(false, null, "Unsafe firmware path.")
-            val manifest = File(root, ".ch32-build-manifest")
-            if (!manifest.isFile) return Result(false, null, "No verified build manifest. Build the current source first.")
+            if (outputRoot.parentFile != buildRoot) return Result(false, null, "Unsafe firmware path.")
+            val manifest = File(outputRoot, ".ch32-build-manifest")
+            if (!manifest.isFile) return Result(false, null, "No verified build manifest. Build the current project first.")
             val fields = manifest.readLines().mapNotNull { line ->
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "1" || fields["target"] != "CH32V003F4P6" || fields["flash_base"] != "0x08000000") {
+            if (fields["format"] != "2" || fields["target"] != "CH32V003F4P6" ||
+                fields["flash_base"] != "0x08000000") {
                 return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
             }
-            val sourceFile = File(root, "main.c")
-            val elf = File(root, "firmware.elf")
-            val hex = File(root, "firmware.hex")
-            val bin = File(root, "firmware.bin")
-            val sourceDigest = sha256(source.toByteArray(Charsets.UTF_8))
-            if (fields["source_sha256"] != sourceDigest || !sourceFile.isFile || sha256(sourceFile) != sourceDigest) {
-                return Result(false, null, "Editor source differs from the last successful build. Build again before flashing.")
+            if (fields["project_sha256"] != digestTree(listOf(projectRoot))) {
+                return Result(false, null, "Project files changed after the last successful build. Build again before flashing.")
             }
+            if (fields["libraries_sha256"] != digestTree(safeLibraries)) {
+                return Result(false, null, "Installed library contents changed after the last build. Build again before flashing.")
+            }
+            val elf = File(outputRoot, "firmware.elf")
+            val hex = File(outputRoot, "firmware.hex")
+            val bin = File(outputRoot, "firmware.bin")
             for ((key, file) in listOf("elf_sha256" to elf, "hex_sha256" to hex, "bin_sha256" to bin)) {
                 if (!file.isFile || file.length() == 0L || fields[key] != sha256(file)) {
                     return Result(false, null, "Firmware output integrity check failed: ${file.name}. Rebuild before flashing.")
                 }
             }
             if (bin.length() > 16L * 1024L) return Result(false, null, "Firmware exceeds the 16 KB Flash limit.")
-            Result(true, 0, "PASS: current source and ELF/HEX/BIN match the successful build manifest.")
+            Result(true, 0, "PASS: project, installed libraries and ELF/HEX/BIN match the successful build manifest.")
         } catch (error: Exception) {
             Result(false, null, "Firmware verification failed: ${error.message}")
         }
+    }
+
+    private fun digestTree(roots: List<File>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        for ((rootIndex, root) in roots.withIndex()) {
+            val files: List<File> = if (root.exists()) {
+                root.walkTopDown().filter { file ->
+                    file.isFile && !file.name.endsWith(".tmp") && !file.name.startsWith(".staging-")
+                }.sortedBy { it.relativeTo(root).path }.toList()
+            } else emptyList()
+            for (file in files) {
+                digest.update("$rootIndex:${file.relativeTo(root).path}\n".toByteArray(Charsets.UTF_8))
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun compilerBaseArgs(): List<String> = listOf(

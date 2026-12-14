@@ -2,10 +2,10 @@ name: Build Android CH32 compiler toolchain
 
 on:
   # Build this expensive native toolchain only when relevant files are pushed
-  # to the development branch. PR synchronize events otherwise match the full
-  # PR diff and can repeatedly restart the multi-hour LLVM build.
+  # to a development branch. The multi-chip/library workspace branch also
+  # needs a compiler-enabled APK, not only the lightweight host-probe APK.
   push:
-    branches: [ audit/target-toolchain ]
+    branches: [ audit/target-toolchain, feature/libraries-workspace ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
@@ -15,6 +15,11 @@ on:
       - '.github/workflows/android-toolchain-build.yml'
       - 'toolchain/ch32v003/**'
       - 'toolchain/probe/**'
+      - 'app/src/main/java/in/ch32studio/**'
+      - 'app/src/main/assets/offline-libraries/**'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/build.gradle.kts'
+      - 'library-registry/**'
   workflow_dispatch:
 
 concurrency:
