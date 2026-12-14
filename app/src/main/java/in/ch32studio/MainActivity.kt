@@ -90,6 +90,8 @@ private fun CH32StudioApp() {
     var projectMenu by remember { mutableStateOf(false) }
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
+    var newProjectTarget by remember { mutableStateOf(McuTargetProfiles.DEFAULT_ID) }
+    var newProjectTargetMenuExpanded by remember { mutableStateOf(false) }
     var activeFilePath by remember { mutableStateOf("main.c") }
     var selectedEntryPath by remember { mutableStateOf("main.c") }
     var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
@@ -122,7 +124,8 @@ private fun CH32StudioApp() {
             toolchain.verifyBuiltFirmware(
                 projectName,
                 store.projectDirectory(projectName),
-                libraryManager.installedRootsForTarget(store.targetId(projectName))
+                libraryManager.installedRootsForTarget(store.targetId(projectName)),
+                store.targetId(projectName)
             ).success
         )
     }
@@ -276,7 +279,7 @@ private fun CH32StudioApp() {
                     runCatching {
                         val input = context.contentResolver.openInputStream(uri)
                             ?: error("Could not open the selected library ZIP.")
-                        input.use { libraryManager.importZip(it, store.targetId(projectName)) }
+                        input.use { libraryManager.importZip(it) }
                     }.getOrElse { LibraryActionResult(false, "Offline import failed: ${it.message}") }
                 }
                 installedLibraries = libraryManager.installedLibraries()
@@ -417,6 +420,21 @@ private fun CH32StudioApp() {
                 StudioTab.EDITOR -> EditorScreen(
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
+                    targetId = store.targetId(projectName),
+                    targetOptions = McuTargetProfiles.supported,
+                    onTargetChange = { targetId ->
+                        val changed = store.setTarget(projectName, targetId)
+                        if (changed) {
+                            firmwareReady = false
+                            lastBuiltProject = null
+                            buildArtifacts = emptyList()
+                            identifiedTarget = null
+                            identifiedDevice = null
+                            report("Project MCU changed to $targetId. Rebuild firmware before flashing.", "INFO")
+                        } else {
+                            report("MCU profile is unavailable or could not be saved.", "ERROR")
+                        }
+                    },
                     projectNames = projectNames,
                     projectMenuExpanded = projectMenu,
                     onProjectMenuChange = { projectMenu = it },
@@ -459,7 +477,8 @@ private fun CH32StudioApp() {
                         source = store.loadSource(name)
                         firmwareReady = toolchain.verifyBuiltFirmware(
                             name, store.projectDirectory(name),
-                            libraryManager.installedRootsForTarget(store.targetId(name))
+                            libraryManager.installedRootsForTarget(store.targetId(name)),
+                            store.targetId(name)
                         ).success
                         lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
@@ -470,6 +489,8 @@ private fun CH32StudioApp() {
                     onExportProject = { exportProjectLauncher.launch("$projectName.zip") },
                     onNewProject = {
                         newProjectName = "CH32_Project"
+                        newProjectTarget = store.targetId(projectName).takeIf { McuTargetProfiles.isBuildSupported(it) }
+                            ?: McuTargetProfiles.DEFAULT_ID
                         newProjectDialog = true
                     },
                     onImport = { importSourceLauncher.launch(arrayOf("text/*", "application/octet-stream")) },
@@ -513,15 +534,18 @@ private fun CH32StudioApp() {
                                         toolchain.buildProject(
                                             buildProject,
                                             buildWorkspace,
-                                            buildLibraries
-                                        ) { chunk -> chunks.trySend(chunk) }
+                                            buildLibraries,
+                                            targetId = store.targetId(buildProject),
+                                            onOutput = { chunk -> chunks.trySend(chunk) }
+                                        )
                                     }
                                     val verified = if (result.success) {
                                         withContext(Dispatchers.IO) {
                                             toolchain.verifyBuiltFirmware(
                                                 buildProject,
                                                 buildWorkspace,
-                                                libraryManager.installedRootsForTarget(store.targetId(buildProject))
+                                                libraryManager.installedRootsForTarget(store.targetId(buildProject)),
+                                                store.targetId(buildProject)
                                             )
                                         }
                                     } else null
@@ -575,7 +599,6 @@ private fun CH32StudioApp() {
                     onCopyErrors = {
                         if (buildErrorOutput.isNotBlank()) {
                             clipboard.setText(AnnotatedString(buildErrorOutput))
-                            report("Build errors copied to clipboard.", "PASS")
                         }
                     },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
@@ -745,7 +768,7 @@ private fun CH32StudioApp() {
                         libraryBusy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                libraryManager.installOffline(id, store.targetId(projectName))
+                                libraryManager.installOffline(id)
                             }
                             installedLibraries = libraryManager.installedLibraries()
                             libraryStatus = result.message
@@ -757,7 +780,7 @@ private fun CH32StudioApp() {
                         libraryBusy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                libraryManager.installOnline(id, store.targetId(projectName))
+                                libraryManager.installOnline(id)
                             }
                             installedLibraries = libraryManager.installedLibraries()
                             libraryStatus = result.message
@@ -832,7 +855,8 @@ private fun CH32StudioApp() {
                                             val verification = toolchain.verifyBuiltFirmware(
                                                 projectSnapshot,
                                                 store.projectDirectory(projectSnapshot),
-                                                libraryManager.installedRootsForTarget(store.targetId(projectSnapshot))
+                                                libraryManager.installedRootsForTarget(store.targetId(projectSnapshot)),
+                                                store.targetId(projectSnapshot)
                                             )
                                             if (!verification.success) {
                                                 WchLinkEProgrammer.Outcome(false, verification.output)
@@ -988,17 +1012,45 @@ private fun CH32StudioApp() {
                 onDismissRequest = { newProjectDialog = false },
                 title = { Text("Create project") },
                 text = {
-                    OutlinedTextField(
-                        value = newProjectName,
-                        onValueChange = { newProjectName = it },
-                        singleLine = true,
-                        label = { Text("Project name") },
-                        supportingText = { Text("Letters, numbers, underscore and hyphen") }
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = newProjectName,
+                            onValueChange = { newProjectName = it },
+                            singleLine = true,
+                            label = { Text("Project name") },
+                            supportingText = { Text("Letters, numbers, underscore and hyphen") }
+                        )
+                        Text("MCU target", style = MaterialTheme.typography.labelMedium)
+                        Box {
+                            OutlinedButton(onClick = { newProjectTargetMenuExpanded = true }) {
+                                Text(newProjectTarget)
+                                Text("  ▾")
+                            }
+                            DropdownMenu(
+                                expanded = newProjectTargetMenuExpanded,
+                                onDismissRequest = { newProjectTargetMenuExpanded = false }
+                            ) {
+                                McuTargetProfiles.supported.forEach { target ->
+                                    DropdownMenuItem(
+                                        text = { Text("${target.displayName} • ${target.architecture}/${target.abi}") },
+                                        onClick = {
+                                            newProjectTarget = target.id
+                                            newProjectTargetMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "Only MCU profiles with a complete compiler/SDK backend are selectable. More targets can be added without changing the app-wide library store.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val created = store.createProject(newProjectName)
+                        val created = store.createProject(newProjectName, newProjectTarget)
                         if (created == null) {
                             report("Project name is invalid or already exists.", "ERROR")
                         } else {
@@ -1027,6 +1079,9 @@ private fun CH32StudioApp() {
 private fun EditorScreen(
     modifier: Modifier,
     projectName: String,
+    targetId: String,
+    targetOptions: List<McuTargetProfile>,
+    onTargetChange: (String) -> Unit,
     projectNames: List<String>,
     projectMenuExpanded: Boolean,
     onProjectMenuChange: (Boolean) -> Unit,
@@ -1067,109 +1122,260 @@ private fun EditorScreen(
     onExportOutput: () -> Unit
 ) {
     val consoleScrollState = rememberScrollState()
-    LaunchedEffect(output) {
-        consoleScrollState.scrollTo(consoleScrollState.maxValue)
+    var selectedPanel by remember { mutableStateOf(0) }
+    var targetMenuExpanded by remember { mutableStateOf(false) }
+    var projectActionsExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(output, selectedPanel) {
+        if (selectedPanel == 2) consoleScrollState.scrollTo(consoleScrollState.maxValue)
     }
 
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Column(Modifier.weight(1f)) {
-                Text("Project", style = MaterialTheme.typography.titleMedium)
-                Text("Local workspace", style = MaterialTheme.typography.labelSmall,
+                Text("WORKSPACE", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    OutlinedButton(
+                        onClick = { onProjectMenuChange(true) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(projectName, maxLines = 1)
+                        Text("  ▾")
+                    }
+                    DropdownMenu(
+                        expanded = projectMenuExpanded,
+                        onDismissRequest = { onProjectMenuChange(false) }
+                    ) {
+                        projectNames.forEach { name ->
+                            DropdownMenuItem(
+                                text = { Text(name) },
+                                onClick = { onSelectProject(name) }
+                            )
+                        }
+                    }
+                }
             }
             Box {
-                OutlinedButton(onClick = { onProjectMenuChange(true) }) {
-                    Text(projectName)
-                    Text("  ▾")
+                OutlinedButton(
+                    onClick = { targetMenuExpanded = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(targetId, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text("MCU target", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(" ▾")
                 }
                 DropdownMenu(
-                    expanded = projectMenuExpanded,
-                    onDismissRequest = { onProjectMenuChange(false) }
+                    expanded = targetMenuExpanded,
+                    onDismissRequest = { targetMenuExpanded = false }
                 ) {
-                    projectNames.forEach { name ->
+                    targetOptions.forEach { target ->
                         DropdownMenuItem(
-                            text = { Text(name) },
-                            onClick = { onSelectProject(name) }
+                            text = {
+                                Column {
+                                    Text(target.displayName)
+                                    Text("${target.architecture} / ${target.abi} • compiler available",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            onClick = {
+                                targetMenuExpanded = false
+                                if (target.id != targetId) onTargetChange(target.id)
+                            }
                         )
                     }
+                }
+            }
+            Box {
+                TextButton(onClick = { projectActionsExpanded = true }) { Text("Project ▾") }
+                DropdownMenu(
+                    expanded = projectActionsExpanded,
+                    onDismissRequest = { projectActionsExpanded = false }
+                ) {
+                    DropdownMenuItem(text = { Text("New project") }, onClick = {
+                        projectActionsExpanded = false
+                        onNewProject()
+                    })
+                    DropdownMenuItem(text = { Text("Import project ZIP") }, onClick = {
+                        projectActionsExpanded = false
+                        onImportProject()
+                    })
+                    DropdownMenuItem(text = { Text("Export project ZIP") }, onClick = {
+                        projectActionsExpanded = false
+                        onExportProject()
+                    })
                 }
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onNewProject) { Text("New project") }
-            TextButton(onClick = onImportProject) { Text("Import project ZIP") }
-            TextButton(onClick = onExportProject) { Text("Export project ZIP") }
-            TextButton(onClick = onNewFile) { Text("New file") }
-            TextButton(onClick = onNewFolder) { Text("New folder") }
-            TextButton(onClick = onImport) { Text("Open file") }
             TextButton(onClick = onSave, enabled = !saving) { Text(if (saving) "Saving…" else "Save") }
-            TextButton(onClick = onExport) { Text("Export C") }
+            TextButton(onClick = onImport) { Text("Open source") }
+            TextButton(onClick = onExport) { Text("Export source") }
             TextButton(onClick = onCopySource) { Text("Copy code") }
+            Text(
+                "App-wide libraries are resolved automatically when compatible with this MCU.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TabRow(selectedTabIndex = selectedPanel) {
+            listOf("Code", "Files", "Build output").forEachIndexed { index, title ->
+                Tab(
+                    selected = selectedPanel == index,
+                    onClick = { selectedPanel = index },
+                    text = { Text(title) }
+                )
+            }
+        }
+
+        when (selectedPanel) {
+            0 -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Project files", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text("${projectEntries.size} entries", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(activeFilePath, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${source.lineSequence().count()} lines • ${source.length} chars",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                if (projectEntries.isEmpty()) {
-                    Text("This project has no files.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = source,
+                    onValueChange = onSourceChange,
+                    enabled = !flashing,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    label = { Text(activeFilePath) },
+                    placeholder = { Text("Write firmware code…") },
+                    supportingText = { Text("Saved locally in this project. Libraries are installed once for the whole app.") }
+                )
+            }
+            1 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TextButton(onClick = onNewFile) { Text("New file") }
+                    TextButton(onClick = onNewFolder) { Text("New folder") }
+                    TextButton(onClick = onRenameFile, enabled = selectedEntryPath != "main.c") { Text("Rename") }
+                    TextButton(onClick = onDeleteFile, enabled = selectedEntryPath != "main.c") { Text("Delete") }
                 }
-                projectEntries.forEach { entry ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (entry.isDirectory) "[DIR]" else "[FILE]")
-                        Text(entry.path, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                            color = if (entry.path == selectedEntryPath) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface)
-                        TextButton(onClick = { onSelectEntry(entry) }) {
-                            Text(if (entry.path == selectedEntryPath) "Selected" else "Select")
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (projectEntries.isEmpty()) {
+                        EmptyState("No project files", "Create a source file or folder to begin.")
+                    }
+                    projectEntries.forEach { entry ->
+                        Surface(
+                            color = if (entry.path == selectedEntryPath)
+                                MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surface,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(start = (entry.depth * 10 + 8).dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(if (entry.isDirectory) "▸" else "·",
+                                    color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    entry.name,
+                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1
+                                )
+                                if (!entry.isDirectory) {
+                                    Text("${entry.sizeBytes} B",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { onSelectEntry(entry) }) {
+                                    Text(if (entry.path == selectedEntryPath) "Open" else "Select")
+                                }
+                            }
                         }
                     }
                 }
-                HorizontalDivider()
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = onRenameFile, enabled = selectedEntryPath != "main.c") { Text("Rename selected") }
-                    OutlinedButton(onClick = onDeleteFile, enabled = selectedEntryPath != "main.c") { Text("Delete selected") }
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Compiler console", style = MaterialTheme.typography.titleSmall)
+                        Text(outputStatus, style = MaterialTheme.typography.labelSmall,
+                            color = when (outputStatus) {
+                                "PASS" -> MaterialTheme.colorScheme.tertiary
+                                "ERROR" -> MaterialTheme.colorScheme.error
+                                "BUILDING" -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            })
+                    }
+                    TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy all") }
+                    TextButton(onClick = onCopyErrors, enabled = errorOutput.isNotBlank()) { Text("Errors") }
+                    TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export") }
+                    TextButton(onClick = onClearOutput, enabled = output.isNotEmpty()) { Text("Clear") }
+                }
+                if (building) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Surface(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    if (output.isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.CenterStart) {
+                            Text("Build logs and diagnostics will appear here.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else {
+                        SelectionContainer {
+                            Text(
+                                output,
+                                modifier = Modifier.fillMaxSize().verticalScroll(consoleScrollState).padding(12.dp),
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+                if (firmwareReady && buildArtifacts.isNotEmpty()) {
+                    Text(
+                        "Verified: " + buildArtifacts.joinToString("  •  ") { "${it.name} ${it.sizeBytes} B" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onExportHex, modifier = Modifier.weight(1f)) { Text("Export HEX") }
+                        OutlinedButton(onClick = onExportBin, modifier = Modifier.weight(1f)) { Text("Export BIN") }
+                    }
                 }
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(activeFilePath, style = MaterialTheme.typography.titleMedium)
-                Text("C source  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            AssistChip(onClick = {}, label = { Text("CH32V003") })
-        }
-
-        OutlinedTextField(
-            value = source,
-            onValueChange = onSourceChange,
-            enabled = !flashing,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            label = { Text(activeFilePath) },
-            placeholder = { Text("Write your CH32 firmware source…") },
-            supportingText = { Text("Source is saved locally inside the app workspace.") }
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (building) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Button(
                 onClick = onBuild,
                 enabled = !building && !saving && !flashing,
@@ -1179,88 +1385,15 @@ private fun EditorScreen(
                 onClick = onFlash,
                 enabled = firmwareReady && targetIdentified && !building && !saving && !flashing,
                 modifier = Modifier.weight(1f)
-            ) { Text(if (flashing) "Flashing…" else "Flash firmware") }
-        }
-        if (building) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            ) { Text(if (flashing) "Flashing…" else "Flash") }
         }
         Text(
             when {
-                !firmwareReady -> "Build current source to prepare verified firmware."
-                !targetIdentified -> "Identify the WCH-LinkE target in Hardware to enable flashing."
-                else -> "Ready: source and BIN integrity verified; CH32V003F4P6 target identified."
+                !McuTargetProfiles.isBuildSupported(targetId) -> "No compiler backend is installed for $targetId."
+                !firmwareReady -> "Target: $targetId • Build current source to prepare verified firmware."
+                !targetIdentified -> "Firmware verified • Identify the connected WCH-LinkE target to enable flashing."
+                else -> "Ready • $targetId • Firmware and output integrity verified."
             },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (firmwareReady) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onExportHex, modifier = Modifier.weight(1f)) {
-                    Text("Export HEX")
-                }
-                OutlinedButton(onClick = onExportBin, modifier = Modifier.weight(1f)) {
-                    Text("Export BIN")
-                }
-            }
-        }
-
-        if (firmwareReady && buildArtifacts.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Build artifacts", style = MaterialTheme.typography.titleMedium)
-                    buildArtifacts.forEach { artifact ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(artifact.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall)
-                            Text("${artifact.sizeBytes} bytes", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Text("Stored locally in the current project's build directory.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Build output and log", style = MaterialTheme.typography.titleMedium)
-                Text(outputStatus, style = MaterialTheme.typography.labelSmall,
-                    color = when (outputStatus) {
-                        "PASS" -> MaterialTheme.colorScheme.tertiary
-                        "ERROR" -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    })
-            }
-            TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy all") }
-            TextButton(onClick = onCopyErrors, enabled = errorOutput.isNotBlank()) { Text("Copy errors") }
-            TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export") }
-            TextButton(onClick = onClearOutput, enabled = output.isNotEmpty()) { Text("Clear") }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 230.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
-        ) {
-            if (output.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.CenterStart) {
-                    Text("Output will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                SelectionContainer {
-                    Text(
-                        output,
-                        modifier = Modifier.fillMaxSize().verticalScroll(consoleScrollState).padding(14.dp),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        }
-        Text(
-            "Build output streams live. Copy errors extracts compiler/linker diagnostics only; Copy all includes the complete console.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -34,10 +34,11 @@ class ProjectWorkspace(context: Context) {
 
     fun ensureDefaultProject(): String {
         listProjects().firstOrNull()?.let { return it }
-        return createProject("CH32V003_Project") ?: "CH32V003_Project"
+        return createProject("CH32V003_Project", McuTargetProfiles.DEFAULT_ID) ?: "CH32V003_Project"
     }
 
-    fun createProject(rawName: String, targetId: String = "CH32V003F4P6"): String? {
+    fun createProject(rawName: String, targetId: String = McuTargetProfiles.DEFAULT_ID): String? {
+        require(McuTargetProfiles.isBuildSupported(targetId)) { "No complete compiler/SDK backend is available for $targetId." }
         val name = rawName.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
         if (!name.matches(Regex("[A-Za-z0-9_-]{1,40}"))) return null
         val dir = File(root, name)
@@ -47,7 +48,6 @@ class ProjectWorkspace(context: Context) {
                 .put("schema", 1)
                 .put("name", name)
                 .put("target", targetId)
-                .put("libraries", org.json.JSONArray())
             val starter = """#include <ch32v00x.h>
 
 int main(void) {
@@ -248,13 +248,12 @@ int main(void) {
                 val metadata = JSONObject()
                     .put("schema", 1)
                     .put("name", finalName)
-                    .put("target", "CH32V003F4P6")
-                    .put("libraries", org.json.JSONArray())
+                    .put("target", McuTargetProfiles.DEFAULT_ID)
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             } else {
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
-                val importedTarget = metadata.optString("target", "CH32V003F4P6")
+                val importedTarget = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
                 require(importedTarget.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
                     "Project ZIP contains an invalid target identifier."
                 }
@@ -307,8 +306,19 @@ int main(void) {
 
     fun targetId(project: String): String {
         val metadata = File(projectDirectory(project), ".ch32project.json")
-        return runCatching { JSONObject(metadata.readText()).optString("target", "CH32V003F4P6") }
-            .getOrDefault("CH32V003F4P6")
+        return runCatching { JSONObject(metadata.readText()).optString("target", McuTargetProfiles.DEFAULT_ID) }
+            .getOrDefault(McuTargetProfiles.DEFAULT_ID)
+    }
+
+    /** Change the MCU profile for this project only; libraries remain app-wide. */
+    fun setTarget(project: String, targetId: String): Boolean {
+        if (!McuTargetProfiles.isBuildSupported(targetId)) return false
+        val metadataFile = File(projectDirectory(project), ".ch32project.json")
+        return runCatching {
+            val metadata = JSONObject(metadataFile.readText())
+            metadata.put("target", targetId)
+            writeAtomic(metadataFile, metadata.toString(2))
+        }.getOrDefault(false)
     }
 
     private fun resolve(project: String, relativePath: String, mustExist: Boolean): File {

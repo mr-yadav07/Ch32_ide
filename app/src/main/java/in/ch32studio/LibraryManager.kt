@@ -87,17 +87,17 @@ class LibraryManager(context: Context) {
         }
     }
 
-    fun installOffline(id: String, targetId: String): LibraryActionResult {
+    fun installOffline(id: String): LibraryActionResult {
         return try {
             val catalogue = offlineCatalog().associateBy { it.id }
-            installOfflineRecursive(id, targetId, catalogue, mutableSetOf())
+            installOfflineRecursive(id, catalogue, mutableSetOf())
             LibraryActionResult(true, "Installed $id from the offline package bundle.")
         } catch (error: Exception) {
             LibraryActionResult(false, "Offline install failed: ${error.message}")
         }
     }
 
-    fun installOnline(id: String, targetId: String): LibraryActionResult {
+    fun installOnline(id: String): LibraryActionResult {
         return try {
             var catalogue = cachedOnlineCatalog()
             if (catalogue.none { it.id == id }) {
@@ -106,7 +106,7 @@ class LibraryManager(context: Context) {
                 require(refreshed.second.success || catalogue.isNotEmpty()) { refreshed.second.message }
             }
             val packages = catalogue.associateBy { it.id }
-            installOnlineRecursive(id, targetId, packages, mutableSetOf())
+            installOnlineRecursive(id, packages, mutableSetOf())
             LibraryActionResult(true, "Installed $id from the online catalogue.")
         } catch (error: Exception) {
             LibraryActionResult(false, "Online install failed: ${error.message}")
@@ -114,7 +114,7 @@ class LibraryManager(context: Context) {
     }
 
     /** Import a user-selected offline ZIP with a root library.json manifest. */
-    fun importZip(input: InputStream, targetId: String): LibraryActionResult {
+    fun importZip(input: InputStream): LibraryActionResult {
         val extraction = File(root, ".import-staging-${System.nanoTime()}")
         return try {
             require(extraction.mkdirs()) { "Could not create offline import staging folder." }
@@ -164,7 +164,6 @@ class LibraryManager(context: Context) {
                 files = extractedFiles
             )
             validatePackage(pkg)
-            require(supportsTarget(pkg, targetId)) { "${pkg.name} does not support $targetId." }
             val installedIds = installedLibraries().map { it.id }.toSet()
             require(pkg.dependencies.all { it in installedIds }) {
                 "Install the package dependencies first: ${pkg.dependencies.filterNot { it in installedIds }.joinToString()}."
@@ -195,14 +194,12 @@ class LibraryManager(context: Context) {
 
     private fun installOfflineRecursive(
         id: String,
-        targetId: String,
         catalogue: Map<String, LibraryPackage>,
         visiting: MutableSet<String>
     ) {
         require(visiting.add(id)) { "Circular dependency detected at $id." }
         val pkg = catalogue[id] ?: error("Offline package '$id' is not bundled.")
-        require(supportsTarget(pkg, targetId)) { "${pkg.name} does not support $targetId." }
-        for (dependency in pkg.dependencies) installOfflineRecursive(dependency, targetId, catalogue, visiting)
+        for (dependency in pkg.dependencies) installOfflineRecursive(dependency, catalogue, visiting)
         installPackage(pkg) { file ->
             val asset = requireNotNull(file.asset) { "Offline file is missing its asset path." }
             require(asset.startsWith("offline-libraries/") && !asset.contains("..")) { "Unsafe offline asset path." }
@@ -213,14 +210,12 @@ class LibraryManager(context: Context) {
 
     private fun installOnlineRecursive(
         id: String,
-        targetId: String,
         catalogue: Map<String, LibraryPackage>,
         visiting: MutableSet<String>
     ) {
         require(visiting.add(id)) { "Circular dependency detected at $id." }
         val pkg = catalogue[id] ?: error("Online package '$id' is absent from the registry.")
-        require(supportsTarget(pkg, targetId)) { "${pkg.name} does not support $targetId." }
-        for (dependency in pkg.dependencies) installOnlineRecursive(dependency, targetId, catalogue, visiting)
+        for (dependency in pkg.dependencies) installOnlineRecursive(dependency, catalogue, visiting)
         installPackage(pkg) { file ->
             val url = requireNotNull(file.url) { "Online file is missing its URL." }
             download(url, MAX_PACKAGE_FILE_BYTES)

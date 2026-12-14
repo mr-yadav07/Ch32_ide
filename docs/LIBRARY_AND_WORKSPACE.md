@@ -68,6 +68,14 @@ Package dependencies are installed before the dependent package. Cyclic dependen
 
 Online installation requires internet access. Offline bundled install and user ZIP import do not.
 
+## MCU selection and backend availability
+
+Each project stores its own MCU target in `.ch32project.json`. The editor and new-project flow expose the target-profile selector. Target profiles are centralized in `McuTargetProfiles`; a profile is selectable only after its complete compiler/SDK backend is packaged.
+
+**Current selectable/buildable target:** CH32V003F4P6 (RV32EC / ILP32E). Other CH32 devices are not yet enabled. Imported projects that name an unsupported target are not silently built with CH32V003 settings; the build runner rejects them until a matching backend is added.
+
+Adding a new target requires, at minimum, the correct compiler architecture/ABI flags, startup and system sources, device headers, linker script and memory limits, ELF validation rules, and a matching programmer/flash profile. Adding a library catalogue entry alone does not add MCU toolchain support.
+
 ## Build integration in this iteration
 
 The existing CH32V003 build path remains the active compiler target. The build now:

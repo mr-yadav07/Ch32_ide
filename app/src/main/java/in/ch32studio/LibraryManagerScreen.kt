@@ -7,15 +7,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -33,93 +43,177 @@ fun LibraryManagerScreen(
     onInstallOnline: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    var selectedTab by remember { mutableStateOf(0) }
     val offlineById = offlineCatalog.associateBy { it.id }
     val onlineById = onlineCatalog.associateBy { it.id }
     val installedById = installed.associateBy { it.id }
     val packages = (offlineCatalog + onlineCatalog + installed)
-        .associateBy { it.id }.values.sortedBy { it.name.lowercase() }
+        .associateBy { it.id }
+        .values
+        .filter { pkg ->
+            val matchesQuery = query.isBlank() ||
+                pkg.name.contains(query, true) ||
+                pkg.id.contains(query, true) ||
+                pkg.description.contains(query, true) ||
+                pkg.targets.any { it.contains(query, true) }
+            val matchesTab = when (selectedTab) {
+                1 -> installedById.containsKey(pkg.id)
+                2 -> !installedById.containsKey(pkg.id)
+                else -> true
+            }
+            matchesQuery && matchesTab
+        }
+        .sortedBy { it.name.lowercase() }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Library Manager", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Install libraries into the shared offline store. The build system adds compatible installed headers and C sources automatically.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Package sources", style = MaterialTheme.typography.titleMedium)
-                Text("Offline packages ship inside the APK. Online packages come from the HTTPS catalogue and are checked against SHA-256 before installation.",
-                    style = MaterialTheme.typography.bodySmall,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Libraries", style = MaterialTheme.typography.headlineSmall)
+                Text("One app-wide library store • shared across all projects",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (busy) "Working…" else status, Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall)
-                    Button(onClick = onRefresh, enabled = !busy) { Text("Refresh online") }
+            }
+            AssistChip(onClick = {}, label = { Text("${installed.size} installed") })
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Library sources", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Install packages once into CH32 Studio. Any project can use them through #include when the package supports that project's MCU. The build automatically adds compatible headers and compiles packaged C sources.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(onClick = onRefresh, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text(if (busy) "Working…" else "Refresh online catalogue")
+                    }
+                    OutlinedButton(onClick = onImportOffline, enabled = !busy) {
+                        Text("Import ZIP")
+                    }
                 }
-                OutlinedButton(onClick = onImportOffline, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("Import offline library ZIP")
-                }
+                HorizontalDivider()
+                Text(
+                    if (busy) "Updating library store…" else status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        Text("Available packages", style = MaterialTheme.typography.titleMedium)
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search libraries") },
+            placeholder = { Text("Name, package ID or MCU target") }
+        )
+
+        TabRow(selectedTabIndex = selectedTab) {
+            listOf("All", "Installed", "Available").forEachIndexed { index, label ->
+                Tab(
+                    selected = selectedTab == index,
+                    onClick = { selectedTab = index },
+                    text = { Text(label) }
+                )
+            }
+        }
+
         if (packages.isEmpty()) {
             Card(Modifier.fillMaxWidth()) {
-                Text("No packages loaded. Refresh the online catalogue or check the bundled offline index.",
-                    Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (query.isBlank()) "No packages found. Refresh the online catalogue or import a library ZIP."
+                    else "No libraries match this search.",
+                    Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
+
         packages.forEach { pkg ->
             val isInstalled = installedById.containsKey(pkg.id)
+            val hasOffline = offlineById.containsKey(pkg.id)
+            val hasOnline = onlineById.containsKey(pkg.id)
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(pkg.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text(if (isInstalled) "INSTALLED" else "AVAILABLE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isInstalled) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f)) {
+                            Text(pkg.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${pkg.id}  •  v${pkg.version}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        AssistChip(
+                            onClick = {},
+                            label = {
+                                Text(if (isInstalled) "INSTALLED" else "AVAILABLE")
+                            }
+                        )
                     }
-                    Text("${pkg.id} • v${pkg.version} • ${pkg.license}",
+                    if (pkg.description.isNotBlank()) {
+                        Text(pkg.description, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        "MCU compatibility: ${pkg.targets.joinToString()}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (pkg.description.isNotBlank()) Text(pkg.description, style = MaterialTheme.typography.bodySmall)
-                    Text("Targets: ${pkg.targets.joinToString()}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "License: ${pkg.license}  •  Files: ${pkg.files.size}  •  Dependencies: ${pkg.dependencies.size}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     HorizontalDivider()
                     if (isInstalled) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onUninstall(pkg.id) }, enabled = !busy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Installed globally • available to compatible projects",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            TextButton(onClick = { onUninstall(pkg.id) }, enabled = !busy) {
                                 Text("Uninstall")
                             }
-                            Spacer(Modifier.weight(1f))
-                            Text("Shared library store", style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                                color = MaterialTheme.colorScheme.tertiary)
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (offlineById.containsKey(pkg.id)) {
-                                OutlinedButton(onClick = { onInstallOffline(pkg.id) }, enabled = !busy) {
-                                    Text("Install offline")
-                                }
+                            if (hasOffline) {
+                                OutlinedButton(
+                                    onClick = { onInstallOffline(pkg.id) },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Install offline") }
                             }
-                            if (onlineById.containsKey(pkg.id)) {
-                                Button(onClick = { onInstallOnline(pkg.id) }, enabled = !busy) {
-                                    Text("Install online")
-                                }
+                            if (hasOnline) {
+                                Button(
+                                    onClick = { onInstallOnline(pkg.id) },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Install online") }
                             }
                         }
                     }
                 }
             }
         }
+
+        Spacer(Modifier.width(1.dp))
         Text(
-            "Installed packages are stored under the app-private library directory. Projects use compatible installed packages during the next build.",
+            "Installation is app-wide, not project-specific. A package for another MCU can remain installed; it is excluded from builds until the selected MCU matches its compatibility declaration.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
