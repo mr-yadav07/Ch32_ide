@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +33,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class StudioTab { EDITOR, HARDWARE, TOOLS }
+private enum class StudioTab { EDITOR, FILES, LIBRARIES, HARDWARE, TOOLS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,6 +134,8 @@ private fun CH32StudioApp() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val store = remember { ProjectStore(context) }
+    val workspace = remember { WorkspaceRepository(context) }
+    val libraryManager = remember { LibraryManager(context) }
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
     val programmer = remember { WchLinkEProgrammer(usb) }
@@ -154,6 +158,14 @@ private fun CH32StudioApp() {
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
     var source by remember { mutableStateOf(store.loadSource(projectName)) }
+    var editingFile by remember { mutableStateOf("main.c") }
+    var libraryCatalog by remember { mutableStateOf(libraryManager.cachedCatalog()) }
+    var installedLibraries by remember { mutableStateOf(libraryManager.installedLibraries()) }
+    var libraryStatus by remember { mutableStateOf("Refresh the catalogue or import an offline .ch32lib package.") }
+    var libraryBusy by remember { mutableStateOf(false) }
+    var pendingImportDirectory by remember { mutableStateOf("") }
+    var pendingExportPath by remember { mutableStateOf("") }
+    var pendingLibraryExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
     var devices by remember { mutableStateOf(usb.devices()) }
@@ -222,10 +234,10 @@ private fun CH32StudioApp() {
                     firmwareReady = false
                     lastBuiltProject = null
                     saving = true
-                    val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, text) }
+                    val saved = withContext(Dispatchers.IO) { workspace.writeText(projectName, editingFile, text) }
                     saving = false
                     report(
-                        if (saved) "Imported source into project '$projectName/main.c'."
+                        if (saved) "Imported source into project '$projectName/$editingFile'."
                         else "Source imported into the editor, but could not be saved to project storage.",
                         if (saved) "PASS" else "ERROR"
                     )
@@ -293,6 +305,128 @@ private fun CH32StudioApp() {
         }
     }
 
+    val importWorkspaceFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                        ?.takeIf { it.isNotBlank() } ?: "imported.txt"
+                    val input = context.contentResolver.openInputStream(uri) ?: error("Could not read selected file.")
+                    workspace.importFile(projectName, pendingImportDirectory, name, input)
+                }
+            }
+            result.onSuccess {
+                firmwareReady = false
+                lastBuiltProject = null
+                projectNames = store.listProjects()
+                report("Imported project file: $it", "PASS")
+            }.onFailure { report("Project file import failed: ${it.message}", "ERROR") }
+        }
+    }
+
+    val exportWorkspaceFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null && pendingExportPath.isNotBlank()) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outputStream = context.contentResolver.openOutputStream(uri, "w")
+                        ?: error("Could not open destination.")
+                    workspace.exportFile(projectName, pendingExportPath, outputStream)
+                }
+            }
+            result.onSuccess { report("Exported $pendingExportPath.", "PASS") }
+                .onFailure { report("File export failed: ${it.message}", "ERROR") }
+        }
+    }
+
+    val exportProjectArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outputStream = context.contentResolver.openOutputStream(uri, "w")
+                        ?: error("Could not open destination.")
+                    workspace.exportProjectArchive(projectName, outputStream)
+                }
+            }
+            result.onSuccess { report("Project '$projectName' exported as ZIP.", "PASS") }
+                .onFailure { report("Project export failed: ${it.message}", "ERROR") }
+        }
+    }
+
+    val importProjectArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = context.contentResolver.openInputStream(uri) ?: error("Could not read project archive.")
+                    workspace.importProjectArchive(input)
+                }
+            }
+            result.onSuccess { name ->
+                projectNames = store.listProjects()
+                projectName = name
+                editingFile = "main.c"
+                source = store.loadSource(name)
+                firmwareReady = false
+                lastBuiltProject = null
+                report("Imported project '$name'.", "PASS")
+            }.onFailure { report("Project import failed: ${it.message}", "ERROR") }
+        }
+    }
+
+    val importOfflineLibraryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            libraryBusy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Could not read offline library package.")
+                        libraryManager.importOffline(input)
+                    }
+                }
+                result.onSuccess {
+                    installedLibraries = libraryManager.installedLibraries()
+                    libraryStatus = "Offline package installed: ${it.name} v${it.version}."
+                    report(libraryStatus, "PASS")
+                }.onFailure {
+                    libraryStatus = "Offline install failed: ${it.message}"
+                    report(libraryStatus, "ERROR")
+                }
+                libraryBusy = false
+            }
+        }
+    }
+
+    val exportOfflineLibraryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val selected = pendingLibraryExport
+        if (uri != null && selected != null) {
+            libraryBusy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val outputStream = context.contentResolver.openOutputStream(uri, "w")
+                            ?: error("Could not open destination.")
+                        libraryManager.exportOffline(selected.first, selected.second, outputStream)
+                    }
+                }
+                result.onSuccess { report("Exported ${selected.first} v${selected.second} as offline package.", "PASS") }
+                    .onFailure { report("Library export failed: ${it.message}", "ERROR") }
+                libraryBusy = false
+            }
+        }
+    }
+
     val exportBinLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -312,6 +446,11 @@ private fun CH32StudioApp() {
                     .onFailure { report("BIN export failed: ${it.message}", "ERROR") }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        libraryStatus = if (libraryCatalog.isEmpty()) "No cached catalogue. Tap Refresh while online."
+            else "Loaded ${libraryCatalog.size} cached catalogue package(s)."
     }
 
     MaterialTheme(
@@ -356,6 +495,18 @@ private fun CH32StudioApp() {
                         label = { Text("Editor") }
                     )
                     NavigationBarItem(
+                        selected = tab == StudioTab.FILES,
+                        onClick = { tab = StudioTab.FILES },
+                        icon = { Icon(Icons.Default.Folder, contentDescription = "Files") },
+                        label = { Text("Files") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == StudioTab.LIBRARIES,
+                        onClick = { tab = StudioTab.LIBRARIES },
+                        icon = { Icon(Icons.Default.LibraryBooks, contentDescription = "Libraries") },
+                        label = { Text("Libraries") }
+                    )
+                    NavigationBarItem(
                         selected = tab == StudioTab.HARDWARE,
                         onClick = { tab = StudioTab.HARDWARE },
                         icon = { Icon(Icons.Default.DeveloperBoard, contentDescription = "Hardware") },
@@ -378,6 +529,7 @@ private fun CH32StudioApp() {
                     projectMenuExpanded = projectMenu,
                     onProjectMenuChange = { projectMenu = it },
                     source = source,
+                    editingFile = editingFile,
                     onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
                     output = output,
                     outputStatus = outputStatus,
@@ -388,6 +540,7 @@ private fun CH32StudioApp() {
                     flashing = flashing,
                     onSelectProject = { name ->
                         projectName = name
+                        editingFile = "main.c"
                         source = store.loadSource(name)
                         firmwareReady = toolchain.verifyBuiltFirmware(name, source).success
                         lastBuiltProject = name.takeIf { firmwareReady }
@@ -402,22 +555,25 @@ private fun CH32StudioApp() {
                     onSave = {
                         saving = true
                         scope.launch {
-                            val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, source) }
+                            val saved = withContext(Dispatchers.IO) { workspace.writeText(projectName, editingFile, source) }
                             saving = false
+                            if (saved) firmwareReady = false
                             report(
-                                if (saved) "Saved $projectName/main.c."
-                                else "Could not save project source.",
+                                if (saved) "Saved $projectName/$editingFile."
+                                else "Could not save project file.",
                                 if (saved) "PASS" else "ERROR"
                             )
                         }
                     },
-                    onExport = { exportSourceLauncher.launch("main.c") },
+                    onExport = { exportSourceLauncher.launch(editingFile.substringAfterLast("/")) },
                     onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
                     onExportHex = { exportHexLauncher.launch("firmware.hex") },
                     onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
-                        if (!store.saveSource(projectName, source)) {
-                            report("Could not save source before build.", "ERROR")
+                        if (editingFile != "main.c") {
+                            report("Select main.c before building. Additional project .c files are compiled automatically.", "ERROR")
+                        } else if (!workspace.writeText(projectName, "main.c", source)) {
+                            report("Could not save main.c before build.", "ERROR")
                         } else {
                             building = true
                             firmwareReady = false
@@ -458,6 +614,82 @@ private fun CH32StudioApp() {
                     onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
                     onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
+                )
+                StudioTab.FILES -> ProjectFilesScreen(
+                    modifier = Modifier.padding(padding),
+                    projectName = projectName,
+                    workspace = workspace,
+                    onOpenFile = { path, text ->
+                        editingFile = path
+                        source = text
+                        firmwareReady = false
+                        lastBuiltProject = null
+                        tab = StudioTab.EDITOR
+                    },
+                    onImportFile = { directory ->
+                        pendingImportDirectory = directory
+                        importWorkspaceFileLauncher.launch(arrayOf("*/*"))
+                    },
+                    onExportFile = { path ->
+                        pendingExportPath = path
+                        exportWorkspaceFileLauncher.launch(path.substringAfterLast("/"))
+                    },
+                    onExportProject = { exportProjectArchiveLauncher.launch("$projectName.zip") },
+                    onImportProject = { importProjectArchiveLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onChanged = {
+                        projectNames = store.listProjects()
+                        firmwareReady = false
+                        lastBuiltProject = null
+                    }
+                )
+                StudioTab.LIBRARIES -> LibraryManagerScreen(
+                    modifier = Modifier.padding(padding),
+                    catalog = libraryCatalog,
+                    installed = installedLibraries,
+                    status = libraryStatus,
+                    busy = libraryBusy,
+                    onRefresh = {
+                        libraryBusy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { libraryManager.refreshCatalog() } }
+                            result.onSuccess {
+                                libraryCatalog = it
+                                libraryStatus = "Catalogue loaded: ${it.size} package(s)."
+                            }.onFailure {
+                                libraryStatus = "Catalogue refresh failed: ${it.message}"
+                            }
+                            libraryBusy = false
+                        }
+                    },
+                    onInstall = { id ->
+                        libraryBusy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { libraryManager.installOnline(id) } }
+                            result.onSuccess {
+                                installedLibraries = libraryManager.installedLibraries()
+                                libraryStatus = "Installed ${it.name} v${it.version}."
+                                report(libraryStatus, "PASS")
+                            }.onFailure {
+                                libraryStatus = "Install failed: ${it.message}"
+                                report(libraryStatus, "ERROR")
+                            }
+                            libraryBusy = false
+                        }
+                    },
+                    onImportOffline = { importOfflineLibraryLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onExportOffline = { id, version ->
+                        pendingLibraryExport = id to version
+                        exportOfflineLibraryLauncher.launch("$id-$version.ch32lib")
+                    },
+                    onAttach = { id ->
+                        runCatching { libraryManager.attachToProject(id, workspace, projectName) }
+                            .onSuccess {
+                                firmwareReady = false
+                                lastBuiltProject = null
+                                report("Added library '$id' to project '$projectName'. Build to compile its C sources and use its headers.", "PASS")
+                            }
+                            .onFailure { report("Could not add library: ${it.message}", "ERROR") }
+                    }
                 )
                 StudioTab.HARDWARE -> HardwareScreen(
                     modifier = Modifier.padding(padding),
@@ -702,6 +934,7 @@ private fun CH32StudioApp() {
                         } else {
                             projectNames = store.listProjects()
                             projectName = created
+                            editingFile = "main.c"
                             source = store.loadSource(created)
                             firmwareReady = false
                             lastBuiltProject = null
@@ -726,6 +959,7 @@ private fun EditorScreen(
     projectMenuExpanded: Boolean,
     onProjectMenuChange: (Boolean) -> Unit,
     source: String,
+    editingFile: String,
     onSourceChange: (String) -> Unit,
     output: String,
     outputStatus: String,
@@ -791,8 +1025,8 @@ private fun EditorScreen(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("main.c", style = MaterialTheme.typography.titleMedium)
-                Text("C source  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
+                Text(editingFile, style = MaterialTheme.typography.titleMedium)
+                Text("Source file  •  ${source.lineSequence().count()} lines  •  ${source.length} chars",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -805,15 +1039,15 @@ private fun EditorScreen(
             enabled = !flashing,
             modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            label = { Text("main.c") },
-            placeholder = { Text("Write your CH32V003 firmware…") },
+            label = { Text(editingFile) },
+            placeholder = { Text("Edit project source…") },
             supportingText = { Text("Source is saved locally inside the app workspace.") }
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onBuild,
-                enabled = !building && !saving && !flashing,
+                enabled = editingFile == "main.c" && !building && !saving && !flashing,
                 modifier = Modifier.weight(1f)
             ) { Text(if (building) "Building…" else "Build") }
             OutlinedButton(
