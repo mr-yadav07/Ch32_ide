@@ -408,6 +408,7 @@ private fun CH32StudioApp() {
                     onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
                 )
                 StudioTab.FILES -> WorkspaceScreen(
+                    modifier = Modifier.padding(padding),
                     projectName = projectName,
                     currentDirectory = workspaceDirectory,
                     entries = workspaceEntries,
@@ -449,6 +450,7 @@ private fun CH32StudioApp() {
                     }
                 )
                 StudioTab.LIBRARIES -> LibraryScreen(
+                    modifier = Modifier.padding(padding),
                     packages = libraryPackages,
                     status = libraryStatus,
                     refreshing = refreshingLibraries,
