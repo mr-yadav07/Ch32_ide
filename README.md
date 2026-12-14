@@ -8,9 +8,9 @@ Native Android IDE for WCH CH32 microcontrollers.
 
 - [x] Offline Android-native Clang/LLD compiler package for RV32EC / ILP32E.
 - [x] WCH startup, SystemInit, RCC source and CH32V003F4P6 linker script.
-- [x] Local project/editor with nested project folders and files, source save/import/export and build diagnostics.
+- [x] Local project/editor with nested project folders and files, per-project MCU profile selection, source save/import/export and dedicated Code / Files / Build Output panels.
 - [x] Project ZIP import/export with canonical-path validation and bounded extraction.
-- [x] Offline and online Library Manager, HTTPS catalogue, SHA-256-verified packages and user offline ZIP import.
+- [x] App-wide offline and online Library Manager, HTTPS catalogue, SHA-256-verified packages and user offline ZIP import. Libraries install once for the app; builds include only packages compatible with the selected project MCU.
 - [x] ELF, Intel HEX and raw BIN generation.
 - [x] ELF32 / RISC-V / RVE validation and 16 KB Flash / 2 KB SRAM linker assertions.
 - [x] SHA-256 manifest binding the successful firmware outputs to the exact source file.

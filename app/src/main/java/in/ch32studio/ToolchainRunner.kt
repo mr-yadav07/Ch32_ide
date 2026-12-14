@@ -109,7 +109,7 @@ class ToolchainRunner(context: Context) {
         return try {
             if (!workspace.isDirectory) return Result(false, null, "Project workspace does not exist.")
             atomicWrite(File(workspace, "main.c"), source)
-            buildProject(projectName, workspace, emptyList())
+            buildProject(projectName, workspace, emptyList(), McuTargetProfiles.DEFAULT_ID)
         } catch (error: Exception) {
             Result(false, null, "Could not prepare project source: ${error.message}")
         }
@@ -123,8 +123,12 @@ class ToolchainRunner(context: Context) {
         projectName: String,
         workspace: File,
         libraryRoots: List<File>,
+        targetId: String = McuTargetProfiles.DEFAULT_ID,
         onOutput: (String) -> Unit = {}
     ): Result {
+        if (!McuTargetProfiles.isBuildSupported(targetId)) {
+            return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId. The only packaged target is ${McuTargetProfiles.DEFAULT_ID}.")
+        }
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -315,7 +319,7 @@ class ToolchainRunner(context: Context) {
             val libraryDigest = digestTree(safeLibraries)
             File(outputRoot, ".ch32-build-manifest").writeText(
                 "format=2\n" +
-                    "target=CH32V003F4P6\n" +
+                    "target=$targetId\n" +
                     "flash_base=0x08000000\n" +
                     "project_sha256=$projectDigest\n" +
                     "libraries_sha256=$libraryDigest\n" +
@@ -325,7 +329,7 @@ class ToolchainRunner(context: Context) {
             )
 
             val summary = "BUILD SUCCESS\n" +
-                "Target: CH32V003F4P6 / RV32EC / ILP32E\n" +
+                "Target: $targetId / RV32EC / ILP32E\n" +
                 "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\n" +
                 "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
                 "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
@@ -346,13 +350,21 @@ class ToolchainRunner(context: Context) {
         return try {
             if (!workspace.isDirectory) return Result(false, null, "Project workspace is missing.")
             atomicWrite(File(workspace, "main.c"), source)
-            verifyBuiltFirmware(projectName, workspace, emptyList())
+            verifyBuiltFirmware(projectName, workspace, emptyList(), McuTargetProfiles.DEFAULT_ID)
         } catch (error: Exception) {
             Result(false, null, "Firmware verification failed: ${error.message}")
         }
     }
 
-    fun verifyBuiltFirmware(projectName: String, workspace: File, libraryRoots: List<File>): Result {
+    fun verifyBuiltFirmware(
+        projectName: String,
+        workspace: File,
+        libraryRoots: List<File>,
+        targetId: String = McuTargetProfiles.DEFAULT_ID
+    ): Result {
+        if (!McuTargetProfiles.isBuildSupported(targetId)) {
+            return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId.")
+        }
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -376,7 +388,7 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "2" || fields["target"] != "CH32V003F4P6" ||
+            if (fields["format"] != "2" || fields["target"] != targetId ||
                 fields["flash_base"] != "0x08000000") {
                 return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
             }

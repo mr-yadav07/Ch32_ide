@@ -5,7 +5,7 @@ on:
   # to a development branch. The multi-chip/library workspace branch also
   # needs a compiler-enabled APK, not only the lightweight host-probe APK.
   push:
-    branches: [ audit/target-toolchain, feature/libraries-workspace ]
+    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
