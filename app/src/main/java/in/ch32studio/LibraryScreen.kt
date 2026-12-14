@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun LibraryScreen(
+    modifier: Modifier = Modifier,
     packages: List<LibraryManager.LibraryItem>,
     status: String,
     refreshing: Boolean,
@@ -39,7 +40,7 @@ fun LibraryScreen(
     onUninstall: (String) -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
