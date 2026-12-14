@@ -121,7 +121,7 @@ class WorkspaceRepository(context: Context) {
     }
 
     fun importProjectArchive(input: InputStream, preferredName: String = "Imported_Project"): String {
-        val staging = File(projectsRoot, ".import-\${System.nanoTime()}")
+        val staging = File(projectsRoot, ".import-${System.nanoTime()}")
         require(staging.mkdirs()) { "Could not create import staging folder." }
         try {
             var total = 0L
@@ -155,7 +155,7 @@ class WorkspaceRepository(context: Context) {
             val base = sanitizeProjectName(preferredName)
             var name = base
             var suffix = 2
-            while (File(projectsRoot, name).exists()) { name = "\${base.take(34)}_\${suffix++}" }
+            while (File(projectsRoot, name).exists()) { name = "${base.take(34)}_${suffix++}" }
             require(staging.renameTo(File(projectsRoot, name))) { "Could not install imported project." }
             return name
         } catch (error: Exception) {

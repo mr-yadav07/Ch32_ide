@@ -31,7 +31,7 @@ class LibraryManager(context: Context) {
             parseCatalog(JSONObject(String(bytes, Charsets.UTF_8)))
         } catch (error: Exception) {
             if (!cachedCatalog.isFile) throw IllegalStateException(
-                "Online catalogue unavailable and no cached catalogue exists: \${error.message}"
+                "Online catalogue unavailable and no cached catalogue exists: ${error.message}"
             )
             parseCatalog(JSONObject(cachedCatalog.readText()))
         }
@@ -44,7 +44,7 @@ class LibraryManager(context: Context) {
     fun installOnline(libraryId: String): InstalledLibrary {
         val item = (cachedCatalog().ifEmpty { refreshCatalog() }).firstOrNull { it.id == libraryId }
             ?: error("Library is not in the current catalogue.")
-        val stage = File(root, ".install-\${libraryId}-\${System.nanoTime()}")
+        val stage = File(root, ".install-${libraryId}-${System.nanoTime()}")
         require(stage.mkdirs()) { "Could not create staging directory." }
         try {
             var total = 0
@@ -74,7 +74,7 @@ class LibraryManager(context: Context) {
     }
 
     fun importOffline(input: InputStream): InstalledLibrary {
-        val stage = File(root, ".offline-\${System.nanoTime()}")
+        val stage = File(root, ".offline-${System.nanoTime()}")
         require(stage.mkdirs()) { "Could not create offline staging directory." }
         try {
             var total = 0L
@@ -85,7 +85,7 @@ class LibraryManager(context: Context) {
                     count++
                     require(count <= MAX_ENTRIES) { "Offline package contains too many entries." }
                     val path = entry.name.trimEnd('/')
-                    require(path == MANIFEST || safeSourcePath(path)) { "Unsafe path in offline package." }
+                    require(entry.isDirectory || path == MANIFEST || safeSourcePath(path)) { "Unsafe path in offline package." }
                     val target = File(stage, path).canonicalFile
                     require(target.toPath().startsWith(stage.canonicalFile.toPath())) { "Archive path traversal blocked." }
                     if (entry.isDirectory) target.mkdirs() else {
@@ -190,6 +190,10 @@ class LibraryManager(context: Context) {
             require(total <= MAX_PACKAGE_BYTES) { "Library package exceeds 10 MB." }
             require(sha256(file).equals(hash, true)) { "Installed library checksum mismatch: $path" }
         }
+        val actualFiles = directory.walkTopDown().filter { it.isFile && it.name != MANIFEST }
+            .map { it.canonicalFile.relativeTo(directory.canonicalFile).path.replace(File.separatorChar, '/') }
+            .toSet()
+        require(actualFiles == seen) { "Library package contains unlisted or missing files." }
         return json
     }
 
