@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun WorkspaceScreen(
+    modifier: Modifier = Modifier,
     projectName: String,
     currentDirectory: String,
     entries: List<ProjectStore.Entry>,
@@ -49,7 +50,7 @@ fun WorkspaceScreen(
     var deleteEntry by remember { mutableStateOf<ProjectStore.Entry?>(null) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
