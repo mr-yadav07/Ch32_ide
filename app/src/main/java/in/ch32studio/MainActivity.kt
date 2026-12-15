@@ -1237,21 +1237,27 @@ private fun CH32StudioApp() {
                     TextButton(onClick = {
                         val pathToDelete = selectedEntryPath
                         val removedActiveFile = activeFilePath == pathToDelete || activeFilePath.startsWith("$pathToDelete/")
-                        val deleted = runCatching { store.deleteEntry(projectName, pathToDelete) }.getOrDefault(false)
-                        if (deleted) {
-                            if (removedActiveFile) {
-                                activeFilePath = "main.c"
-                                val loadedSource = store.readMainSource(projectName)
-                                source = loadedSource.getOrDefault("")
-                                sourceLoadValid = loadedSource.isSuccess
-                                saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
-                            }
-                            selectedEntryPath = "main.c"
-                            projectEntries = store.listEntries(projectName)
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            report("Deleted project entry.", "PASS")
-                        } else report("Could not delete this entry. main.c is protected.", "ERROR")
+                        val sourceSaved = !sourceLoadValid || persistEditorFile(projectName, activeFilePath, source)
+                        if (!sourceSaved) {
+                            report("Could not save the active file. Delete cancelled to protect your edits.", "ERROR")
+                        } else {
+                            val deleted = runCatching { store.deleteEntry(projectName, pathToDelete) }.getOrDefault(false)
+                            if (deleted) {
+                                if (removedActiveFile) {
+                                    activeFilePath = "main.c"
+                                    val loadedSource = store.readMainSource(projectName)
+                                    source = loadedSource.getOrDefault("")
+                                    sourceLoadValid = loadedSource.isSuccess
+                                    saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
+                                }
+                                selectedEntryPath = "main.c"
+                                projectEntries = store.listEntries(projectName)
+                                firmwareReady = false
+                                lastBuiltProject = null
+                                buildArtifacts = emptyList()
+                                report("Deleted project entry.", "PASS")
+                            } else report("Could not delete this entry. main.c is protected.", "ERROR")
+                        }
                         deleteFileDialog = false
                     }) { Text("Delete") }
                 },
