@@ -389,7 +389,7 @@ class ToolchainRunner(context: Context) {
                 currentStudioFingerprint != studioFingerprintAtStart
             ) {
                 val message = "BUILD INVALIDATED: project, library or toolchain inputs changed while compilation was running. No firmware manifest was created; build again."
-                publish("\\n$message\\n")
+                publish("\n$message\n")
                 return Result(false, null, message)
             }
             val manifest = File(outputRoot, ".ch32-build-manifest")
