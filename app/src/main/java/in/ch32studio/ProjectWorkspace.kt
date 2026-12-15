@@ -32,6 +32,28 @@ data class ProjectBuildConfig(
     val linkerFlags: List<String> = emptyList()
 )
 
+/** Validate and normalize a ZIP entry before it is extracted into a project staging tree. */
+internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean): String {
+    val normalized = if (isDirectory) path.removeSuffix("/") else path
+    require(
+        normalized.isNotBlank() && !normalized.startsWith("/") &&
+            !normalized.contains('\\') && !normalized.contains('\u0000')
+    ) { "Invalid project ZIP path." }
+    val segments = normalized.split('/')
+    require(segments.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
+        "Unsafe project ZIP path: $normalized"
+    }
+    val isMetadata = segments.size in 1..2 && segments.last() == ".ch32project.json"
+    require(!isDirectory || !isMetadata) { "Project metadata path must be a file, not a directory." }
+    require(segments.none {
+        it.startsWith(".import-staging-") || it.startsWith(".staging-") || it.startsWith(".ch32-tmp-")
+    }) { "Project ZIP contains an internal CH32 Studio staging path." }
+    require(segments.none { it.startsWith(".ch32-") } || isMetadata) {
+        "Project ZIP cannot create reserved CH32 Studio metadata paths."
+    }
+    return normalized
+}
+
 /**
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
@@ -233,22 +255,10 @@ int main(void) {
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val name = entry.name
-                    require(!name.startsWith("/") && !name.contains('\\') && !name.contains('\u0000')) {
-                        "Unsafe ZIP entry path."
-                    }
-                    val normalized = if (entry.isDirectory) name.removeSuffix("/") else name
-                    if (normalized.isBlank()) {
-                        zip.closeEntry()
-                        continue
-                    }
+                    val normalized = normalizeProjectArchiveEntryPath(entry.name, entry.isDirectory)
                     totalEntries++
                     require(totalEntries <= MAX_PROJECT_ARCHIVE_ENTRIES) {
                         "Project ZIP contains too many files and folders."
-                    }
-                    validateProjectRelativePath(normalized)
-                    require(!entry.isDirectory || !isProjectMetadataPath(normalized)) {
-                        "Project metadata path must be a file, not a directory."
                     }
                     require(seenPaths.add(normalized)) { "Project ZIP contains a duplicate path: $normalized" }
                     val destination = safeProjectPath(staging, normalized)
