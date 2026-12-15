@@ -704,40 +704,54 @@ private fun CH32StudioApp() {
                             report("The active source file could not be loaded. Open a readable source file before building.", "ERROR")
                         } else if (libraryBusy) {
                             report("Wait for the library operation to finish before building.", "ERROR")
-                        } else if (!persistEditorFile(projectName, activeFilePath, source)) {
-                            report("Could not save source before build.", "ERROR")
                         } else {
                             val buildProject = projectName
-                            val buildWorkspace = store.projectDirectory(buildProject)
-                            val buildConfig = runCatching { store.buildConfiguration(buildProject) }.getOrElse {
-                                report("Project build settings are invalid: ${it.message}", "ERROR")
-                                return@EditorScreen
-                            }
-                            val buildLibraries = runCatching {
-                                libraryManager.installedRootsForTarget(store.targetId(buildProject), buildConfig.libraryVersions)
-                            }.getOrElse {
-                                report("Project library selection is invalid: ${it.message}", "ERROR")
-                                return@EditorScreen
-                            }
+                            val buildFile = activeFilePath
+                            val buildSource = source
                             toolchain.prepareBuild()
                             building = true
                             firmwareReady = false
                             lastBuiltProject = null
                             buildArtifacts = emptyList()
-                            output = "[CH32 Studio] Build started for $buildProject\n"
-                            outputStatus = "BUILDING"
+                            output = "[CH32 Studio] Saving project and preparing build for $buildProject\n"
+                            outputStatus = "PREPARING"
+
                             scope.launch {
                                 val chunks = Channel<String>(Channel.UNLIMITED)
                                 val outputCollector = launch {
                                     for (chunk in chunks) appendBuildOutput(chunk)
                                 }
                                 try {
+                                    val saved = withContext(Dispatchers.IO) {
+                                        persistEditorFile(buildProject, buildFile, buildSource)
+                                    }
+                                    if (!saved) {
+                                        error("Could not save $buildProject/$buildFile before build. No compiler process was started.")
+                                    }
+
+                                    val buildSetup = withContext(Dispatchers.IO) {
+                                        val workspace = store.projectDirectory(buildProject)
+                                        val targetId = store.targetId(buildProject)
+                                        val config = store.buildConfiguration(buildProject)
+                                        val libraries = libraryManager.installedRootsForTarget(targetId, config.libraryVersions)
+                                        listOf(workspace, targetId, config, libraries)
+                                    }
+                                    val buildWorkspace = buildSetup[0] as File
+                                    val buildTarget = buildSetup[1] as String
+                                    val buildConfig = buildSetup[2] as ProjectBuildConfig
+                                    @Suppress("UNCHECKED_CAST")
+                                    val buildLibraries = buildSetup[3] as List<File>
+
+                                    saveStatus = "Saved"
+                                    outputStatus = "BUILDING"
+                                    chunks.trySend("[CH32 Studio] Build started for $buildProject\n")
+
                                     val result = withContext(Dispatchers.IO) {
                                         toolchain.buildProject(
                                             buildProject,
                                             buildWorkspace,
                                             buildLibraries,
-                                            targetId = store.targetId(buildProject),
+                                            targetId = buildTarget,
                                             onOutput = { chunk -> chunks.trySend(chunk) },
                                             buildConfig = buildConfig
                                         )
@@ -747,8 +761,8 @@ private fun CH32StudioApp() {
                                             toolchain.verifyBuiltFirmware(
                                                 buildProject,
                                                 buildWorkspace,
-                                                libraryManager.installedRootsForTarget(store.targetId(buildProject), buildConfig.libraryVersions),
-                                                store.targetId(buildProject),
+                                                buildLibraries,
+                                                buildTarget,
                                                 buildConfig
                                             )
                                         }
@@ -764,11 +778,13 @@ private fun CH32StudioApp() {
                                     }
                                     if (firmwareReady) {
                                         val artifactDirectory = File(context.filesDir, "build/$buildProject")
-                                        buildArtifacts = listOf("firmware.elf", "firmware.hex", "firmware.bin", "firmware.map")
-                                            .mapNotNull { name ->
-                                                File(artifactDirectory, name).takeIf { it.isFile && it.length() > 0L }
-                                                    ?.let { BuildArtifact(name, it.length()) }
-                                            }
+                                        buildArtifacts = withContext(Dispatchers.IO) {
+                                            listOf("firmware.elf", "firmware.hex", "firmware.bin", "firmware.map")
+                                                .mapNotNull { name ->
+                                                    File(artifactDirectory, name).takeIf { it.isFile && it.length() > 0L }
+                                                        ?.let { BuildArtifact(name, it.length()) }
+                                                }
+                                        }
                                     }
                                     chunks.trySend(
                                         if (firmwareReady) "\nBUILD AND FIRMWARE INTEGRITY CHECK PASSED.\n"
@@ -779,10 +795,11 @@ private fun CH32StudioApp() {
                                     toolchainStatus = toolchain.checkInstalled().output
                                 } catch (error: Exception) {
                                     chunks.trySend("\nBUILD ERROR: ${error.javaClass.simpleName}: ${error.message}\n")
-                                    outputStatus = "ERROR"
+                                    outputStatus = if (error.message?.contains("cancel", true) == true) "CANCELLED" else "ERROR"
                                     firmwareReady = false
                                     lastBuiltProject = null
                                     buildArtifacts = emptyList()
+                                    report("Build could not start or complete: ${error.message}", "ERROR")
                                 } finally {
                                     chunks.close()
                                     outputCollector.join()
