@@ -1150,8 +1150,8 @@ private fun CH32StudioApp() {
                     TextButton(onClick = {
                         val path = newEntryPath.trim()
                         val template = when (path.substringAfterLast('.', "").lowercase()) {
-                            "c" -> "#include <ch32v00x.h>\\n\\n"
-                            "h" -> "#ifndef PROJECT_HEADER_H\\n#define PROJECT_HEADER_H\\n\\n#endif\\n"
+                            "c" -> "#include <ch32v00x.h>\n\n"
+                            "h" -> "#ifndef PROJECT_HEADER_H\n#define PROJECT_HEADER_H\n\n#endif\n"
                             else -> ""
                         }
                         val created = runCatching { store.createFile(projectName, path, template) }.getOrDefault(false)
@@ -1160,6 +1160,8 @@ private fun CH32StudioApp() {
                             activeFilePath = path
                             selectedEntryPath = path
                             source = store.readFile(projectName, path)
+                            sourceLoadValid = true
+                            saveStatus = "Saved"
                             firmwareReady = false
                             lastBuiltProject = null
                             report("Created $path.", "PASS")
