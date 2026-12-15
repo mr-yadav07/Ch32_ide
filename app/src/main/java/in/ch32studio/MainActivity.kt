@@ -282,6 +282,12 @@ private fun CH32StudioApp() {
                     lastBuiltProject = null
                     saving = true
                     val saved = withContext(Dispatchers.IO) { persistEditorFile(projectName, activeFilePath, text) }
+                    if (saved) {
+                        sourceLoadValid = true
+                        saveStatus = "Saved"
+                    } else {
+                        saveStatus = "Imported source not saved (editor file limit or storage error)"
+                    }
                     projectEntries = store.listEntries(projectName)
                     saving = false
                     report(
@@ -544,7 +550,7 @@ private fun CH32StudioApp() {
                         if (entry.isDirectory) {
                             selectedEntryPath = entry.path
                         } else {
-                            val saved = runCatching { persistEditorFile(projectName, activeFilePath, source) }.getOrDefault(false)
+                            val saved = !sourceLoadValid || runCatching { persistEditorFile(projectName, activeFilePath, source) }.getOrDefault(false)
                             if (!saved) {
                                 report("Could not save the current file before switching.", "ERROR")
                             } else {
@@ -1215,7 +1221,10 @@ private fun CH32StudioApp() {
                         if (deleted) {
                             if (removedActiveFile) {
                                 activeFilePath = "main.c"
-                                source = store.loadSource(projectName)
+                                val loadedSource = store.readMainSource(projectName)
+                                source = loadedSource.getOrDefault("")
+                                sourceLoadValid = loadedSource.isSuccess
+                                saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
                             }
                             selectedEntryPath = "main.c"
                             projectEntries = store.listEntries(projectName)
@@ -1272,7 +1281,7 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val currentSaved = runCatching {
+                        val currentSaved = !sourceLoadValid || runCatching {
                             persistEditorFile(projectName, activeFilePath, source)
                         }.getOrDefault(false)
                         if (!currentSaved) {
