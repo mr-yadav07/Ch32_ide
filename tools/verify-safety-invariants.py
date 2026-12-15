@@ -48,9 +48,9 @@ for block in buildable:
 assert '"-march=rv32ec_zicsr"' in runner and '"-mabi=ilp32e"' in runner, (
     "The packaged build backend must retain the exact RV32EC/ILP32E flags."
 )
-assert '"format=4\\n"' in runner, "Build manifest v4 is required."
+assert '"format=5\\n"' in runner, "Build manifest v5 is required."
 for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
-                   "backend_recipe_sha256", "sdk_sha256", "runtime_sha256",
+                   "backend_recipe_sha256", "sdk_sha256", "runtime_sha256", "resource_sha256",
                    "compiler_sha256", "tools_sha256"):
     assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
     assert f'fields["{digest_key}"]' in runner, f"Build verification does not check {digest_key}."
