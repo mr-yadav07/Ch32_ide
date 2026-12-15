@@ -38,6 +38,19 @@ data class LibraryActionResult(val success: Boolean, val message: String)
  * Explicit pins are resolved first and must be target-compatible. Without a
  * pin, incompatible versions are filtered out before semantic-version sorting.
  */
+internal fun normalizeLibraryArchiveEntryPath(path: String, isDirectory: Boolean): String {
+    val normalized = if (isDirectory) path.removeSuffix("/") else path
+    require(
+        normalized.isNotBlank() && !normalized.startsWith("/") &&
+            !normalized.contains('\\') && !normalized.contains('\u0000')
+    ) { "Invalid package path." }
+    val pieces = normalized.split('/')
+    require(pieces.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
+        "Unsafe package path: $normalized"
+    }
+    return normalized
+}
+
 internal fun selectCompatibleLibraryVersion(
     versions: List<LibraryPackage>,
     targetId: String,
@@ -233,8 +246,7 @@ class LibraryManager(context: Context) {
                     require(totalEntryCount <= MAX_PACKAGE_ARCHIVE_ENTRIES) {
                         "ZIP contains too many files and folders."
                     }
-                    val relativePath = if (entry.isDirectory) entry.name.removeSuffix("/") else entry.name
-                    validateRelativePath(relativePath)
+                    val relativePath = normalizeLibraryArchiveEntryPath(entry.name, entry.isDirectory)
                     require(seenPaths.add(relativePath)) { "ZIP contains a duplicate path: $relativePath" }
                     if (entry.isDirectory) {
                         zip.closeEntry()
@@ -490,13 +502,7 @@ class LibraryManager(context: Context) {
     }
 
     private fun validateRelativePath(path: String) {
-        require(path.isNotBlank() && !path.startsWith("/") && !path.contains('\\') && !path.contains('\u0000')) {
-            "Invalid package path."
-        }
-        val pieces = path.split('/')
-        require(pieces.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
-            "Unsafe package path: $path"
-        }
+        normalizeLibraryArchiveEntryPath(path, isDirectory = false)
     }
 
     private fun download(url: String, maxBytes: Int): ByteArray {
