@@ -628,6 +628,7 @@ private fun CH32StudioApp() {
                     buildArtifacts = buildArtifacts,
                     saving = saving,
                     building = building,
+                    flashConfirmation = flashConfirmation,
                     firmwareReady = firmwareReady,
                     targetIdentified = McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported == true && identifiedTarget != null,
                     flashing = flashing,
@@ -1100,6 +1101,7 @@ private fun CH32StudioApp() {
         if (flashConfirmation) {
             val targetSnapshot = identifiedTarget
             val deviceSnapshot = identifiedDevice
+            val projectSnapshot = projectName
             AlertDialog(
                 onDismissRequest = { if (!flashing) flashConfirmation = false },
                 title = { Text("Confirm firmware flash") },
@@ -1413,6 +1415,7 @@ private fun EditorScreen(
     saveStatus: String,
     libraryBusy: Boolean,
     building: Boolean,
+    flashConfirmation: Boolean,
     firmwareReady: Boolean,
     targetIdentified: Boolean,
     flashing: Boolean,
