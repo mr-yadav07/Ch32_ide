@@ -30,14 +30,14 @@ Inspect and trace the actual current source for each area. Documentation is not 
 
 | Area | Status |
 |---|---|
-| MainActivity editor/build/flash/serial UI flows | Core paths inspected; further dialog/lifecycle review pending |
-| ToolchainRunner, build cancellation and manifest verification | Core paths inspected; current CI and race tests pending |
-| USB permission, detach and CDC session | Core paths inspected; physical reconnect/loopback pending |
-| WCH-LinkE programmer | Core paths inspected; hardware regression pending |
-| ProjectWorkspace filesystem and ZIP workflows | Partial review; complete boundary/error-path audit pending |
-| LibraryManager registry/download/install/dependency paths | Partial review; complete adversarial/rollback audit pending |
-| LibraryManagerScreen and all remaining UI controls | Pending complete review |
-| Android manifest, Gradle variants, packaging scripts and all CI workflows | Partial review; complete release audit pending |
+| MainActivity editor/build/flash/serial UI flows | Core call paths reviewed; save/USB/library busy-state cleanup hardened; remaining dialogs, picker and lifecycle sweep pending |
+| ToolchainRunner, build cancellation and manifest verification | Core build/manifest/cancellation paths reviewed; current-head CI and race testing pending |
+| USB permission, detach and CDC session | Permission/detach/session code reviewed; physical reconnect/loopback pending |
+| WCH-LinkE programmer | Target-ID/protection/program/readback/reset paths reviewed; hardware regression pending |
+| ProjectWorkspace filesystem and ZIP workflows | Core path containment, metadata, import/export limits and duplicate-path handling reviewed; adversarial JVM tests pending |
+| LibraryManager registry/download/install/dependency paths | HTTPS/checksum/staging/rollback/version resolution reviewed; library ZIP directory-entry cap and path tests added; broader install/dependency tests pending |
+| LibraryManagerScreen and all remaining UI controls | Library screen reviewed and catalogue-version search corrected; full dialog/accessibility/state sweep pending |
+| Android manifest, Gradle variants, packaging scripts and all CI workflows | Main manifest/build configuration and CI workflows inspected; wrapper, release signing and full release audit pending |
 | Instrumentation/device tests and signed release | Not complete |
 
 **Acceptance:** every module has source-path evidence, automated test results, defects fixed or explicitly deferred, and separate device-only acceptance gates.
