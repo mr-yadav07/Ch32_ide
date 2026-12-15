@@ -23,6 +23,8 @@ programmer = read("app/src/main/java/in/ch32studio/WchLinkEProgrammer.kt")
 main = read("app/src/main/java/in/ch32studio/MainActivity.kt")
 workspace = read("app/src/main/java/in/ch32studio/ProjectWorkspace.kt")
 libraries = read("app/src/main/java/in/ch32studio/LibraryManager.kt")
+usb_repo = read("app/src/main/java/in/ch32studio/UsbProbeRepository.kt")
+serial = read("app/src/main/java/in/ch32studio/WchLinkSerialTransport.kt")
 
 supported_section = profiles.split("val supported = listOf(", 1)[1].split("fun find", 1)[0]
 profile_blocks = re.findall(r"McuTargetProfile\((.*?)\n\s{8}\)", supported_section, re.S)
@@ -55,7 +57,7 @@ for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
     assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
     assert f'fields["{digest_key}"]' in runner, f"Build verification does not check {digest_key}."
 assert 'atomicWrite(manifest, manifestContents)' in runner, "Build manifest must be written atomically."
-assert '"studio_fingerprint=${studioFingerprint()}\\n" +' in runner, "Manifest must be tied to the installed CH32 Studio build."
+assert '"studio_fingerprint=$currentStudioFingerprint\\n" +' in runner, "Manifest must bind the exact validated Studio fingerprint."
 assert 'fields["studio_fingerprint"] != studioFingerprint()' in runner, "App updates must invalidate stale firmware."
 assert "projectDigestAtStart = digestTree(listOf(projectRoot))" in runner
 assert "libraryDigestAtStart = digestTree(safeLibraries)" in runner
@@ -67,6 +69,10 @@ assert "BUILD CANCELLED before manifest creation." in runner
 assert "BUILD CANCELLED before build finalization." in runner
 assert "prepareBuild()" in runner and "fun cancelBuild()" in runner, "Cancelable build lifecycle is missing."
 assert "BUILD CANCELLED" in runner, "Build cancellation must be reported explicitly."
+assert "projectDigestAtStart" in runner and "libraryDigestAtStart" in runner
+assert "studioFingerprintAtStart = studioFingerprint()" in runner
+assert "resource_sha256" in runner, "Clang resource headers must be part of firmware freshness verification."
+assert "hasCompleteToolchainData" in runner, "Incomplete toolchain installs must be detected and recovered safely."
 
 assert "0x00300500L" in programmer and "fun isF4P6" in programmer, (
     "WCH-Link target identity must stay restricted to the validated CH32V003F4P6 mask."
@@ -77,8 +83,17 @@ assert "readProtect" in programmer, (
 assert "writeProtect" in programmer, "Programmer write-protection preflight is missing."
 assert "programmerSupported != true" in main, "UI flash action must fail closed for unvalidated targets."
 assert "profile.programmerSupported" in main, "Flash path must check the selected MCU programmer profile."
+assert "permissionActionPrefix" in usb_repo and "device.deviceId" in usb_repo
+assert "UsbManager.ACTION_USB_DEVICE_DETACHED" in usb_repo
+assert serial.count("@Synchronized") >= 5, "CDC read/write/line coding/close must serialize USB transfers."
+assert "registerDetachListener" in main, "CDC session must observe physical USB detach."
+assert "saveStatus" in main and "LaunchedEffect(projectName, activeFilePath, source, sourceLoadValid" in main
+assert "sourceLoadValid && !building && !flashing" in main
+assert "readTextLimited(it)" in main, "Source document import must be memory bounded."
+assert "reset/run command failed" not in programmer.lower(), "Reset failure must not be reported as full flash success."
 
 assert "ProjectBuildConfig" in workspace and "libraryVersions" in workspace
+assert "fun readMainSource(project: String): Result<String>" in workspace
 assert "staticArchives" in workspace and "linkerFlags" in workspace
 assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
 assert "MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024" in workspace
