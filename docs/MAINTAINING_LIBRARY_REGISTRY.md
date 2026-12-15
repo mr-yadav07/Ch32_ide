@@ -6,9 +6,9 @@ CH32 Studio keeps verified libraries in one app-wide store. The online catalogue
 
 The app fetches the online index from:
 
-`https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/target-toolchain/library-registry/index.json`
+`https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/deep-completion/library-registry/index.json`
 
-Maintain the online registry on the `audit/target-toolchain` branch:
+Maintain the online registry on the `audit/deep-completion` branch:
 
 - Catalogue: `library-registry/index.json`
 - Package files: `library-registry/packages/<package-id>/...`
@@ -19,7 +19,7 @@ The APK also contains a separate offline catalogue at `app/src/main/assets/offli
 
 1. Create a unique package folder under `library-registry/packages/<package-id>/`.
 2. Put public headers under an `include/` folder and C/assembly implementation files under `src/` (or another clear relative path).
-3. Push the files to `audit/target-toolchain`.
+3. Push the files to `audit/deep-completion`.
 4. Calculate SHA-256 for every package file, for example with `sha256sum path/to/file`.
 5. Add the package to `library-registry/index.json`.
 
@@ -37,12 +37,12 @@ Example catalogue entry:
   "files": [
     {
       "path": "include/gpio_helper.h",
-      "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/target-toolchain/library-registry/packages/gpio-helper/include/gpio_helper.h",
+      "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/deep-completion/library-registry/packages/gpio-helper/include/gpio_helper.h",
       "sha256": "<64-character SHA-256>"
     },
     {
       "path": "src/gpio_helper.c",
-      "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/target-toolchain/library-registry/packages/gpio-helper/src/gpio_helper.c",
+      "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/deep-completion/library-registry/packages/gpio-helper/src/gpio_helper.c",
       "sha256": "<64-character SHA-256>"
     }
   ]
