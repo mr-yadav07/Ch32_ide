@@ -37,4 +37,4 @@ The programmer fails closed for wrong probe modes, unsupported probe variants, w
 
 Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
 
-See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [Multi-MCU research](docs/MULTI_MCU_RESEARCH.md), [audit report](docs/AUDIT_REPORT.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
+See [Project control and recovery notes](docs/PROJECT_CONTROL.md), [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [Multi-MCU research](docs/MULTI_MCU_RESEARCH.md), [audit report](docs/AUDIT_REPORT.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
