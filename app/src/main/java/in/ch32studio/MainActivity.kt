@@ -419,10 +419,10 @@ private fun CH32StudioApp() {
                         )
                     }
                 }
-                val importedName = imported?.name
-                if (importedName == null) {
+                if (imported == null) {
                     report("Project ZIP import failed. Check that it is a valid CH32 Studio project archive containing main.c.", "ERROR")
                 } else {
+                    val importedName = imported.name
                     projectNames = imported.projects
                     projectName = importedName
                     activeFilePath = "main.c"
