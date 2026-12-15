@@ -66,6 +66,7 @@ fun LibraryManagerScreen(
             pkg.name.contains(query, true) ||
             pkg.id.contains(query, true) ||
             pkg.description.contains(query, true) ||
+            pkg.version.contains(query, true) ||
             pkg.targets.any { it.contains(query, true) } ||
             installedVersions.any { it.contains(query, true) }
         val matchesTab = when (selectedTab) {
