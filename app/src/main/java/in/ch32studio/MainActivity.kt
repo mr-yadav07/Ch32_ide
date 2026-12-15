@@ -100,6 +100,9 @@ private fun CH32StudioApp() {
     var selectedEntryPath by remember { mutableStateOf("main.c") }
     var saveStatus by remember { mutableStateOf("Saved") }
     val autosaveLock = remember { Any() }
+
+    fun persistEditorFile(project: String, path: String, contents: String): Boolean =
+        synchronized(autosaveLock) { store.writeFile(project, path, contents) }
     var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
     var source by remember { mutableStateOf(store.loadSource(projectName)) }
     var createFileDialog by remember { mutableStateOf(false) }
@@ -149,9 +152,7 @@ private fun CH32StudioApp() {
             return@LaunchedEffect
         }
         val saved = withContext(Dispatchers.IO) {
-            synchronized(autosaveLock) {
-                runCatching { store.writeFile(saveProject, savePath, saveContents) }.getOrDefault(false)
-            }
+            runCatching { persistEditorFile(saveProject, savePath, saveContents) }.getOrDefault(false)
         }
         if (projectName == saveProject && activeFilePath == savePath && source == saveContents) {
             saveStatus = if (saved) "Auto-saved" else "Save failed"
@@ -278,7 +279,7 @@ private fun CH32StudioApp() {
                     firmwareReady = false
                     lastBuiltProject = null
                     saving = true
-                    val saved = withContext(Dispatchers.IO) { store.writeFile(projectName, activeFilePath, text) }
+                    val saved = withContext(Dispatchers.IO) { persistEditorFile(projectName, activeFilePath, text) }
                     projectEntries = store.listEntries(projectName)
                     saving = false
                     report(
@@ -538,7 +539,7 @@ private fun CH32StudioApp() {
                         if (entry.isDirectory) {
                             selectedEntryPath = entry.path
                         } else {
-                            val saved = runCatching { store.writeFile(projectName, activeFilePath, source) }.getOrDefault(false)
+                            val saved = runCatching { persistEditorFile(projectName, activeFilePath, source) }.getOrDefault(false)
                             if (!saved) {
                                 report("Could not save the current file before switching.", "ERROR")
                             } else {
@@ -577,7 +578,7 @@ private fun CH32StudioApp() {
                     flashing = flashing,
                     onSelectProject = { name ->
                         val currentSaved = runCatching {
-                            store.writeFile(projectName, activeFilePath, source)
+                            persistEditorFile(projectName, activeFilePath, source)
                         }.getOrDefault(false)
                         if (!currentSaved) {
                             report("Could not save $projectName/$activeFilePath. Project switch cancelled to protect your edits.", "ERROR")
@@ -609,7 +610,7 @@ private fun CH32StudioApp() {
                     },
                     onExportProject = {
                         val exportingProject = projectName
-                        val saved = store.writeFile(exportingProject, activeFilePath, source)
+                        val saved = persistEditorFile(exportingProject, activeFilePath, source)
                         if (saved) exportProjectLauncher.launch("$exportingProject.zip")
                         else report("Could not save $exportingProject/$activeFilePath. Project export cancelled.", "ERROR")
                     },
@@ -629,7 +630,7 @@ private fun CH32StudioApp() {
                             val savePath = activeFilePath
                             val saveContents = source
                             val saved = withContext(Dispatchers.IO) {
-                                synchronized(autosaveLock) { store.writeFile(saveProject, savePath, saveContents) }
+                                persistEditorFile(saveProject, savePath, saveContents)
                             }
                             if (projectName == saveProject) projectEntries = store.listEntries(saveProject)
                             saveStatus = if (saved) "Saved" else "Save failed"
