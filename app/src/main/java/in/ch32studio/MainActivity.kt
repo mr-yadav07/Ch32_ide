@@ -470,38 +470,62 @@ private fun CH32StudioApp() {
     val importProjectLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !saving && !building && !flashing) {
+            val currentProject = projectName
+            val currentPath = activeFilePath
+            val currentSource = source
+            val currentSourceValid = sourceLoadValid
+            saving = true
             scope.launch {
-                val imported = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val input = context.contentResolver.openInputStream(uri)
-                            ?: error("Could not open the selected project ZIP.")
-                        val name = input.use { store.importProject(it) }
-                            ?: error("Project ZIP failed validation or could not be committed.")
-                        ImportedProjectState(
-                            name = name,
-                            projects = store.listProjects(),
-                            entries = store.listEntries(name),
-                            mainSource = store.readMainSource(name)
-                        )
-                    }.getOrNull()
-                }
-                if (imported == null) {
-                    report("Project ZIP import failed. Check that it is a valid CH32 Studio project archive containing main.c.", "ERROR")
-                } else {
-                    val importedName = imported.name
-                    projectNames = imported.projects
-                    projectName = importedName
-                    activeFilePath = "main.c"
-                    selectedEntryPath = "main.c"
-                    projectEntries = imported.entries
-                    val loadedSource = imported.mainSource
-                    source = loadedSource.getOrDefault("")
-                    sourceLoadValid = loadedSource.isSuccess
-                    saveStatus = if (sourceLoadValid) "Saved" else "Imported project source is unavailable; autosave disabled"
-                    firmwareReady = false
-                    lastBuiltProject = null
-                    report("Imported project '$importedName'.", "PASS")
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val saved = !currentSourceValid || runCatching {
+                            persistEditorFile(currentProject, currentPath, currentSource)
+                        }.getOrDefault(false)
+                        if (!saved) false to null else {
+                            val imported = runCatching {
+                                val input = context.contentResolver.openInputStream(uri)
+                                    ?: error("Could not open the selected project ZIP.")
+                                val name = input.use { store.importProject(it) }
+                                    ?: error("Project ZIP failed validation or could not be committed.")
+                                ImportedProjectState(
+                                    name = name,
+                                    projects = store.listProjects(),
+                                    entries = store.listEntries(name),
+                                    mainSource = store.readMainSource(name)
+                                )
+                            }.getOrNull()
+                            true to imported
+                        }
+                    }
+                    if (!result.first) {
+                        report("Could not save the current file. Project import cancelled to protect your edits.", "ERROR")
+                    } else {
+                        val imported = result.second
+                        if (imported == null) {
+                            report("Project ZIP import failed. Check that it is a valid CH32 Studio project archive containing main.c.", "ERROR")
+                        } else {
+                            val importedName = imported.name
+                            projectNames = imported.projects
+                            projectName = importedName
+                            activeFilePath = "main.c"
+                            selectedEntryPath = "main.c"
+                            projectEntries = imported.entries
+                            val loadedSource = imported.mainSource
+                            source = loadedSource.getOrDefault("")
+                            sourceLoadValid = loadedSource.isSuccess
+                            saveStatus = if (sourceLoadValid) "Saved" else "Imported project source is unavailable; autosave disabled"
+                            firmwareReady = false
+                            lastBuiltProject = null
+                            report("Imported project '$importedName'.", "PASS")
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    report("Project ZIP import failed: ${error.message}", "ERROR")
+                } finally {
+                    saving = false
                 }
             }
         }
@@ -510,17 +534,43 @@ private fun CH32StudioApp() {
     val exportProjectLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !saving && !building && !flashing) {
+            val exportingProject = projectName
+            val exportingPath = activeFilePath
+            val exportingSource = source
+            val exportingSourceValid = sourceLoadValid
+            saving = true
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val output = context.contentResolver.openOutputStream(uri)
-                            ?: error("Could not open the project ZIP destination.")
-                        output.use { store.exportProject(projectName, it) }
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val saved = !exportingSourceValid || runCatching {
+                            persistEditorFile(exportingProject, exportingPath, exportingSource)
+                        }.getOrDefault(false)
+                        if (!saved) false to null else {
+                            val exported = runCatching {
+                                val output = context.contentResolver.openOutputStream(uri)
+                                    ?: error("Could not open the project ZIP destination.")
+                                output.use { store.exportProject(exportingProject, it) }
+                            }
+                            true to exported
+                        }
                     }
+                    if (!result.first) {
+                        report("Could not save $exportingProject/$exportingPath. Project export cancelled.", "ERROR")
+                    } else {
+                        requireNotNull(result.second).onSuccess {
+                            report("Exported project '$exportingProject' as a ZIP archive.", "PASS")
+                        }.onFailure {
+                            report("Project ZIP export failed: ${it.message}", "ERROR")
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    report("Project ZIP export failed: ${error.message}", "ERROR")
+                } finally {
+                    saving = false
                 }
-                result.onSuccess { report("Exported project '$projectName' as a ZIP archive.", "PASS") }
-                    .onFailure { report("Project ZIP export failed: ${it.message}", "ERROR") }
             }
         }
     }
