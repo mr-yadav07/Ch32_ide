@@ -188,6 +188,9 @@ int main(void) {
                 !isInternalWorkspacePath(relative)
             }
         }.toList()
+        require(children.size - 1 <= MAX_PROJECT_ARCHIVE_ENTRIES) {
+            "Project has too many total files and folders to export as a portable CH32 Studio archive."
+        }
         val exportFiles = children.filter { it.isFile }
         require(exportFiles.size <= MAX_PROJECT_IMPORT_FILES) {
             "Project has too many files to export as a portable CH32 Studio archive."
@@ -224,6 +227,7 @@ int main(void) {
             require(staging.mkdirs()) { "Could not create project import staging folder." }
             var totalBytes = 0L
             var entries = 0
+            var totalEntries = 0
             val seenPaths = mutableSetOf<String>()
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
@@ -236,6 +240,10 @@ int main(void) {
                     if (normalized.isBlank()) {
                         zip.closeEntry()
                         continue
+                    }
+                    totalEntries++
+                    require(totalEntries <= MAX_PROJECT_ARCHIVE_ENTRIES) {
+                        "Project ZIP contains too many files and folders."
                     }
                     validateProjectRelativePath(normalized)
                     require(!entry.isDirectory || !isProjectMetadataPath(normalized)) {
@@ -308,6 +316,9 @@ int main(void) {
                     .put("linkerFlags", org.json.JSONArray())
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             } else {
+                require(metadataFile.length() <= MAX_PROJECT_METADATA_BYTES) {
+                    "Project metadata exceeds the 64 KiB import limit."
+                }
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
                 val importedTarget = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
@@ -393,9 +404,12 @@ int main(void) {
     }
 
     fun targetId(project: String): String {
-        val metadata = File(projectDirectory(project), ".ch32project.json")
-        return runCatching { JSONObject(metadata.readText()).optString("target", McuTargetProfiles.DEFAULT_ID) }
-            .getOrDefault(McuTargetProfiles.DEFAULT_ID)
+        val metadata = readProjectMetadata(project)
+        val target = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
+        require(McuTargetProfiles.isBuildSupported(target)) {
+            "Project '$project' selects an unsupported or invalid MCU target: $target"
+        }
+        return target
     }
 
     /** Change the MCU profile for this project only; libraries remain app-wide. */
@@ -403,7 +417,7 @@ int main(void) {
         if (!McuTargetProfiles.isBuildSupported(targetId)) return false
         val metadataFile = File(projectDirectory(project), ".ch32project.json")
         return runCatching {
-            val metadata = JSONObject(metadataFile.readText())
+            val metadata = readProjectMetadata(project)
             metadata.put("target", targetId)
             writeAtomic(metadataFile, metadata.toString(2))
         }.getOrDefault(false)
@@ -411,7 +425,7 @@ int main(void) {
 
     /** Read version pins and explicit link inputs for the selected project. */
     fun buildConfiguration(project: String): ProjectBuildConfig {
-        val metadata = JSONObject(File(projectDirectory(project), ".ch32project.json").readText())
+        val metadata = readProjectMetadata(project)
         val pinsJson = metadata.optJSONObject("libraryVersions") ?: JSONObject()
         val pins = buildMap {
             val keys = pinsJson.keys()
@@ -435,16 +449,16 @@ int main(void) {
     fun projectsPinningLibrary(libraryId: String): List<String> =
         listProjects().filter { project ->
             runCatching {
-                val metadata = JSONObject(File(projectDirectory(project), ".ch32project.json").readText())
+                val metadata = readProjectMetadata(project)
                 metadata.optJSONObject("libraryVersions")?.has(libraryId) == true
-            }.getOrDefault(false)
+            }.getOrDefault(true)
         }
 
     /** Persist a project-scoped dependency selection and safe linker inputs. */
     fun setBuildConfiguration(project: String, config: ProjectBuildConfig): Boolean = runCatching {
         validateBuildConfiguration(project, config)
         val metadataFile = File(projectDirectory(project), ".ch32project.json")
-        val metadata = JSONObject(metadataFile.readText())
+        val metadata = readProjectMetadata(project)
         val pinJson = JSONObject()
         config.libraryVersions.toSortedMap().forEach { (id, version) -> pinJson.put(id, version) }
         metadata.put("schema", 2)
@@ -453,6 +467,15 @@ int main(void) {
         metadata.put("linkerFlags", org.json.JSONArray(config.linkerFlags))
         writeAtomic(metadataFile, metadata.toString(2))
     }.getOrDefault(false)
+
+    private fun readProjectMetadata(project: String): JSONObject {
+        val file = File(projectDirectory(project), ".ch32project.json")
+        require(file.isFile) { "Project metadata is missing." }
+        require(file.length() <= MAX_PROJECT_METADATA_BYTES) {
+            "Project metadata exceeds the 64 KiB limit."
+        }
+        return JSONObject(file.readText(Charsets.UTF_8))
+    }
 
     private fun validateBuildConfiguration(project: String, config: ProjectBuildConfig) {
         require(config.libraryVersions.size <= MAX_PROJECT_LIBRARY_PINS) { "Too many project library pins." }
@@ -526,6 +549,8 @@ int main(void) {
         private const val MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024
         private const val MAX_PROJECT_IMPORT_BYTES = 64L * 1024L * 1024L
         private const val MAX_PROJECT_IMPORT_FILES = 512
+        private const val MAX_PROJECT_ARCHIVE_ENTRIES = 1024
+        private const val MAX_PROJECT_METADATA_BYTES = 64L * 1024L
         private const val MAX_PROJECT_LIBRARY_PINS = 128
         private const val MAX_PROJECT_ARCHIVES = 32
         private const val MAX_PROJECT_LINKER_FLAGS = 32
