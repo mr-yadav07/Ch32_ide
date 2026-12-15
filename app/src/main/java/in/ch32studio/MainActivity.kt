@@ -601,7 +601,7 @@ private fun CH32StudioApp() {
                         }
                     },
                     onImportProject = {
-                        val saved = store.writeFile(projectName, activeFilePath, source)
+                        val saved = persistEditorFile(projectName, activeFilePath, source)
                         if (saved) {
                             importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                         } else {
@@ -647,7 +647,7 @@ private fun CH32StudioApp() {
                     onExportHex = { exportHexLauncher.launch("firmware.hex") },
                     onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
-                        if (!store.writeFile(projectName, activeFilePath, source)) {
+                        if (!persistEditorFile(projectName, activeFilePath, source)) {
                             report("Could not save source before build.", "ERROR")
                         } else {
                             val buildProject = projectName
@@ -1258,7 +1258,7 @@ private fun CH32StudioApp() {
                 confirmButton = {
                     TextButton(onClick = {
                         val currentSaved = runCatching {
-                            store.writeFile(projectName, activeFilePath, source)
+                            persistEditorFile(projectName, activeFilePath, source)
                         }.getOrDefault(false)
                         if (!currentSaved) {
                             report("Could not save $projectName/$activeFilePath. New project creation cancelled to protect your edits.", "ERROR")
