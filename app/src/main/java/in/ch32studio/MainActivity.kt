@@ -144,6 +144,7 @@ private fun CH32StudioApp() {
     var onlineCatalog by remember { mutableStateOf(emptyList<LibraryPackage>()) }
     var installedLibraries by remember { mutableStateOf(emptyList<LibraryPackage>()) }
     var libraryBusy by remember { mutableStateOf(false) }
+    var startupLoading by remember { mutableStateOf(true) }
     var libraryStatus by remember { mutableStateOf("Offline packages are ready. Refresh the online catalogue to discover more.") }
     var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
@@ -166,20 +167,24 @@ private fun CH32StudioApp() {
     // Toolchain checks hash the compiler/SDK bundle; avoid filesystem and USB
     // scans in composition so startup does not block the Android UI thread.
     LaunchedEffect(Unit) {
-        val startup = withContext(Dispatchers.IO) {
-            StartupSnapshot(
-                toolchainStatus = toolchain.checkInstalled().output,
-                devices = usb.devices(),
-                offline = libraryManager.offlineCatalog(),
-                online = libraryManager.cachedOnlineCatalog(),
-                installed = libraryManager.installedLibraries()
-            )
+        try {
+            val startup = withContext(Dispatchers.IO) {
+                StartupSnapshot(
+                    toolchainStatus = toolchain.checkInstalled().output,
+                    devices = usb.devices(),
+                    offline = libraryManager.offlineCatalog(),
+                    online = libraryManager.cachedOnlineCatalog(),
+                    installed = libraryManager.installedLibraries()
+                )
+            }
+            toolchainStatus = startup.toolchainStatus
+            devices = startup.devices
+            offlineCatalog = startup.offline
+            onlineCatalog = startup.online
+            installedLibraries = startup.installed
+        } finally {
+            startupLoading = false
         }
-        toolchainStatus = startup.toolchainStatus
-        devices = startup.devices
-        offlineCatalog = startup.offline
-        onlineCatalog = startup.online
-        installedLibraries = startup.installed
     }
 
     // Hashing a project tree or installed libraries can be expensive on phones.
@@ -648,7 +653,7 @@ private fun CH32StudioApp() {
                         lastBuiltProject = null
                     },
                     saveStatus = saveStatus,
-                    libraryBusy = libraryBusy,
+                    libraryBusy = libraryBusy || startupLoading,
                     output = output,
                     outputStatus = outputStatus,
                     errorOutput = buildErrorOutput,
@@ -1003,7 +1008,7 @@ private fun CH32StudioApp() {
                     offlineCatalog = offlineCatalog,
                     onlineCatalog = onlineCatalog,
                     installed = installedLibraries,
-                    busy = libraryBusy || building || flashing,
+                    busy = libraryBusy || startupLoading || building || flashing,
                     status = libraryStatus,
                     onRefresh = {
                         libraryBusy = true
