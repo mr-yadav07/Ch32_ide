@@ -62,4 +62,4 @@ If the packaged executable route fails for a later compiler binary, investigate 
 
 ## Firmware freshness and programmer handoff
 
-Each successful build writes `.ch32-build-manifest` containing SHA-256 digests for the exact `main.c`, ELF, HEX and BIN. Before flashing, CH32 Studio rechecks those hashes and refuses stale or modified output. The target must separately be identified through WCH-LinkE before the Flash button is enabled. See [hardware notes](HARDWARE.md) for the programming sequence and still-pending physical test.
+Each successful build writes `.ch32-build-manifest` containing SHA-256 fingerprints for the full project tree, selected installed libraries, project build settings, target SDK, compiler runtime, compiler and bundled native tools, plus ELF/HEX/BIN outputs. Before flashing, CH32 Studio rechecks those fingerprints and refuses stale or modified output. The target must separately be identified through WCH-LinkE before the Flash button is enabled. One physical CH32V003F4P6 program/readback/reset/GPIO cycle is user-confirmed; repeated safety/recovery checks remain pending. See [hardware notes](HARDWARE.md).

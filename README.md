@@ -8,17 +8,22 @@ Native Android IDE for WCH CH32 microcontrollers.
 
 - [x] Offline Android-native Clang/LLD compiler package for RV32EC / ILP32E.
 - [x] WCH startup, SystemInit, RCC source and CH32V003F4P6 linker script.
-- [x] Local project/editor with nested project folders and files, per-project MCU profile selection, source save/import/export and dedicated Code / Files / Build Output panels.
+- [x] Local project/editor with nested project folders/files, project-scoped settings, source save/import/export and Code / Files / Build Output panels. The only selectable/buildable profile is currently CH32V003F4P6.
 - [x] Project ZIP import/export with canonical-path validation and bounded extraction.
-- [x] App-wide offline and online Library Manager, HTTPS catalogue, SHA-256-verified packages and user offline ZIP import. Libraries install once for the app; builds include only packages compatible with the selected project MCU.
-- [x] ELF, Intel HEX and raw BIN generation.
+- [x] App-wide offline/online Library Manager with HTTPS catalogue, SHA-256-verified packages and offline ZIP import. Builds resolve one target-compatible version per library ID and honour exact project pins.
+- [x] ELF, Intel HEX and raw BIN generation, plus project-local static `.a` archives and a restricted LLD flag allowlist.
+- [x] Live build output and Stop build action with compiler-process cancellation.
 - [x] ELF32 / RISC-V / RVE validation and 16 KB Flash / 2 KB SRAM linker assertions.
-- [x] SHA-256 manifest binding the successful firmware outputs to the exact source file.
+- [x] Build-manifest integrity binding project tree, selected libraries, project build settings, SDK/runtime/compiler/native tool binaries and ELF/HEX/BIN outputs.
 - [x] Android USB enumeration and permission request.
 - [x] WCH-LinkE RV-mode protocol implementation, strict CH32V003F4P6 ID check, flash-protection preflight, flash-loader sequence and byte-for-byte readback verification.
 - [x] WCH-LinkE CDC-ACM interface discovery, selectable UART baud rate, 8-N-1 serial RX/TX monitor and command sender with configurable line endings (physical UART wiring/loopback validation pending).
 
 The user has confirmed an offline build on the Realme C55: ELF 9,144 bytes, HEX 1,429 bytes, BIN 500 bytes; memory report 500 bytes text and 256 bytes BSS. This is device-tested compiler evidence.
+
+## Target support boundary
+
+CH32V003F4P6 is the only build-enabled and flash-enabled MCU. Other WCH families are research candidates only; see [multi-MCU research](docs/MULTI_MCU_RESEARCH.md). The current compiler accepts C and assembly sources; C++/libc++ project builds are not enabled. A signed release APK is not yet published.
 
 ## Hardware status
 
@@ -32,4 +37,4 @@ The programmer fails closed for wrong probe modes, unsupported probe variants, w
 
 Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
 
-See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [Multi-MCU research](docs/MULTI_MCU_RESEARCH.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
+See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [Multi-MCU research](docs/MULTI_MCU_RESEARCH.md), [audit report](docs/AUDIT_REPORT.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
