@@ -1,24 +1,29 @@
 name: Build Android CH32 compiler toolchain
 
 on:
-  # Build this expensive native toolchain only when relevant files are pushed
-  # to a development branch. The multi-chip/library workspace branch also
-  # needs a compiler-enabled APK, not only the lightweight host-probe APK.
+  # The native compiler is expensive. A small preflight job checks only the
+  # latest commit so documentation-only PR updates do not cancel/rebuild it.
   push:
     branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
+      - 'tools/test-ch32rv-toolchain.sh'
       - 'app/src/main/cpp/ld_lld_wrapper.c'
       - '.github/workflows/android-toolchain-build.yml'
-      - 'toolchain/ch32v003/**'
-      - 'toolchain/probe/**'
+      - 'toolchain/**'
       - 'app/src/main/java/in/ch32studio/**'
       - 'app/src/test/**'
-      - 'app/src/main/assets/offline-libraries/**'
+      - 'app/src/main/assets/**'
+      - 'app/src/main/jniLibs/**'
+      - 'app/src/main/res/**'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
       - 'library-registry/**'
   pull_request:
     branches: [ feature/global-libraries-mcu-ui ]
@@ -26,27 +31,63 @@ on:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
+      - 'tools/test-ch32rv-toolchain.sh'
       - 'app/src/main/cpp/ld_lld_wrapper.c'
       - '.github/workflows/android-toolchain-build.yml'
-      - 'toolchain/ch32v003/**'
-      - 'toolchain/probe/**'
+      - 'toolchain/**'
       - 'app/src/main/java/in/ch32studio/**'
       - 'app/src/test/**'
-      - 'app/src/main/assets/offline-libraries/**'
+      - 'app/src/main/assets/**'
+      - 'app/src/main/jniLibs/**'
+      - 'app/src/main/res/**'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
       - 'library-registry/**'
   workflow_dispatch:
-
-concurrency:
-  group: ch32-android-toolchain-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  detect-toolchain-changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+      - name: Check latest commit for compiler-affecting changes
+        id: filter
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^ HEAD)"
+          printf '%s\n' "$changed"
+          if grep -Eq '^(tools/build-android-ch32-toolchain\\.sh|tools/build-android-host-probe\\.sh|tools/verify-safety-invariants\\.py|tools/test-ch32rv-toolchain\\.sh|app/src/main/cpp/ld_lld_wrapper\\.c|\\.github/workflows/android-toolchain-build\\.yml|toolchain/|app/src/main/java/in/ch32studio/|app/src/test/|app/src/main/assets/|app/src/main/jniLibs/|app/src/main/res/|app/src/main/AndroidManifest\\.xml|app/build\\.gradle\\.kts|build\\.gradle\\.kts|settings\\.gradle\\.kts|gradle\\.properties|gradle/|library-registry/)' <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-android-toolchain:
+    needs: detect-toolchain-changes
+    if: needs.detect-toolchain-changes.outputs.run == 'true'
+    concurrency:
+      group: ch32-android-toolchain-${{ github.event.pull_request.head.ref || github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
