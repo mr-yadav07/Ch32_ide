@@ -147,9 +147,19 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build APK with integrated compiler
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify compiler and target runtime are in the APK
+      - name: Verify compiler and target runtime are in the debug APK
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32clang.so'
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32ldwrapper.so'
+          unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/multilib.yaml'
+          unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/'
+      - name: Build unsigned release APK with integrated compiler
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify compiler and target runtime are in the release APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
           unzip -l "$APK" | grep 'lib/arm64-v8a/libch32clang.so'
           unzip -l "$APK" | grep 'lib/arm64-v8a/libch32ldwrapper.so'
           unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/multilib.yaml'
@@ -158,4 +168,9 @@ jobs:
         with:
           name: ch32-studio-android-compiler-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ch32-studio-android-compiler-release-unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
