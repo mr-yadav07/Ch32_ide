@@ -400,6 +400,7 @@ int main(void) {
         require(config.staticArchives.size <= MAX_PROJECT_ARCHIVES) { "Too many static archives." }
         require(config.staticArchives.distinct().size == config.staticArchives.size) { "Duplicate static archive path." }
         for (path in config.staticArchives) {
+            require(!path.contains('\\')) { "Static archive paths must use forward slashes only: $path" }
             require(path.endsWith(".a", ignoreCase = true)) { "Only project-local .a archives can be linked: $path" }
             val archive = resolve(project, path, mustExist = true)
             require(archive.isFile && archive.length() in 1..MAX_STATIC_ARCHIVE_BYTES) {
