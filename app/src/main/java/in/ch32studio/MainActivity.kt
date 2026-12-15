@@ -24,7 +24,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -32,6 +34,22 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val MAX_EDITOR_SOURCE_BYTES = 2 * 1024 * 1024
+
+private fun readTextLimited(input: InputStream, maxBytes: Int = MAX_EDITOR_SOURCE_BYTES): String {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= maxBytes) { "Selected source exceeds the 2 MiB editor limit." }
+        output.write(buffer, 0, count)
+    }
+    return String(output.toByteArray(), Charsets.UTF_8)
+}
 
 private fun extractBuildErrors(output: String): String {
     val errorPattern = Regex(
@@ -272,7 +290,7 @@ private fun CH32StudioApp() {
             scope.launch {
                 val imported = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        context.contentResolver.openInputStream(uri)?.use { readTextLimited(it) }
                             ?: error("Could not read the selected source file.")
                     }
                 }
