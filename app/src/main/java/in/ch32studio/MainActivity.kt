@@ -247,9 +247,12 @@ private fun CH32StudioApp() {
         val saved = withContext(Dispatchers.IO) {
             runCatching { persistEditorFile(saveProject, savePath, saveContents) }.getOrDefault(false)
         }
+        val refreshedEntries = if (saved) withContext(Dispatchers.IO) {
+            runCatching { store.listEntries(saveProject) }.getOrDefault(projectEntries)
+        } else null
         if (projectName == saveProject && activeFilePath == savePath && source == saveContents) {
             saveStatus = if (saved) "Auto-saved" else "Save failed"
-            if (saved) projectEntries = store.listEntries(saveProject)
+            if (refreshedEntries != null) projectEntries = refreshedEntries
         }
     }
 
