@@ -84,7 +84,7 @@ class LibraryManager(context: Context) {
     fun installedLibraries(): List<LibraryPackage> {
         val result = mutableListOf<LibraryPackage>()
         root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { idDir ->
-            idDir.listFiles()?.filter { it.isDirectory }?.forEach { versionDir ->
+            idDir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { versionDir ->
                 val metadata = File(versionDir, PACKAGE_METADATA)
                 if (metadata.isFile) {
                     runCatching { result += parseInstalled(metadata.readText()) }
@@ -318,14 +318,23 @@ class LibraryManager(context: Context) {
             val parent = destination.parentFile ?: error("Invalid package destination.")
             require(parent.mkdirs() || parent.isDirectory) { "Could not create package install directory." }
             val backup = File(parent, ".previous-${pkg.version}")
-            if (backup.exists()) backup.deleteRecursively()
-            if (destination.exists()) {
+            if (backup.exists()) {
+                require(backup.deleteRecursively()) { "Could not clear the previous package backup." }
+            }
+            val hadPrevious = destination.exists()
+            if (hadPrevious) {
                 require(destination.renameTo(backup)) { "Could not stage the previous package version." }
             }
             if (!staging.renameTo(destination)) {
-                if (backup.exists()) backup.renameTo(destination)
-                error("Could not commit the verified package installation.")
+                val restored = !hadPrevious || backup.renameTo(destination)
+                error(
+                    if (restored) "Could not commit the verified package installation; the previous version was restored."
+                    else "Could not commit the verified package installation or restore the previous version. Backup remains at ${backup.absolutePath}."
+                )
             }
+            // A leftover hidden backup is intentionally excluded from the
+            // installed catalogue; cleanup failure must not hide the committed
+            // destination package or make the install appear to have rolled back.
             if (backup.exists()) backup.deleteRecursively()
         } catch (error: Exception) {
             staging.deleteRecursively()
@@ -531,22 +540,26 @@ class LibraryManager(context: Context) {
     private fun writeAtomic(file: File, text: String) {
         val parent = file.parentFile ?: error("Invalid package metadata path.")
         require(parent.mkdirs() || parent.isDirectory) { "Could not create package metadata folder." }
-        val temp = File(parent, file.name + ".tmp")
-        FileOutputStream(temp).use { stream ->
-            stream.write(text.toByteArray(Charsets.UTF_8))
-            stream.fd.sync()
-        }
+        val temp = File(parent, ".ch32-tmp-${file.name}-${System.nanoTime()}")
         try {
-            java.nio.file.Files.move(
-                temp.toPath(), file.toPath(),
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            )
-        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-            java.nio.file.Files.move(
-                temp.toPath(), file.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            )
+            FileOutputStream(temp).use { stream ->
+                stream.write(text.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            if (temp.exists()) runCatching { temp.delete() }
         }
     }
 
