@@ -6,6 +6,7 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * CH32 Studio toolchain host.
@@ -27,8 +28,21 @@ class ToolchainRunner(context: Context) {
     private val readelf = executable(READELF_NAME)
     private val toolchainRoot = File(appContext.filesDir, "toolchain")
     private val sdkRoot = File(toolchainRoot, "sdk/ch32v003")
+    private val cancelRequested = AtomicBoolean(false)
+    @Volatile private var activeProcess: Process? = null
 
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
+
+    /** Stop the active compiler/linker process without touching an attached MCU. */
+    fun cancelBuild() {
+        cancelRequested.set(true)
+        activeProcess?.let { process ->
+            runCatching { process.destroy() }
+            Thread {
+                runCatching { if (!process.waitFor(500, TimeUnit.MILLISECONDS)) process.destroyForcibly() }
+            }.apply { isDaemon = true; name = "CH32-Studio-Cancel-Build"; start() }
+        }
+    }
 
     private data class CommandResult(val exitCode: Int?, val output: String) {
         val success: Boolean get() = exitCode == 0
@@ -124,7 +138,8 @@ class ToolchainRunner(context: Context) {
         workspace: File,
         libraryRoots: List<File>,
         targetId: String = McuTargetProfiles.DEFAULT_ID,
-        onOutput: (String) -> Unit = {}
+        onOutput: (String) -> Unit = {},
+        buildConfig: ProjectBuildConfig = ProjectBuildConfig()
     ): Result {
         if (!McuTargetProfiles.isBuildSupported(targetId)) {
             return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId. The only packaged target is ${McuTargetProfiles.DEFAULT_ID}.")
@@ -132,6 +147,7 @@ class ToolchainRunner(context: Context) {
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
+        cancelRequested.set(false)
         onOutput("[Build] Checking Android compiler and CH32V003 SDK...\n")
         val installed = ensureToolchainAssets()
         if (!installed.success) {
@@ -150,6 +166,19 @@ class ToolchainRunner(context: Context) {
             val librariesRoot = File(appContext.filesDir, "libraries").canonicalFile
             if (safeLibraries.any { !it.toPath().startsWith(librariesRoot.toPath()) || !it.isDirectory }) {
                 return Result(false, null, "A selected library path is outside the installed library store.")
+            }
+            val staticArchives = buildConfig.staticArchives.map { relative ->
+                require(relative.endsWith(".a", ignoreCase = true)) { "Only project-local .a archives may be linked: $relative" }
+                val archive = File(projectRoot, relative).canonicalFile
+                require(archive.toPath().startsWith(projectRoot.toPath()) && archive.isFile &&
+                    archive.length() in 1..(16L * 1024L * 1024L)) {
+                    "Static archive is missing, unsafe or too large: $relative"
+                }
+                archive
+            }
+            require(buildConfig.linkerFlags.size <= 32) { "Too many custom linker flags." }
+            require(buildConfig.linkerFlags.all { flag -> SAFE_LINKER_FLAGS.any { it.matches(flag) } }) {
+                "Project contains an unsupported or unsafe custom linker flag."
             }
 
             val sourceFiles = mutableListOf<File>()
@@ -264,7 +293,8 @@ class ToolchainRunner(context: Context) {
                 "-Wl,--gc-sections",
                 "-Wl,--build-id=none",
                 "-Wl,-Map,${map.absolutePath}"
-            ) + objectFiles.map { it.absolutePath } + listOf(
+            ) + buildConfig.linkerFlags + objectFiles.map { it.absolutePath } +
+                staticArchives.map { it.absolutePath } + listOf(
                 "-lc",
                 "-lclang_rt.builtins",
                 "-o",
@@ -317,12 +347,19 @@ class ToolchainRunner(context: Context) {
 
             val projectDigest = digestTree(listOf(projectRoot))
             val libraryDigest = digestTree(safeLibraries)
+            val sdkDigest = digestTree(listOf(sdkRoot))
+            val runtimeRoot = File(toolchainRoot, "lib/clang-runtimes")
+            val runtimeDigest = digestTree(listOf(runtimeRoot))
             File(outputRoot, ".ch32-build-manifest").writeText(
-                "format=2\n" +
+                "format=3\n" +
                     "target=$targetId\n" +
                     "flash_base=0x08000000\n" +
                     "project_sha256=$projectDigest\n" +
                     "libraries_sha256=$libraryDigest\n" +
+                    "build_config_sha256=${buildConfigDigest(buildConfig)}\n" +
+                    "sdk_sha256=$sdkDigest\n" +
+                    "runtime_sha256=$runtimeDigest\n" +
+                    "compiler_sha256=${sha256(clang)}\n" +
                     "elf_sha256=${sha256(elf)}\n" +
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
@@ -330,7 +367,7 @@ class ToolchainRunner(context: Context) {
 
             val summary = "BUILD SUCCESS\n" +
                 "Target: $targetId / RV32EC / ILP32E\n" +
-                "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}\n" +
+                "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}; static archives: ${staticArchives.size}\n" +
                 "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
                 "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
                 "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
@@ -360,7 +397,8 @@ class ToolchainRunner(context: Context) {
         projectName: String,
         workspace: File,
         libraryRoots: List<File>,
-        targetId: String = McuTargetProfiles.DEFAULT_ID
+        targetId: String = McuTargetProfiles.DEFAULT_ID,
+        buildConfig: ProjectBuildConfig = ProjectBuildConfig()
     ): Result {
         if (!McuTargetProfiles.isBuildSupported(targetId)) {
             return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId.")
@@ -388,7 +426,7 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "2" || fields["target"] != targetId ||
+            if (fields["format"] != "3" || fields["target"] != targetId ||
                 fields["flash_base"] != "0x08000000") {
                 return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
             }
@@ -397,6 +435,14 @@ class ToolchainRunner(context: Context) {
             }
             if (fields["libraries_sha256"] != digestTree(safeLibraries)) {
                 return Result(false, null, "Installed library contents changed after the last build. Build again before flashing.")
+            }
+            if (fields["build_config_sha256"] != buildConfigDigest(buildConfig)) {
+                return Result(false, null, "Project build settings changed after the last build. Build again before flashing.")
+            }
+            if (fields["sdk_sha256"] != digestTree(listOf(sdkRoot)) ||
+                fields["runtime_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))) ||
+                fields["compiler_sha256"] != sha256(clang)) {
+                return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
             }
             val elf = File(outputRoot, "firmware.elf")
             val hex = File(outputRoot, "firmware.hex")
@@ -411,6 +457,15 @@ class ToolchainRunner(context: Context) {
         } catch (error: Exception) {
             Result(false, null, "Firmware verification failed: ${error.message}")
         }
+    }
+
+    private fun buildConfigDigest(config: ProjectBuildConfig): String {
+        val canonical = buildString {
+            config.libraryVersions.toSortedMap().forEach { (id, version) -> append("pin:$id=$version\\n") }
+            config.staticArchives.forEach { append("archive:$it\\n") }
+            config.linkerFlags.forEach { append("flag:$it\\n") }
+        }
+        return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
 
     private fun digestTree(roots: List<File>): String {
@@ -620,26 +675,40 @@ class ToolchainRunner(context: Context) {
             }, "CH32-Studio-Compiler-Output").apply { isDaemon = true }
             readerThread.start()
 
-            val completed = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            activeProcess = process
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+            var completed = false
+            var cancelled = false
+            while (System.nanoTime() < deadline) {
+                if (cancelRequested.get() || Thread.currentThread().isInterrupted) { cancelled = true; break }
+                if (process.waitFor(200, TimeUnit.MILLISECONDS)) { completed = true; break }
+            }
             if (!completed) {
                 process.destroy()
                 if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
                 runCatching { process.inputStream.close() }
             }
             readerThread.join(2500)
-
             val text = synchronized(captureLock) { captured.toString() }
-            if (!completed) {
-                val timeoutMessage = "\nERROR: timed out after $timeoutSeconds seconds.\n"
-                runCatching { onOutput(timeoutMessage) }
-                CommandResult(null, text + timeoutMessage)
-            } else {
-                CommandResult(process.exitValue(), text.ifBlank { "(no output)" })
+            when {
+                cancelled -> {
+                    val message = "\\nBUILD CANCELLED.\\n"
+                    runCatching { onOutput(message) }
+                    CommandResult(null, text + message)
+                }
+                !completed -> {
+                    val message = "\\nERROR: timed out after $timeoutSeconds seconds.\\n"
+                    runCatching { onOutput(message) }
+                    CommandResult(null, text + message)
+                }
+                else -> CommandResult(process.exitValue(), text.ifBlank { "(no output)" })
             }
         } catch (error: Exception) {
             val message = "Could not run ${executable.name}: ${error.javaClass.simpleName}: ${error.message}"
             runCatching { onOutput(message + "\n") }
             CommandResult(null, message)
+        } finally {
+            activeProcess = null
         }
     }
 
@@ -667,6 +736,10 @@ class ToolchainRunner(context: Context) {
     private fun executable(name: String) = File(nativeDir, name)
 
     companion object {
+        private val SAFE_LINKER_FLAGS = listOf(
+            Regex("-Wl,--wrap=[A-Za-z][A-Za-z0-9_]{0,95}"),
+            Regex("-Wl,--undefined=[A-Za-z][A-Za-z0-9_]{0,95}")
+        )
         private const val HOST_PROBE_NAME = "libch32-host-probe.so"
         private const val CLANG_NAME = "libch32clang.so"
         private const val LLD_NAME = "libch32ldlld.so"

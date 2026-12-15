@@ -67,9 +67,37 @@ class LibraryManager(context: Context) {
         return result.sortedBy { it.name.lowercase() }
     }
 
-    fun installedRootsForTarget(targetId: String): List<File> =
-        installedLibraries().filter { supportsTarget(it, targetId) }
-            .mapNotNull { packageRoot(it.id, it.version).takeIf { path -> path.isDirectory } }
+    /**
+     * Resolve exactly one installed version per package ID. An explicit project
+     * pin wins; otherwise the highest semantic version is selected. This avoids
+     * compiling duplicate versions of the same library into one firmware image.
+     */
+    fun installedRootsForTarget(
+        targetId: String,
+        pinnedVersions: Map<String, String> = emptyMap()
+    ): List<File> {
+        val groups = installedLibraries().groupBy { it.id }
+        val unknownPins = pinnedVersions.keys - groups.keys
+        require(unknownPins.isEmpty()) {
+            "Project library pin(s) are not installed: ${unknownPins.sorted().joinToString()}"
+        }
+        return groups.toSortedMap().map { (id, versions) ->
+            val pinned = pinnedVersions[id]
+            val selected = if (pinned != null) {
+                versions.firstOrNull { it.version == pinned }
+                    ?: error("Pinned library $id@$pinned is not installed.")
+            } else {
+                versions.maxWithOrNull { left, right -> compareVersions(left.version, right.version) }
+                    ?: error("No installed version is available for $id.")
+            }
+            require(supportsTarget(selected, targetId)) {
+                "Selected library ${selected.id}@${selected.version} does not support MCU $targetId."
+            }
+            packageRoot(selected.id, selected.version).also { path ->
+                require(path.isDirectory) { "Installed library files are missing: ${selected.id}@${selected.version}" }
+            }
+        }
+    }
 
     fun refreshOnlineCatalog(): Pair<List<LibraryPackage>, LibraryActionResult> {
         return try {
@@ -122,6 +150,7 @@ class LibraryManager(context: Context) {
             var manifestBytes: ByteArray? = null
             var totalBytes = 0
             var entryCount = 0
+            val seenPaths = mutableSetOf<String>()
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -129,6 +158,7 @@ class LibraryManager(context: Context) {
                     entryCount++
                     require(entryCount <= MAX_PACKAGE_FILES + 1) { "ZIP contains too many files." }
                     validateRelativePath(entry.name)
+                    require(seenPaths.add(entry.name)) { "ZIP contains a duplicate path: ${entry.name}" }
                     val bytes = readLimited(zip, MAX_PACKAGE_FILE_BYTES)
                     totalBytes += bytes.size
                     require(totalBytes <= MAX_IMPORT_BYTES) { "ZIP expands beyond the offline import limit." }
@@ -185,6 +215,12 @@ class LibraryManager(context: Context) {
             val directory = File(root, id).canonicalFile
             require(directory.parentFile == root.canonicalFile) { "Invalid library path." }
             if (!directory.exists()) return LibraryActionResult(true, "Library is not installed.")
+            val dependents = installedLibraries()
+                .filter { it.id != id && id in it.dependencies }
+                .map { "${it.id}@${it.version}" }
+            require(dependents.isEmpty()) {
+                "Cannot uninstall $id while installed package(s) depend on it: ${dependents.sorted().joinToString()}. Uninstall dependents first."
+            }
             require(directory.deleteRecursively()) { "Could not remove the installed package." }
             LibraryActionResult(true, "Uninstalled $id.")
         } catch (error: Exception) {
@@ -345,6 +381,30 @@ class LibraryManager(context: Context) {
 
     private fun supportsTarget(pkg: LibraryPackage, targetId: String): Boolean =
         pkg.targets.any { it == "*" || it.equals(targetId, true) }
+
+    /** Compare numeric and prerelease components without sorting 10.0 below 2.0. */
+    private fun compareVersions(left: String, right: String): Int {
+        fun parts(value: String): List<String> =
+            Regex("[0-9]+|[A-Za-z]+").findAll(value).map { it.value }.toList()
+        val a = parts(left)
+        val b = parts(right)
+        for (index in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrNull(index)
+            val y = b.getOrNull(index)
+            if (x == null) return -1
+            if (y == null) return 1
+            val xNumber = x.toLongOrNull()
+            val yNumber = y.toLongOrNull()
+            val comparison = when {
+                xNumber != null && yNumber != null -> xNumber.compareTo(yNumber)
+                xNumber != null -> 1
+                yNumber != null -> -1
+                else -> x.compareTo(y, ignoreCase = true)
+            }
+            if (comparison != 0) return comparison
+        }
+        return left.compareTo(right, ignoreCase = true)
+    }
 
     private fun packageRoot(id: String, version: String): File =
         File(File(root, id), version).canonicalFile.also {

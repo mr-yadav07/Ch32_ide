@@ -22,6 +22,17 @@ data class ProjectEntry(
 )
 
 /**
+ * Per-project build inputs. Library packages remain app-wide; a project pins
+ * exact installed versions and may opt in to project-local static archives
+ * and a deliberately small, validated set of LLD options.
+ */
+data class ProjectBuildConfig(
+    val libraryVersions: Map<String, String> = emptyMap(),
+    val staticArchives: List<String> = emptyList(),
+    val linkerFlags: List<String> = emptyList()
+)
+
+/**
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
  */
@@ -45,10 +56,15 @@ class ProjectWorkspace(context: Context) {
         if (dir.exists() || !dir.mkdirs()) return null
         return try {
             val metadata = JSONObject()
-                .put("schema", 1)
+                .put("schema", 2)
                 .put("name", name)
                 .put("target", targetId)
-            val starter = """#include <ch32v00x.h>
+                .put("libraryVersions", JSONObject())
+                .put("staticArchives", org.json.JSONArray())
+                .put("linkerFlags", org.json.JSONArray())
+            val deviceHeader = McuTargetProfiles.find(targetId)?.deviceHeader
+                ?: error("Target device header is not defined.")
+            val starter = """#include <$deviceHeader>
 
 int main(void) {
     // Target: $targetId
@@ -175,6 +191,7 @@ int main(void) {
             require(staging.mkdirs()) { "Could not create project import staging folder." }
             var totalBytes = 0L
             var entries = 0
+            val seenPaths = mutableSetOf<String>()
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -188,6 +205,7 @@ int main(void) {
                         continue
                     }
                     validateProjectRelativePath(normalized)
+                    require(seenPaths.add(normalized)) { "Project ZIP contains a duplicate path: $normalized" }
                     val destination = safeProjectPath(staging, normalized)
                     if (entry.isDirectory) {
                         require(destination.mkdirs() || destination.isDirectory) {
@@ -246,18 +264,25 @@ int main(void) {
             val metadataFile = File(projectRoot, ".ch32project.json")
             if (!metadataFile.isFile) {
                 val metadata = JSONObject()
-                    .put("schema", 1)
+                    .put("schema", 2)
                     .put("name", finalName)
                     .put("target", McuTargetProfiles.DEFAULT_ID)
+                    .put("libraryVersions", JSONObject())
+                    .put("staticArchives", org.json.JSONArray())
+                    .put("linkerFlags", org.json.JSONArray())
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             } else {
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
                 val importedTarget = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
-                require(importedTarget.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
-                    "Project ZIP contains an invalid target identifier."
+                require(McuTargetProfiles.isBuildSupported(importedTarget)) {
+                    "Project ZIP targets unsupported MCU '$importedTarget'. Select a project with a supported backend before importing."
                 }
+                metadata.put("schema", 2)
                 metadata.put("target", importedTarget)
+                if (!metadata.has("libraryVersions")) metadata.put("libraryVersions", JSONObject())
+                if (!metadata.has("staticArchives")) metadata.put("staticArchives", org.json.JSONArray())
+                if (!metadata.has("linkerFlags")) metadata.put("linkerFlags", org.json.JSONArray())
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             }
 
@@ -321,6 +346,70 @@ int main(void) {
         }.getOrDefault(false)
     }
 
+    /** Read version pins and explicit link inputs for the selected project. */
+    fun buildConfiguration(project: String): ProjectBuildConfig {
+        val metadata = JSONObject(File(projectDirectory(project), ".ch32project.json").readText())
+        val pinsJson = metadata.optJSONObject("libraryVersions") ?: JSONObject()
+        val pins = buildMap {
+            val keys = pinsJson.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val version = pinsJson.getString(id)
+                require(LIBRARY_ID_PATTERN.matches(id) && LIBRARY_VERSION_PATTERN.matches(version)) {
+                    "Invalid project library version pin: $id=$version"
+                }
+                put(id, version)
+            }
+        }
+        val archives = jsonArrayStrings(metadata.optJSONArray("staticArchives"))
+        val flags = jsonArrayStrings(metadata.optJSONArray("linkerFlags"))
+        val config = ProjectBuildConfig(pins, archives, flags)
+        validateBuildConfiguration(project, config)
+        return config
+    }
+
+    /** Persist a project-scoped dependency selection and safe linker inputs. */
+    fun setBuildConfiguration(project: String, config: ProjectBuildConfig): Boolean = runCatching {
+        validateBuildConfiguration(project, config)
+        val metadataFile = File(projectDirectory(project), ".ch32project.json")
+        val metadata = JSONObject(metadataFile.readText())
+        val pinJson = JSONObject()
+        config.libraryVersions.toSortedMap().forEach { (id, version) -> pinJson.put(id, version) }
+        metadata.put("schema", 2)
+        metadata.put("libraryVersions", pinJson)
+        metadata.put("staticArchives", org.json.JSONArray(config.staticArchives))
+        metadata.put("linkerFlags", org.json.JSONArray(config.linkerFlags))
+        writeAtomic(metadataFile, metadata.toString(2))
+    }.getOrDefault(false)
+
+    private fun validateBuildConfiguration(project: String, config: ProjectBuildConfig) {
+        require(config.libraryVersions.size <= MAX_PROJECT_LIBRARY_PINS) { "Too many project library pins." }
+        for ((id, version) in config.libraryVersions) {
+            require(LIBRARY_ID_PATTERN.matches(id)) { "Invalid library identifier in project pin: $id" }
+            require(LIBRARY_VERSION_PATTERN.matches(version)) { "Invalid library version for $id." }
+        }
+        require(config.staticArchives.size <= MAX_PROJECT_ARCHIVES) { "Too many static archives." }
+        require(config.staticArchives.distinct().size == config.staticArchives.size) { "Duplicate static archive path." }
+        for (path in config.staticArchives) {
+            require(path.endsWith(".a", ignoreCase = true)) { "Only project-local .a archives can be linked: $path" }
+            val archive = resolve(project, path, mustExist = true)
+            require(archive.isFile && archive.length() in 1..MAX_STATIC_ARCHIVE_BYTES) {
+                "Static archive is missing, empty or exceeds the archive limit: $path"
+            }
+        }
+        require(config.linkerFlags.size <= MAX_PROJECT_LINKER_FLAGS) { "Too many custom linker flags." }
+        require(config.linkerFlags.distinct().size == config.linkerFlags.size) { "Duplicate custom linker flag." }
+        for (flag in config.linkerFlags) {
+            require(SAFE_LINKER_FLAGS.any { it.matches(flag) }) {
+                "Unsupported or unsafe linker flag: $flag"
+            }
+        }
+    }
+
+    private fun jsonArrayStrings(array: org.json.JSONArray?): List<String> =
+        if (array == null) emptyList() else (0 until array.length()).map { array.getString(it) }
+
+
     private fun resolve(project: String, relativePath: String, mustExist: Boolean): File {
         val base = projectDirectory(project)
         val normalized = relativePath.trim().replace('\\', '/')
@@ -360,5 +449,15 @@ int main(void) {
         private const val MAX_PROJECT_IMPORT_FILE_BYTES = 8 * 1024 * 1024
         private const val MAX_PROJECT_IMPORT_BYTES = 64L * 1024L * 1024L
         private const val MAX_PROJECT_IMPORT_FILES = 512
+        private const val MAX_PROJECT_LIBRARY_PINS = 128
+        private const val MAX_PROJECT_ARCHIVES = 32
+        private const val MAX_PROJECT_LINKER_FLAGS = 32
+        private const val MAX_STATIC_ARCHIVE_BYTES = 16L * 1024L * 1024L
+        private val LIBRARY_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+        private val LIBRARY_VERSION_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}")
+        private val SAFE_LINKER_FLAGS = listOf(
+            Regex("-Wl,--wrap=[A-Za-z][A-Za-z0-9_]{0,95}"),
+            Regex("-Wl,--undefined=[A-Za-z][A-Za-z0-9_]{0,95}")
+        )
     }
 }

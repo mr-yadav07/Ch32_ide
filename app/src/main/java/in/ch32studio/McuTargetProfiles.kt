@@ -9,7 +9,12 @@ data class McuTargetProfile(
     val displayName: String,
     val architecture: String,
     val abi: String,
-    val buildSupported: Boolean
+    val deviceHeader: String,
+    val flashBytes: Long,
+    val ramBytes: Long,
+    val flashBase: Long,
+    val buildSupported: Boolean,
+    val programmerSupported: Boolean
 )
 
 object McuTargetProfiles {
@@ -23,7 +28,12 @@ object McuTargetProfiles {
             displayName = "CH32V003F4P6",
             architecture = "RV32EC",
             abi = "ILP32E",
-            buildSupported = true
+            deviceHeader = "ch32v00x.h",
+            flashBytes = 16L * 1024L,
+            ramBytes = 2L * 1024L,
+            flashBase = 0x08000000L,
+            buildSupported = true,
+            programmerSupported = true
         )
     )
 
