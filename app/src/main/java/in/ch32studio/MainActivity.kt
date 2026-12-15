@@ -1489,7 +1489,7 @@ private fun EditorScreen(
                 OutlinedTextField(
                     value = source,
                     onValueChange = onSourceChange,
-                    enabled = !flashing,
+                    enabled = !building && !flashing && !libraryBusy,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     label = { Text(activeFilePath) },
