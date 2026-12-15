@@ -1317,6 +1317,8 @@ private fun EditorScreen(
     errorOutput: String,
     buildArtifacts: List<BuildArtifact>,
     saving: Boolean,
+    saveStatus: String,
+    libraryBusy: Boolean,
     building: Boolean,
     firmwareReady: Boolean,
     targetIdentified: Boolean,
