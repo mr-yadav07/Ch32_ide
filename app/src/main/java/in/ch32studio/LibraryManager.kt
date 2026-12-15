@@ -44,7 +44,7 @@ internal fun selectCompatibleLibraryVersion(
     pinnedVersion: String?,
     compareVersions: (String, String) -> Int,
     supportsTarget: (LibraryPackage, String) -> Boolean
-): LibraryPackage {
+): LibraryPackage? {
     if (pinnedVersion != null) {
         val pinned = versions.firstOrNull { it.version == pinnedVersion }
             ?: error("Pinned library version $pinnedVersion is not installed.")
@@ -57,7 +57,6 @@ internal fun selectCompatibleLibraryVersion(
     return versions
         .filter { supportsTarget(it, targetId) }
         .maxWithOrNull { left, right -> compareVersions(left.version, right.version) }
-        ?: error("No installed version is compatible with MCU $targetId.")
 }
 
 /**
@@ -109,15 +108,14 @@ class LibraryManager(context: Context) {
         require(unknownPins.isEmpty()) {
             "Project library pin(s) are not installed: ${unknownPins.sorted().joinToString()}"
         }
-        return groups.toSortedMap().map { (id, versions) ->
-            val pinned = pinnedVersions[id]
+        return groups.toSortedMap().mapNotNull { (id, versions) ->
             val selected = selectCompatibleLibraryVersion(
                 versions = versions,
                 targetId = targetId,
-                pinnedVersion = pinned,
+                pinnedVersion = pinnedVersions[id],
                 compareVersions = ::compareVersions,
                 supportsTarget = ::supportsTarget
-            )
+            ) ?: return@mapNotNull null
             packageRoot(selected.id, selected.version).also { path ->
                 require(path.isDirectory) { "Installed library files are missing: ${selected.id}@${selected.version}" }
             }
