@@ -102,6 +102,15 @@ assert "fun readMainSource(project: String): Result<String>" in workspace
 assert '?: error("Could not create the default project.' in workspace, "Default project creation must not return a nonexistent project name."
 assert "staticArchives" in workspace and "linkerFlags" in workspace
 assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
+manifest = read("app/src/main/AndroidManifest.xml")
+backup_rules = read("app/src/main/res/xml/backup_rules.xml")
+data_extraction_rules = read("app/src/main/res/xml/data_extraction_rules.xml")
+assert 'android:allowBackup="true"' in manifest
+assert '@xml/backup_rules' in manifest and '@xml/data_extraction_rules' in manifest
+for rules in (backup_rules, data_extraction_rules):
+    assert 'path="toolchain/"' in rules and 'path="build/"' in rules
+    assert 'path="projects/"' not in rules and 'path="libraries/"' not in rules
+
 project_path_tests = read("app/src/test/java/com/ch32studio/ProjectArchivePathTest.kt")
 assert "normalizeProjectArchiveEntryPath" in project_path_tests
 assert "rejectsAbsoluteAndTraversalPaths" in project_path_tests
