@@ -1475,7 +1475,7 @@ private fun CH32StudioApp() {
 
         if (createFileDialog) {
             AlertDialog(
-                onDismissRequest = { createFileDialog = false },
+                onDismissRequest = { if (!saving) createFileDialog = false },
                 title = { Text("Create project file") },
                 text = {
                     OutlinedTextField(
@@ -1539,12 +1539,12 @@ private fun CH32StudioApp() {
                         }
                     }) { Text("Create") }
                 },
-                dismissButton = { TextButton(onClick = { createFileDialog = false }) { Text("Cancel") } }
+                dismissButton = { TextButton(enabled = !saving, onClick = { createFileDialog = false }) { Text("Cancel") } }
             )
         }
         if (createFolderDialog) {
             AlertDialog(
-                onDismissRequest = { createFolderDialog = false },
+                onDismissRequest = { if (!saving) createFolderDialog = false },
                 title = { Text("Create project folder") },
                 text = {
                     OutlinedTextField(value = newEntryPath, onValueChange = { newEntryPath = it },
@@ -1581,12 +1581,12 @@ private fun CH32StudioApp() {
                         }
                     }) { Text("Create") }
                 },
-                dismissButton = { TextButton(onClick = { createFolderDialog = false }) { Text("Cancel") } }
+                dismissButton = { TextButton(enabled = !saving, onClick = { createFolderDialog = false }) { Text("Cancel") } }
             )
         }
         if (renameFileDialog) {
             AlertDialog(
-                onDismissRequest = { renameFileDialog = false },
+                onDismissRequest = { if (!saving) renameFileDialog = false },
                 title = { Text("Rename project file") },
                 text = {
                     OutlinedTextField(value = newEntryPath, onValueChange = { newEntryPath = it },
@@ -1644,12 +1644,12 @@ private fun CH32StudioApp() {
                         }
                     }) { Text("Rename") }
                 },
-                dismissButton = { TextButton(onClick = { renameFileDialog = false }) { Text("Cancel") } }
+                dismissButton = { TextButton(enabled = !saving, onClick = { renameFileDialog = false }) { Text("Cancel") } }
             )
         }
         if (deleteFileDialog) {
             AlertDialog(
-                onDismissRequest = { deleteFileDialog = false },
+                onDismissRequest = { if (!saving) deleteFileDialog = false },
                 title = { Text("Delete project entry?") },
                 text = { Text("Delete $selectedEntryPath from this project? This cannot be undone.") },
                 confirmButton = {
@@ -1707,7 +1707,7 @@ private fun CH32StudioApp() {
                         }
                     }) { Text("Delete") }
                 },
-                dismissButton = { TextButton(onClick = { deleteFileDialog = false }) { Text("Cancel") } }
+                dismissButton = { TextButton(enabled = !saving, onClick = { deleteFileDialog = false }) { Text("Cancel") } }
             )
         }
         if (newProjectDialog) {
@@ -1813,7 +1813,7 @@ private fun CH32StudioApp() {
                     ) { Text(if (saving) "Creating…" else "Create") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { newProjectDialog = false }) { Text("Cancel") }
+                    TextButton(enabled = !saving, onClick = { newProjectDialog = false }) { Text("Cancel") }
                 }
             )
         }
