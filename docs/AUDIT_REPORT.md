@@ -2,7 +2,7 @@
 
 **Review checkpoint:** 2026-12-15  
 **Branch:** `audit/deep-completion`  
-**Checkpoint commit:** `6e6200fd960c6353ddf9389b7c260d28170c77ba`  
+**Source checkpoint:** `f1a0deadb3cf41e00dde9dbc1572765d4eb02e3a` (subsequent commits to the current head are documentation-only).  
 **Audit status:** P0 is still in progress. This file records inspected code and fixes; it is not a claim that every app path or release gate has been completed.
 
 ## Executive status
@@ -15,15 +15,15 @@ The latest audit-branch source has not yet been revalidated on the phone. Curren
 
 | Area | Review depth | Remaining work |
 |---|---|---|
-| `MainActivity.kt` editor/build/flash/serial state and major dialogs | Core call paths inspected and several race/data-loss paths fixed | Finish full UI-control/lifecycle sweep and validate on device |
-| `ToolchainRunner.kt` compiler pipeline, cancellation, manifest and toolchain install | Core build/verification paths inspected and integrity fixes applied | CI confirmation, additional automated regression coverage and clean-install test |
-| `UsbProbeRepository.kt` | Permission callback and detach handling inspected/fixed | Physical multi-device permission and reconnect testing |
-| `WchLinkSerialTransport.kt` | Descriptor discovery and USB session lifecycle inspected; session operations serialized | Physical RX/TX loopback and baud-rate testing |
+| `MainActivity.kt` editor/build/flash/serial state and major dialogs | Core flows reviewed; USB/editor/library busy-state cleanup hardened; project-import result handling made fail-safe | Finish remaining dialogs/document-picker/lifecycle sweep and device validation |
+| `ToolchainRunner.kt` compiler pipeline, cancellation, manifest and toolchain install | Core build/verification paths and format-5 manifest reviewed | Current-head CI, race tests and clean-install test |
+| `UsbProbeRepository.kt` | Permission callback, per-device actions and detach handling inspected | Physical multi-device permission and reconnect testing |
+| `WchLinkSerialTransport.kt` | Descriptor discovery and synchronized USB session operations inspected | Physical RX/TX loopback and baud-rate testing |
 | `WchLinkEProgrammer.kt` | Target/protection/flash/readback/reset path inspected | Repeat hardware safety/recovery suite |
-| `ProjectWorkspace.kt` | Paths, text/file operations, ZIP constraints and metadata inspected | Complete adversarial ZIP, concurrency and error-path test sweep |
-| `LibraryManager.kt` | Package resolution, install/import, HTTPS download and cache update inspected | Complete dependency rollback, redirect, corrupt package and offline regression sweep |
-| `LibraryManagerScreen.kt` and remaining UI | Partial | Full interaction/accessibility/lifecycle review |
-| Gradle/manifest/CI/build scripts and release packaging | Partial | Full release and signing audit |
+| `ProjectWorkspace.kt` | Path containment, metadata, file operations and bounded ZIP paths reviewed | Adversarial ZIP/concurrency/error-path JVM tests |
+| `LibraryManager.kt` | Version resolution, HTTPS/checksum, staging/rollback and dependency flows reviewed; directory-entry limit and pure path validation added | Broader dependency/rollback/corrupt-package/offline regression tests |
+| `LibraryManagerScreen.kt` | Reviewed; catalogue-version search corrected | Full interaction/accessibility/state sweep |
+| Gradle/manifest/CI/build scripts and release packaging | Main configuration and CI workflows inspected | Gradle wrapper decision, full release/signing/licence audit |
 
 ## Source defects found and corrections made
 
@@ -49,6 +49,14 @@ The latest audit-branch source has not yet been revalidated on the phone. Curren
 
 11. **Online library redirects were delegated to automatic redirect handling.** Downloads now follow redirects manually, accept HTTPS destinations only and enforce a five-redirect limit. Catalogue cache replacement uses atomic file move.
 
+12. **USB model refactor left stale UI state types.** USB enumeration returned `DeviceInfo` wrappers while Compose state still expected raw `UsbDevice`. The declarations were aligned so the Hardware screen and refresh callbacks use the same model.
+
+13. **Unexpected IO failures could leave operation indicators stuck.** Source import/save, USB scan/target identification and library operations now use cleanup paths that reset busy state in `finally`; cancellation is rethrown rather than treated as an ordinary operation error. Project import's post-validation state preparation is contained in the failure result.
+
+14. **Library ZIP directory entries were unbounded and not included in duplicate-path checks.** Imports now cap total ZIP entries (files plus folders) at 1,024, normalize directory trailing slashes, reject duplicate file/directory paths and reject NUL, backslash, absolute and traversal paths. A pure path validator has JVM regression tests.
+
+15. **Library catalogue version was omitted from the search predicate.** Library search now matches installed and catalogue versions.
+
 These are source changes. They are not automatically equivalent to unit-test, CI, APK or physical-device proof.
 
 ## Current implementation boundary
@@ -56,7 +64,7 @@ These are source changes. They are not automatically equivalent to unit-test, CI
 - Only CH32V003F4P6 is build-enabled and flash-enabled.
 - Project build handles C and assembly source files; C++ runtime/project builds are not enabled.
 - Workspace text editing is limited to 2 MiB per file. Project ZIP import/export is limited to 512 files, 16 MiB per file and 64 MiB aggregate.
-- User library ZIP import is limited to 256 files plus manifest, 8 MiB per file and 32 MiB aggregate.
+- User library ZIP import is limited to 256 payload files plus manifest, 1,024 total ZIP entries including folders, 8 MiB per file and 32 MiB aggregate.
 - Static archives must be project-local `.a` files; linker flags are restricted to the approved symbol wrap/undefined allowlist.
 - CDC interface discovery is implemented; physical UART RX/TX loopback is not established.
 - One earlier physical WCH-LinkE flash cycle was user-confirmed. Repeated protection, wrong-target, mismatch and disconnect/recovery validation remains pending.
@@ -69,13 +77,17 @@ These are source changes. They are not automatically equivalent to unit-test, CI
 ## Validation status
 
 Earlier baseline evidence:
-- Android debug APK and compiler-enabled APK workflows passed on an older integration revision.
-- The user confirmed offline compiler use and a single physical CH32V003F4P6 flash/readback/reset/GPIO cycle on an earlier APK.
+- Android build, JVM tests and a debug APK passed on code commit `3f20b4fcac0e08d23aec5545ee135b03bd7e6a97` (workflow [49547092347](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49547092347)).
+- That artifact is 16,178,901 bytes with SHA-256 `2de0933671861f4c6cf5030f36010728d564d9518a0aeb26a3c31d994321dfff`; it predates subsequent UI lifecycle and library ZIP hardening and is not the latest APK.
+- The user confirmed offline compiler use and one physical CH32V003F4P6 flash/readback/reset/GPIO cycle on earlier APKs.
 
-Those historical results do not validate the current audit checkpoint. For current verification, inspect the latest workflow runs and artifacts on the exact head SHA:
-- Android debug build and JVM unit tests.
+The latest source checkpoint is `f1a0deadb3cf41e00dde9dbc1572765d4eb02e3`; its Android workflow was still running and compiler-enabled workflow pending at the last check. Re-fetch both for the latest branch head before claiming current CI verification. The documentation-only commits after this source checkpoint do not change the tested source tree.
+
+Current verification must include:
+- Android debug build, static invariants and JVM tests.
 - Compiler-enabled Android APK/toolchain build and package inspection.
-- RISC-V target compile/link probe and static safety invariants.
+- RISC-V target compile/link probe.
+- Exact artifact SHA and commit association.
 
 No CI pass should be inferred from a run that was cancelled, is still running, or targets another commit.
 
