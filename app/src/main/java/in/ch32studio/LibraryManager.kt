@@ -33,6 +33,34 @@ data class LibraryFile(
 data class LibraryActionResult(val success: Boolean, val message: String)
 
 /**
+ * Select exactly one library version for the requested target.
+ *
+ * Explicit pins are resolved first and must be target-compatible. Without a
+ * pin, incompatible versions are filtered out before semantic-version sorting.
+ */
+internal fun selectCompatibleLibraryVersion(
+    versions: List<LibraryPackage>,
+    targetId: String,
+    pinnedVersion: String?,
+    compareVersions: (String, String) -> Int,
+    supportsTarget: (LibraryPackage, String) -> Boolean
+): LibraryPackage {
+    if (pinnedVersion != null) {
+        val pinned = versions.firstOrNull { it.version == pinnedVersion }
+            ?: error("Pinned library version $pinnedVersion is not installed.")
+        require(supportsTarget(pinned, targetId)) {
+            "Pinned library version $pinnedVersion does not support MCU $targetId."
+        }
+        return pinned
+    }
+
+    return versions
+        .filter { supportsTarget(it, targetId) }
+        .maxWithOrNull { left, right -> compareVersions(left.version, right.version) }
+        ?: error("No installed version is compatible with MCU $targetId.")
+}
+
+/**
  * Offline-first library manager.
  *
  * Online packages are fetched from a HTTPS JSON registry. Every file has a
@@ -83,16 +111,13 @@ class LibraryManager(context: Context) {
         }
         return groups.toSortedMap().map { (id, versions) ->
             val pinned = pinnedVersions[id]
-            val selected = if (pinned != null) {
-                versions.firstOrNull { it.version == pinned }
-                    ?: error("Pinned library $id@$pinned is not installed.")
-            } else {
-                versions.maxWithOrNull { left, right -> compareVersions(left.version, right.version) }
-                    ?: error("No installed version is available for $id.")
-            }
-            require(supportsTarget(selected, targetId)) {
-                "Selected library ${selected.id}@${selected.version} does not support MCU $targetId."
-            }
+            val selected = selectCompatibleLibraryVersion(
+                versions = versions,
+                targetId = targetId,
+                pinnedVersion = pinned,
+                compareVersions = ::compareVersions,
+                supportsTarget = ::supportsTarget
+            )
             packageRoot(selected.id, selected.version).also { path ->
                 require(path.isDirectory) { "Installed library files are missing: ${selected.id}@${selected.version}" }
             }
@@ -509,7 +534,7 @@ class LibraryManager(context: Context) {
     companion object {
         private const val OFFLINE_INDEX = "offline-libraries/index.json"
         private const val ONLINE_INDEX_URL =
-            "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/target-toolchain/library-registry/index.json"
+            "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/deep-completion/library-registry/index.json"
         private const val PACKAGE_METADATA = ".ch32-library.json"
         private const val MAX_CATALOG_BYTES = 1024 * 1024
         private const val MAX_PACKAGE_FILE_BYTES = 8 * 1024 * 1024
