@@ -1,148 +1,94 @@
-# CH32 Studio — Deep audit and completion report
+# CH32 Studio — Focused source audit and remaining release gates
 
-**Audit date:** 2026-12-15  
-**Audit branch:** `audit/deep-completion`  
-**Baseline:** `71395501eba1072193182a196d49cdf7ec724c9c`  
-**Scope:** Android application source, compiler/toolchain, MCU profiles, WCH-LinkE programmer, USB serial transport, project filesystem, library registry/installer, build manifests, CI workflows and engineering documentation.
+**Review checkpoint:** 2026-12-15  
+**Branch:** `audit/deep-completion`  
+**Checkpoint commit:** `6e6200fd960c6353ddf9389b7c260d28170c77ba`  
+**Audit status:** P0 is still in progress. This file records inspected code and fixes; it is not a claim that every app path or release gate has been completed.
 
-## Executive result
+## Executive status
 
-The current integration is a working CH32V003F4P6 development vertical slice, not yet the multi-MCU IDE originally requested. The Android and compiler-enabled APKs previously passed CI, and the user confirmed one physical CH32V003F4P6 program/readback/reset/GPIO cycle. That evidence does not validate additional MCU families or every WCH-LinkE recovery/protection edge case.
+CH32 Studio currently has one supported end-to-end target: **CH32V003F4P6**. The repository contains compiler/build, WCH-LinkE programming, CDC serial, workspace and library-manager implementations. The user previously confirmed an offline compiler run and one physical WCH-LinkE program/readback/reset/GPIO cycle on a Realme C55.
 
-The audit branch addresses the remaining project/build/library workflow gaps found in source. Its new CI runs are the acceptance gate; code is not considered verified until those workflows pass.
+The latest audit-branch source has not yet been revalidated on the phone. Current CI status must be read from GitHub for the exact commit, not copied from an earlier PR description. Multi-MCU backends, physical CDC loopback, repeated USB recovery and signed release remain unfinished.
 
-## Current capability matrix
+## Scope actually inspected
 
-| Area | Audited state | Evidence / remaining gate |
+| Area | Review depth | Remaining work |
 |---|---|---|
-| Android ARM64 compiler package | Implemented | Existing compiler-enabled CI run passed; new audit branch must pass again. |
-| Offline CH32V003 build | Implemented | User confirmed offline compiler operation on Realme C55; CI packages Clang/LLD/runtime. |
-| ELF / HEX / BIN / MAP and memory limit checks | Implemented | The only build profile remains RV32EC / ILP32E, 16 KB Flash / 2 KB SRAM. |
-| WCH-LinkE CH32V003 flash | Implemented | One 804-byte program/readback/reset/GPIO cycle was user-confirmed. |
-| Other MCU build backends | **Not implemented** | No additional complete target SDK/compiler profiles in the application. |
-| Other MCU flash profiles | **Not implemented** | The programmer remains fail-closed for CH32V003F4P6 only. |
-| USB CDC serial console | Implemented in source | Physical WCH-LinkE UART loopback and USB recovery testing remain pending. |
-| Project workspace and ZIP import/export | Implemented in source | New duplicate-path and metadata checks; device regression still needed. |
-| Offline/online libraries | Implemented in source | HTTPS, per-file SHA-256 and staged installation exist; device/offline regression still needed. |
-| Per-project library pins | Added on audit branch | Exact installed versions are resolved; CI must verify integration. |
-| Project-local static archives | Added on audit branch | Project-contained `.a` files only; compiler/linker compatibility is checked by the build. |
-| Custom linker options | Intentionally restricted | Only an allowlist of LLD symbol-wrap / undefined-symbol flags is accepted; arbitrary linker commands are rejected. |
-| Build cancellation | Added on audit branch | Process termination and cancellation status are integrated; CI and device testing required. |
-| Signed release APK | Not completed | Release keystore/signing and final checksum publication remain outstanding. |
+| `MainActivity.kt` editor/build/flash/serial state and major dialogs | Core call paths inspected and several race/data-loss paths fixed | Finish full UI-control/lifecycle sweep and validate on device |
+| `ToolchainRunner.kt` compiler pipeline, cancellation, manifest and toolchain install | Core build/verification paths inspected and integrity fixes applied | CI confirmation, additional automated regression coverage and clean-install test |
+| `UsbProbeRepository.kt` | Permission callback and detach handling inspected/fixed | Physical multi-device permission and reconnect testing |
+| `WchLinkSerialTransport.kt` | Descriptor discovery and USB session lifecycle inspected; session operations serialized | Physical RX/TX loopback and baud-rate testing |
+| `WchLinkEProgrammer.kt` | Target/protection/flash/readback/reset path inspected | Repeat hardware safety/recovery suite |
+| `ProjectWorkspace.kt` | Paths, text/file operations, ZIP constraints and metadata inspected | Complete adversarial ZIP, concurrency and error-path test sweep |
+| `LibraryManager.kt` | Package resolution, install/import, HTTPS download and cache update inspected | Complete dependency rollback, redirect, corrupt package and offline regression sweep |
+| `LibraryManagerScreen.kt` and remaining UI | Partial | Full interaction/accessibility/lifecycle review |
+| Gradle/manifest/CI/build scripts and release packaging | Partial | Full release and signing audit |
 
-## Source findings and corrections
+## Source defects found and corrections made
 
-### 1. MCU backend claims were ahead of implementation
+1. **Permission broadcasts could collide across USB devices.** The old permission action was shared. A receiver could consume another device's response before its own callback. Permission actions are now device-specific; unrelated broadcasts are ignored, and permission is rechecked before success is reported.
 
-The branch name `feature/multi-riscv-backends` did not represent a multi-MCU implementation. The source still contained one `McuTargetProfile`, one WCH SDK tree, one compiler ABI configuration, one linker script and one target-specific flash loader.
+2. **USB unplug was not separately represented from an idle serial read.** A detach receiver is registered for the active serial device. On detach, the app clears stale target/session state, closes the serial session and refreshes the device list. The receiver is unregistered when the observing session ends.
 
-The audit keeps CH32V003F4P6 as the only build- and flash-enabled part. A dropdown entry or a compiler march flag alone is not a complete backend. Each future target needs its device headers, startup/vector table, system and peripheral sources, linker memory layout, matching runtime, ELF/ABI checks, device identity and safe flash geometry.
+3. **CDC read/write/close could race on one USB connection.** Serial session operations are synchronized, so polling, command writes, line coding and close do not concurrently use the same connection.
 
-Official WCH material and the CH32 LLVM toolchain document multiple future candidate families, including CH32V006, CH32X035, CH32V103, CH32V203, CH32V307 and CH32L103. These are a research/implementation queue, not current CH32 Studio support.
+4. **Reset failure was reported as full Flash success.** A successful program/readback followed by failed MCU reset now returns an overall failure with an explicit message. It does not hide the fact that the bytes may already have been programmed.
 
-### 2. Project build settings were missing
+5. **Firmware manifest omitted compiler resource headers and app revision.** Manifest format 5 includes Clang resource headers and a CH32 Studio package fingerprint. Older manifests require a rebuild.
 
-The earlier project metadata had only a target name. It could not pin a library version or remember explicit static archive and linker inputs.
+6. **Inputs could change during compilation.** Project, selected library, SDK, runtime, Clang resource, native tool and app fingerprints are captured before compilation and compared again before manifest creation. A mismatch invalidates the build; no flashable manifest is written.
 
-Audit-branch changes:
-- Project metadata schema 2 stores `libraryVersions`, `staticArchives` and `linkerFlags`.
-- ZIP import/export preserves those settings.
-- The Build Settings dialog allows one `library-id=version` entry per line, project-local `.a` paths and the approved linker flags.
-- Invalid or unavailable pins fail before a build.
-- Static archives must be inside the project directory and within a size limit.
-- A deliberately narrow linker-flag allowlist prevents arbitrary command-line injection through the project metadata.
+7. **Toolchain replacement could delete a working install before the new one was committed.** Installation now stages the new data, preserves the previous copy as a backup and attempts rollback on failure. Recovery checks for a complete verified backup if the active toolchain is missing or incomplete.
 
-### 3. Duplicate library versions and target filtering
+8. **Editor writes and project switches could race auto-save.** Editor writes are serialized. Workspace mutation controls and source editing are disabled during build/flash; build start is disabled while a library operation is active.
 
-Previously every installed version of a compatible library could be passed to the compiler. That could lead to duplicate object symbols or version collisions. The first audit implementation also selected the newest version before checking target compatibility, which could reject a build even when an older compatible version was installed.
+9. **Unreadable/oversized source could be represented as an empty string.** Main source loading now exposes success/failure separately. Failed loads disable editing/build/auto-save for that entry, so an empty fallback cannot silently replace the original file. Source document import is bounded to the editor's 2 MiB limit.
 
-Audit-branch changes:
-- One version per library ID is selected.
-- A project pin selects the exact installed version and fails closed if it is target-incompatible.
-- Without a pin, incompatible releases are filtered out first and the highest semantic version compatible with the selected MCU is chosen.
-- JVM regression tests cover older-compatible/newer-incompatible versions, exact pins and fail-closed cases.
-- Uninstall is blocked while another installed package depends on the package or a project explicitly pins it.
+10. **A project file could be deleted before recent editor text was persisted.** Delete now attempts to save the active file first and cancels deletion if saving fails. New C/header templates now contain actual line breaks.
 
-### 4. Online registry URL was stale
+11. **Online library redirects were delegated to automatic redirect handling.** Downloads now follow redirects manually, accept HTTPS destinations only and enforce a five-redirect limit. Catalogue cache replacement uses atomic file move.
 
-The application and registry metadata referred to the retired audit/target-toolchain path. The catalogue request returned HTTP 404, so the online library refresh could not work from this integration.
+These are source changes. They are not automatically equivalent to unit-test, CI, APK or physical-device proof.
 
-Audit-branch corrections:
-- The app now fetches library-registry/index.json from audit/deep-completion.
-- Package file URLs in the index point to files on that same active branch.
-- The library-maintainer guide has been updated to match the live endpoint.
+## Current implementation boundary
 
-### 5. Flash verification did not bind all build inputs
+- Only CH32V003F4P6 is build-enabled and flash-enabled.
+- Project build handles C and assembly source files; C++ runtime/project builds are not enabled.
+- Workspace text editing is limited to 2 MiB per file. Project ZIP import/export is limited to 512 files, 16 MiB per file and 64 MiB aggregate.
+- User library ZIP import is limited to 256 files plus manifest, 8 MiB per file and 32 MiB aggregate.
+- Static archives must be project-local `.a` files; linker flags are restricted to the approved symbol wrap/undefined allowlist.
+- CDC interface discovery is implemented; physical UART RX/TX loopback is not established.
+- One earlier physical WCH-LinkE flash cycle was user-confirmed. Repeated protection, wrong-target, mismatch and disconnect/recovery validation remains pending.
+- No signed release APK is published.
 
-The earlier manifest did not bind all relevant toolchain/runtime and build configuration inputs.
+## Multi-MCU status
 
-Audit-branch changes:
-- Manifest format 4 records project, selected libraries, build settings, SDK, compiler runtime, compiler/tool binaries and a backend-recipe digest (MCU profile, architecture/ABI, compiler arguments and link/objcopy policy), as well as ELF/HEX/BIN hashes. It is written atomically and rechecked before flashing.
-- Flash verification rechecks those fingerprints before programming.
-- Older format-2 and format-3 firmware manifests require a fresh build after this update.
+**Not implemented.** A target selector entry, CPU architecture string or compiler flag is not enough. Each exact ordering code needs its SDK/startup/peripheral sources, compiler ABI/runtime, linker memory map, ELF validation and separate programmer/device-ID/flash/protection profile. The current single-target guard in CI must remain active until each target passes its own gates.
 
-### 5. ZIP and build lifecycle robustness
+## Validation status
 
-Audit-branch changes:
-- Project and library ZIP import reject duplicate file paths.
-- Project ZIP import limit per file is aligned to the 16 MiB static-archive limit; static archive paths reject backslash ambiguity.
-- Cancellation is checked before manifest creation and again before build finalization; the manifest is removed if the build is cancelled at that stage.
-- Build cancellation terminates the active compiler/linker process and stops subsequent stages.
-- Cancellation has a separate status rather than being misreported as an ordinary compile error.
-- Source guardrails run in both Android build workflows to ensure an unvalidated MCU cannot be enabled accidentally.
+Earlier baseline evidence:
+- Android debug APK and compiler-enabled APK workflows passed on an older integration revision.
+- The user confirmed offline compiler use and a single physical CH32V003F4P6 flash/readback/reset/GPIO cycle on an earlier APK.
 
-## Programmer safety boundary
+Those historical results do not validate the current audit checkpoint. For current verification, inspect the latest workflow runs and artifacts on the exact head SHA:
+- Android debug build and JVM unit tests.
+- Compiler-enabled Android APK/toolchain build and package inspection.
+- RISC-V target compile/link probe and static safety invariants.
 
-The WCH-LinkE implementation checks the RV-mode probe identity and the CH32V003F4P6 chip-ID mask, queries read/write protection, refuses protected or unknown states, does not auto-unprotect, requires explicit confirmation, and compares programmed bytes on readback.
+No CI pass should be inferred from a run that was cancelled, is still running, or targets another commit.
 
-This safety behavior must not be generalized to another MCU until that MCU's ID mapping, flash geometry/page rules, protection semantics, loader sequence, readback and reset behavior have been independently verified. The audit does not enable additional target flash paths.
+## Remaining acceptance gates
 
-## Additional MCU implementation queue
+- [ ] Complete P0 source audit of remaining UI, project/library edge paths, build scripts and all release workflows.
+- [ ] Latest-head Android debug build and JVM tests pass.
+- [ ] Latest-head compiler-enabled APK workflow passes and artifact is present.
+- [ ] Install the exact APK on Realme C55; repeat offline compile and editor/workspace/library workflows.
+- [ ] Physical CDC serial loopback at multiple baud rates.
+- [ ] Repeat WCH-LinkE wrong-target, protected-target, flash/readback/reset and disconnect/recovery tests.
+- [ ] Validate clean install, Android permissions/lifecycle and signed release package.
+- [ ] Complete licence/redistribution review for bundled and future vendor code.
+- [ ] Add additional MCU backends separately; none are part of current support.
 
-Candidate parts for separate SDK/compiler/programmer work:
-
-1. CH32V006K8U6
-2. CH32X035G8U6 / the exact WCH board-package part variant
-3. CH32V103R8T6
-4. CH32V203C8T6
-5. CH32V307VCT6
-6. CH32L103C8T6
-
-Before adding any part to `buildSupported` or `programmerSupported`:
-- Confirm exact MCU ordering code and official memory map.
-- Pin the matching WCH SDK source, startup, peripheral files and linker script.
-- Confirm redistribution licence/permission for all bundled vendor files.
-- Confirm Clang march/mabi and available runtime archive.
-- Build a minimal object and complete link smoke test.
-- Validate linker Flash/RAM boundaries and ELF architecture attributes.
-- Add exact device-ID and flash-loader/protection profiles.
-- Run physical flash/readback/reset and mismatch/protection tests.
-
-The inspected OpenWCH SDK repositories did not expose a clear top-level redistribution licence in the inspected tree. No additional vendor SDK code is bundled by this audit. Redistribution rights must be confirmed before those sources are copied into the APK/repository.
-
-## Verification and known release gaps
-
-Existing CI runs on the prior integration branch:
-- Android APK: run [49354033879](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49354033879) — passed.
-- Compiler-enabled Android APK: run [49354405237](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49354405237) — passed, including compiler/runtime packaging checks.
-
-These runs predate the audit-branch changes. The audit branch must produce its own passing Android and compiler-enabled runs before this work is considered CI-verified.
-
-Repository-level gaps confirmed during inspection:
-- No Gradle wrapper is committed.
-- JVM regression coverage now includes the validated MCU profile and target-compatible library version selection. There are still no Android instrumentation tests for USB transport, workspace ZIP flows or physical device lifecycle.
-- C++ project compilation is not enabled; current project/library source build handles C and assembly.
-- Physical CDC serial loopback, repeated USB recovery and a signed release APK remain unverified.
-
-## Acceptance criteria
-
-This audit's source work is complete only after:
-- [ ] Android build workflow passes on `audit/deep-completion`.
-- [ ] Compiler-enabled APK workflow passes on `audit/deep-completion`.
-- [ ] The resulting debug APK is available as a workflow artifact.
-- [ ] The user installs the APK and checks project settings, library pins, archive linking, build cancellation and normal CH32V003 build.
-- [ ] Physical WCH-LinkE regression checks pass.
-- [ ] Multi-MCU backends are implemented separately; they are not part of the current completed target set.
-- [ ] Release signing, licence review and final checksum publication pass.
-
-**Do not describe CH32 Studio as supporting all CH32 MCUs until each target has its own completed build and programmer validation.**
+**Do not call the project complete or multi-MCU capable until the relevant gates have passed.**
