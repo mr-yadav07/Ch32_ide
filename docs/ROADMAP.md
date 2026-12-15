@@ -1,58 +1,53 @@
-# Engineering roadmap
+# CH32 Studio — Current roadmap
 
-See [ENGINEERING_PLAN.md](ENGINEERING_PLAN.md) for evidence and exit criteria, [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) for architecture decisions, [ANDROID_TOOLCHAIN.md](ANDROID_TOOLCHAIN.md) for the compiler port, and [AUDIT_REPORT.md](AUDIT_REPORT.md) for the latest audit.
+The active plan and evidence checklist are maintained in [PROJECT_CONTROL.md](PROJECT_CONTROL.md). This roadmap summarizes capability boundaries; it is not an independent completion claim.
 
-## M0 — Reproducible Android baseline
-- [x] Align Kotlin package and Android namespace.
-- [x] Build the Android debug APK in CI.
-- [ ] Add and pin the Gradle wrapper so local builds do not depend on a globally installed Gradle.
-- [ ] Add automated Kotlin unit tests for project, library and build-manifest behaviour.
+## M0 — Android project and reproducible build
+- [x] Android app project and debug build workflow.
+- [x] Static safety guards and JVM unit-test workflow.
+- [ ] Add Gradle wrapper (currently CI installs Gradle 8.9 directly).
+- [ ] Add broad project/library/build-manifest regression tests.
+- [ ] Release-variant build, signing and clean-install validation.
 
-## M1 — Android-native compiler
-- [x] Build and package Android ARM64 compiler, linker, objcopy, size and readelf tools.
-- [x] Package and verify the RV32EC / ILP32E Clang runtime in the compiler-enabled APK.
-- [x] Launch the compiler on the Realme C55 and perform an offline RV32EC / ILP32E compile/link.
-- [x] Generate and verify ELF, Intel HEX, BIN, map and memory report on the phone.
-- [x] Verify compiler/runtime packaging with GitHub Actions.
-- [ ] Run an automated on-device compiler smoke test from a clean APK install after each release.
+## M1 — Android-hosted compiler
+- [x] Android ARM64 host probe and Clang/LLD/objcopy toolchain build pipeline.
+- [x] CH32V003 RV32EC/ILP32E C/assembly compile path in source.
+- [x] Historical user-confirmed offline compiler run on Realme C55.
+- [ ] Latest compiler-enabled APK pipeline must pass on the current final SHA.
+- [ ] Repeat exact latest APK install and offline compile on phone.
 
 ## M2 — CH32V003F4P6 target
-- [x] Pin startup, vector table, SystemInit, RCC driver, device headers, linker script and runtime.
-- [x] Enforce 16 KB Flash and 2 KB SRAM linker limits.
-- [x] Compile and link project C/assembly source plus compatible C library sources.
-- [x] User-confirmed CH32V003 firmware execution on physical hardware.
-- [ ] Add maintained GPIO, timer and UART example projects and regression tests.
+- [x] Target profile, WCH startup/SystemInit/RCC, headers and linker script.
+- [x] 16 KiB Flash / 2 KiB SRAM linker and ELF checks.
+- [x] Firmware freshness manifest and pre-flash verification.
+- [x] Historical user-confirmed target program/readback/reset/GPIO test.
+- [ ] Repeat complete hardware safety and recovery suite on latest APK.
 
-## M3 — WCH-LinkE programmer
-- [x] USB permission and WCH-LinkE RV-mode descriptor validation.
-- [x] Identify CH32V003F4P6 and enforce exact chip-ID matching.
-- [x] Require protection queries to report unprotected; never auto-unprotect.
-- [x] Explicit flash confirmation, byte-for-byte readback and reset/run.
-- [x] One physical CH32V003F4P6 flash/readback/GPIO cycle confirmed by the user.
-- [ ] Repeat protection-abort, mismatch, disconnect/reconnect and recovery tests on hardware.
-- [ ] Physically verify CDC serial loopback and UART command flow.
+## M3 — WCH-LinkE and CDC serial
+- [x] USB permission and WCH-LinkE RV-mode target identification source path.
+- [x] Protection preflight, flash/readback and reset source path.
+- [x] Separate CDC-ACM serial console and command sender source path.
+- [ ] Physical wrong-target/protected-target refusal and repeated flash/readback/reset.
+- [ ] Physical unplug/reconnect and CDC UART loopback at multiple baud rates.
 
-## M4 — IDE, project workspace and libraries
-- [x] Project create/open/save, nested files and folders, rename/delete and ZIP import/export.
-- [x] Offline library bundle, online HTTPS catalogue, ZIP import and SHA-256 verification.
-- [x] Dependency-aware install/uninstall and target compatibility checks.
-- [x] App-wide library storage with one selected version per package ID at build time.
-- [x] Per-project library version pins, static archive inputs and allowlisted linker flags.
-- [x] Build cancellation, live console, diagnostics and source/output integrity checks.
-- [ ] Pass the new audit-branch Android and compiler-enabled CI workflows.
-- [ ] Complete on-device regression tests for projects, ZIPs, online/offline installs, build settings and cancellation.
+## M4 — IDE workspace and libraries
+- [x] Project create/open/edit/save and nested file/folder operations.
+- [x] Bounded project ZIP import/export and path containment.
+- [x] App-wide offline/online libraries, checksums and dependency handling.
+- [x] Per-project version pins, project-local static archives and restricted linker flags.
+- [x] Build cancellation, live output and diagnostics.
+- [ ] Broader adversarial ZIP, dependency, rollback and lifecycle tests.
+- [ ] Latest APK phone regression.
 
-## M5 — Additional MCU families
-- [ ] Add independently verified compiler/ABI/runtime profiles.
-- [ ] Package each target's headers, startup, system sources, linker script and memory map after confirming redistribution rights.
-- [ ] Add device-ID, flash geometry, protection and loader profiles for each MCU.
-- [ ] Keep flashing disabled until each target passes physical program/readback/reset tests.
-- [ ] First candidate matrix: CH32V006K8, CH32X035G8U, CH32V103R8T6, CH32V203C8T6, CH32V307VCT6 and CH32L103C8T6.
+## M5 — Multi-MCU support
+- [ ] Shared data-driven target registry and isolated backend profiles.
+- [ ] Exact SDK/compiler ABI/runtime/linker and memory validation for each candidate.
+- [ ] Dedicated programmer device-ID, flash geometry, protection and loader profile.
+- [ ] Physical program/readback/reset validation for each exact ordering code.
+
+**Current status:** CH32V003F4P6 only. CH32V004 and all other MCU candidates remain unsupported until their individual gates pass.
 
 ## M6 — Release
-- [ ] Verify offline clean install and phone regression.
-- [ ] Complete license/attribution and redistribution review for every bundled third-party component.
-- [ ] Produce a signed release APK, record SHA-256 and verify installation.
-- [ ] Final USB disconnect/recovery and physical target matrix test.
-
-A milestone is complete only when its exit criteria pass. CI packaging success is not evidence of physical programmer validation.
+- [ ] Licence/redistribution audit for every bundled third-party component.
+- [ ] Signed release APK and recorded checksum.
+- [ ] Clean install and complete phone/hardware regression.
