@@ -102,6 +102,10 @@ assert "fun readMainSource(project: String): Result<String>" in workspace
 assert '?: error("Could not create the default project.' in workspace, "Default project creation must not return a nonexistent project name."
 assert "staticArchives" in workspace and "linkerFlags" in workspace
 assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
+project_path_tests = read("app/src/test/java/com/ch32studio/ProjectArchivePathTest.kt")
+assert "normalizeProjectArchiveEntryPath" in project_path_tests
+assert "rejectsAbsoluteAndTraversalPaths" in project_path_tests
+assert "permitsProjectMetadataFileButNotDirectory" in project_path_tests
 assert "MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024" in workspace
 assert "contents.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES" in workspace
 assert "Project exceeds the 64 MiB portable archive limit" in workspace
