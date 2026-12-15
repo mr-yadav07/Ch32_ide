@@ -80,7 +80,7 @@ private data class ImportedProjectState(
 
 private data class StartupSnapshot(
     val toolchainStatus: String,
-    val devices: List<android.hardware.usb.UsbDevice>,
+    val devices: List<UsbProbeRepository.DeviceInfo>,
     val offline: List<LibraryPackage>,
     val online: List<LibraryPackage>,
     val installed: List<LibraryPackage>
@@ -155,7 +155,7 @@ private fun CH32StudioApp() {
     var libraryStatus by remember { mutableStateOf("Offline packages are ready. Refresh the online catalogue to discover more.") }
     var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
-    var devices by remember { mutableStateOf(emptyList<android.hardware.usb.UsbDevice>()) }
+    var devices by remember { mutableStateOf(emptyList<UsbProbeRepository.DeviceInfo>()) }
     var toolchainStatus by remember { mutableStateOf("Checking Android compiler and CH32 SDK…") }
     var probeRunning by remember { mutableStateOf(false) }
     var identifyingTarget by remember { mutableStateOf(false) }
