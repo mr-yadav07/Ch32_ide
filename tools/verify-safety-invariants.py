@@ -155,6 +155,8 @@ assert "AssistChip(onClick = {})" not in library_screen
 
 android_workflow = read(".github/workflows/android-build.yml")
 assert "audit/deep-completion" in android_workflow, "Android build workflow must run for the audit branch."
+assert ":app:assembleRelease" in android_workflow, "Android release variant must be compiled in CI."
+assert "app-release-unsigned.apk" in android_workflow, "Release APK output must be checked explicitly."
 
 toolchain_workflow = read(".github/workflows/android-toolchain-build.yml")
 assert "pull_request:" in toolchain_workflow and "feature/global-libraries-mcu-ui" in toolchain_workflow, (
