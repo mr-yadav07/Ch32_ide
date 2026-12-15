@@ -115,7 +115,7 @@ assert "dependents.isEmpty()" in libraries, "Libraries with installed dependents
 assert "seenPaths.add(relativePath)" in libraries, "Duplicate library ZIP file/directory paths must be rejected."
 assert "MAX_PACKAGE_ARCHIVE_ENTRIES = 1024" in libraries, "Library ZIP directory entries must be bounded."
 assert "totalEntryCount <= MAX_PACKAGE_ARCHIVE_ENTRIES" in libraries, "Library ZIP total entry limit must be enforced."
-assert "!path.contains('\\\\')" in libraries and "!path.contains('\\u0000')" in libraries, "Library ZIP paths must reject backslashes and NUL."
+assert "!normalized.contains('\\\\')" in libraries and "!normalized.contains('\\u0000')" in libraries, "Library ZIP paths must reject backslashes and NUL."
 assert "SHA_PATTERN.matches(file.sha256)" in libraries, "Package SHA-256 verification must remain enabled."
 assert "HttpsURLConnection" in libraries, "Online package downloads must remain HTTPS-only."
 assert "MAX_REDIRECTS = 5" in libraries
