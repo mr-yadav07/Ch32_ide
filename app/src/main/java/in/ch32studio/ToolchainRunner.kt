@@ -396,7 +396,7 @@ class ToolchainRunner(context: Context) {
             val manifestContents =
                 "format=5\n" +
                     "target=$targetId\n" +
-                    "studio_fingerprint=${studioFingerprint()}\n" +
+                    "studio_fingerprint=$currentStudioFingerprint\n" +
                     "flash_base=0x${targetProfile.flashBase.toString(16).padStart(8, '0')}\n" +
                     "project_sha256=$projectDigest\n" +
                     "libraries_sha256=$libraryDigest\n" +
@@ -406,7 +406,7 @@ class ToolchainRunner(context: Context) {
                     "runtime_sha256=$runtimeDigest\n" +
                     "resource_sha256=$resourceDigest\n" +
                     "compiler_sha256=${sha256(clang)}\n" +
-                    "tools_sha256=${nativeToolsDigest()}\n" +
+                    "tools_sha256=$currentToolsDigest\n" +
                     "elf_sha256=${sha256(elf)}\n" +
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
