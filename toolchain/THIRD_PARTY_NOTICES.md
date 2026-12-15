@@ -24,10 +24,17 @@ Source: https://github.com/openwch/ch32v003/tree/4e1b7437ada5d3ae8831a6f4b811a63
 
 ## CH32-aware LLVM toolchain
 
-CI downloads the upstream `ch32rv-toolchain v23.1.7-1` x86_64 Linux build
-only as a reference compiler to test generated MCU firmware. It verifies the
-archive SHA-256 before extraction. This Linux/glibc archive is **not** bundled
-into the Android APK and must never be executed on Android.
+CI downloads the upstream `ch32rv-toolchain v23.1.7-1` x86_64 Linux
+distribution and verifies its SHA-256 before extraction. The Android packaging
+script takes only the architecture-neutral RISC-V target runtime archives,
+multilib metadata, upstream version information and the upstream license
+directory from this distribution. The Linux/glibc executables are **not**
+bundled into the Android APK and must never be executed on Android.
+
+The Android host compiler and utilities are built separately from the pinned
+LLVM source with the Android NDK for Bionic arm64. The Linux executables are
+used only by the Linux reference test script to independently compile and
+validate a CH32V003 firmware image.
 
 Upstream: https://github.com/ch32-riscv-ug/ch32rv-toolchain
 Release archive SHA-256:
