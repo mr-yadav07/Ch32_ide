@@ -118,7 +118,9 @@ private fun CH32StudioApp() {
     var buildSettingsFlagsText by remember { mutableStateOf("") }
     var activeFilePath by remember { mutableStateOf("main.c") }
     var selectedEntryPath by remember { mutableStateOf("main.c") }
-    var saveStatus by remember { mutableStateOf("Saved") }
+    var saveStatus by remember {
+        mutableStateOf(if (initialMainSource.isSuccess) "Saved" else "Source unavailable; autosave disabled")
+    }
     val autosaveLock = remember { Any() }
 
     fun persistEditorFile(project: String, path: String, contents: String): Boolean =
@@ -148,17 +150,38 @@ private fun CH32StudioApp() {
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var building by remember { mutableStateOf(false) }
-    var firmwareReady by remember {
-        mutableStateOf(runCatching {
-            val config = store.buildConfiguration(projectName)
-            val target = store.targetId(projectName)
-            val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
-            toolchain.verifyBuiltFirmware(projectName, store.projectDirectory(projectName), roots, target, config).success
-        }.getOrDefault(false))
-    }
-    var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
+    var firmwareReady by remember { mutableStateOf(false) }
+    var lastBuiltProject by remember { mutableStateOf<String?>(null) }
     var buildArtifacts by remember { mutableStateOf(emptyList<BuildArtifact>()) }
     val buildErrorOutput = remember(output) { extractBuildErrors(output) }
+
+    // Hashing a project tree or installed libraries can be expensive on phones.
+    // Do firmware freshness verification off the main thread and only publish
+    // its result if the same project is still selected and no build/flash took over.
+    LaunchedEffect(projectName) {
+        val snapshot = projectName
+        val checked = withContext(Dispatchers.IO) {
+            runCatching {
+                val config = store.buildConfiguration(snapshot)
+                val target = store.targetId(snapshot)
+                val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
+                toolchain.verifyBuiltFirmware(
+                    snapshot, store.projectDirectory(snapshot), roots, target, config
+                ).success
+            }.getOrDefault(false)
+        }
+        val artifacts = if (checked) withContext(Dispatchers.IO) {
+            val folder = File(context.filesDir, "build/$snapshot")
+            listOf("firmware.elf", "firmware.hex", "firmware.bin", "firmware.map")
+                .mapNotNull { name -> File(folder, name).takeIf { it.isFile && it.length() > 0L }
+                    ?.let { BuildArtifact(name, it.length()) } }
+        } else emptyList()
+        if (projectName == snapshot && !building && !flashing) {
+            firmwareReady = checked
+            lastBuiltProject = snapshot.takeIf { checked }
+            buildArtifacts = artifacts
+        }
+    }
 
     // Persist editor changes automatically after a short idle window. Writes are
     // serialized so an older cancelled debounce cannot overwrite newer edits.
@@ -623,13 +646,8 @@ private fun CH32StudioApp() {
                             source = loadedSource.getOrDefault("")
                             sourceLoadValid = loadedSource.isSuccess
                             saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
-                            firmwareReady = runCatching {
-                                val config = store.buildConfiguration(name)
-                                val target = store.targetId(name)
-                                val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
-                                toolchain.verifyBuiltFirmware(name, store.projectDirectory(name), roots, target, config).success
-                            }.getOrDefault(false)
-                            lastBuiltProject = name.takeIf { firmwareReady }
+                            firmwareReady = false
+                            lastBuiltProject = null
                             projectMenu = false
                             buildArtifacts = emptyList()
                             report("Opened project '$name'.", "INFO")
