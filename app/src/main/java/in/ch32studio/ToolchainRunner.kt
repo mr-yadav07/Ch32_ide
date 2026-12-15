@@ -622,13 +622,16 @@ class ToolchainRunner(context: Context) {
         "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
     )
 
+    private fun hasCompleteToolchainData(root: File): Boolean =
+        File(root, "SHA256SUMS").isFile &&
+            File(root, "sdk/ch32v003/include/ch32v00x.h").isFile &&
+            File(root, "lib/clang-runtimes/multilib.yaml").isFile &&
+            File(root, "lib/clang/23/include/stddef.h").isFile &&
+            verifyChecksums(root).success
+
     private fun ensureToolchainAssets(): Result {
         return try {
-            if (File(toolchainRoot, "SHA256SUMS").isFile &&
-                File(sdkRoot, "include/ch32v00x.h").isFile &&
-                File(toolchainRoot, "lib/clang/23/include/stddef.h").isFile &&
-                verifyChecksums(toolchainRoot).success
-            ) {
+            if (hasCompleteToolchainData(toolchainRoot)) {
                 val abandonedBackup = File(appContext.filesDir, "toolchain-backup")
                 if (abandonedBackup.exists()) abandonedBackup.deleteRecursively()
                 return Result(true, 0, "PASS: previously installed toolchain data passed SHA-256 verification.")
@@ -657,13 +660,14 @@ class ToolchainRunner(context: Context) {
             // has been committed. A failed directory rename must not destroy the
             // toolchain that the existing firmware build depends on.
             val backup = File(appContext.filesDir, "toolchain-backup")
-            if (!toolchainRoot.exists() && backup.exists()) {
-                val backupComplete =
-                    verifyChecksums(backup).success &&
-                    File(backup, "sdk/ch32v003/include/ch32v00x.h").isFile &&
-                    File(backup, "lib/clang-runtimes/multilib.yaml").isFile &&
-                    File(backup, "lib/clang/23/include/stddef.h").isFile
-                if (backupComplete && !backup.renameTo(toolchainRoot)) {
+            val currentComplete = hasCompleteToolchainData(toolchainRoot)
+            val backupComplete = hasCompleteToolchainData(backup)
+            if (!currentComplete && backupComplete) {
+                if (toolchainRoot.exists() && !toolchainRoot.deleteRecursively()) {
+                    staging.deleteRecursively()
+                    return Result(false, null, "Could not remove the incomplete toolchain before restoring its verified backup.")
+                }
+                if (!backup.renameTo(toolchainRoot)) {
                     staging.deleteRecursively()
                     return Result(false, null, "Could not restore the previous verified toolchain backup.")
                 }
