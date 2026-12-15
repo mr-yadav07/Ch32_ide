@@ -82,7 +82,7 @@ assert "seenPaths.add(entry.name)" in libraries, "Duplicate library ZIP paths mu
 assert "SHA_PATTERN.matches(file.sha256)" in libraries, "Package SHA-256 verification must remain enabled."
 assert "HttpsURLConnection" in libraries, "Online package downloads must remain HTTPS-only."
 assert "selectCompatibleLibraryVersion" in libraries, "Target-compatible library resolution must be explicit."
-assert "versions.filter { supportsTarget(it, targetId) }" in libraries, (
+assert ".filter { supportsTarget(it, targetId) }" in libraries and ".maxWithOrNull" in libraries, (
     "Incompatible library versions must be filtered before selecting the highest version."
 )
 assert "ONLINE_INDEX_URL" in libraries and "audit/deep-completion/library-registry/index.json" in libraries, (
