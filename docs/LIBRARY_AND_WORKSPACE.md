@@ -87,7 +87,7 @@ The existing CH32V003 build path remains the active compiler target. The build n
 - hashes project source/header/linker inputs and installed-library inputs into build manifest format 2;
 - refuses flashing if project or installed-library inputs changed after the last build.
 
-The current WCH-LinkE flashing implementation still only accepts CH32V003F4P6. Multi-chip target profiles and per-project dependency selection remain separate engineering milestones; this workspace/library work does not claim to enable flashing other CH32 chips.
+The current WCH-LinkE flashing implementation still only accepts CH32V003F4P6. Per-project dependency selection is implemented through exact library-version pins; project-local static archives and restricted linker flags are stored with the project and included in build-manifest verification. Multi-chip target SDK/compiler/programmer profiles remain separate engineering milestones; this workspace/library work does not enable flashing other CH32 chips.
 
 ## ZIP formats
 

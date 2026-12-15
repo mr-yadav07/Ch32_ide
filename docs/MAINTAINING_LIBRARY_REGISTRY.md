@@ -64,7 +64,7 @@ Adding a target ID to a library does **not** add compiler support for that MCU. 
 
 ## Project build settings and version pins
 
-Each project may pin an exact installed version using its `.ch32project.json` `libraryVersions` object. At build time the IDE resolves one version per package ID: the exact project pin when present, otherwise the highest installed semantic version. A missing or target-incompatible pin is a build error.
+Each project may pin an exact installed version using its `.ch32project.json` `libraryVersions` object. At build time the IDE resolves one version per package ID: the exact project pin when present, otherwise the highest installed semantic version compatible with the project's selected MCU. A missing or target-incompatible pin is a build error.
 
 Project-local static archives may be listed in `staticArchives`; only `.a` files contained under the project root are accepted. Custom LLD flags are restricted to symbol wrapping and forcing a symbol undefined. Arbitrary linker command-line options are intentionally rejected.
 

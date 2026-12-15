@@ -59,7 +59,7 @@ Previously every installed version of a compatible library could be passed to th
 Audit-branch changes:
 - One version per library ID is selected.
 - A project pin selects the exact installed version.
-- With no explicit pin, the highest available semantic version is selected.
+- Without a pin, incompatible releases are filtered out first and the highest semantic version compatible with the selected MCU is chosen.
 - Missing or incompatible pins stop the build.
 - Uninstall is blocked while another installed package depends on the package or a project explicitly pins it.
 
@@ -68,7 +68,7 @@ Audit-branch changes:
 The earlier manifest did not bind all relevant toolchain/runtime and build configuration inputs.
 
 Audit-branch changes:
-- Manifest format 3 records project, selected libraries, build settings, SDK, compiler runtime and bundled native tool hashes, as well as ELF/HEX/BIN hashes.
+- Manifest format 4 records project, selected libraries, build settings, SDK, compiler runtime, compiler/tool binaries and a backend-recipe digest (MCU profile, architecture/ABI, compiler arguments and link/objcopy policy), as well as ELF/HEX/BIN hashes. It is written atomically and rechecked before flashing.
 - Flash verification rechecks those fingerprints before programming.
 - Old format-2 firmware manifests require a fresh build after the update.
 
@@ -76,6 +76,8 @@ Audit-branch changes:
 
 Audit-branch changes:
 - Project and library ZIP import reject duplicate file paths.
+- Project ZIP import limit per file is aligned to the 16 MiB static-archive limit; static archive paths reject backslash ambiguity.
+- Cancellation is checked before manifest creation and again before build finalization; the manifest is removed if the build is cancelled at that stage.
 - Build cancellation terminates the active compiler/linker process and stops subsequent stages.
 - Cancellation has a separate status rather than being misreported as an ordinary compile error.
 - Source guardrails run in both Android build workflows to ensure an unvalidated MCU cannot be enabled accidentally.

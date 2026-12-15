@@ -14,7 +14,7 @@ Native Android IDE for WCH CH32 microcontrollers.
 - [x] ELF, Intel HEX and raw BIN generation, plus project-local static `.a` archives and a restricted LLD flag allowlist.
 - [x] Live build output and Stop build action with compiler-process cancellation.
 - [x] ELF32 / RISC-V / RVE validation and 16 KB Flash / 2 KB SRAM linker assertions.
-- [x] Build-manifest integrity binding project tree, selected libraries, project build settings, SDK/runtime/compiler/native tool binaries and ELF/HEX/BIN outputs.
+- [x] Format-4 build-manifest integrity binding project tree, selected libraries, project build settings, SDK/runtime/compiler/native tool binaries, backend recipe and ELF/HEX/BIN outputs.
 - [x] Android USB enumeration and permission request.
 - [x] WCH-LinkE RV-mode protocol implementation, strict CH32V003F4P6 ID check, flash-protection preflight, flash-loader sequence and byte-for-byte readback verification.
 - [x] WCH-LinkE CDC-ACM interface discovery, selectable UART baud rate, 8-N-1 serial RX/TX monitor and command sender with configurable line endings (physical UART wiring/loopback validation pending).

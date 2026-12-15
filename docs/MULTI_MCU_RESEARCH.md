@@ -9,14 +9,14 @@ The purpose of this document is to prevent a chip name in a dropdown from being 
 | Candidate | WCH board/SDK evidence | Compiler ABI family | Approx. memory reported by WCH board profile | Studio status |
 |---|---|---|---|---|
 | CH32V003F4P6 | WCH V003 board package | RV32EC / ILP32E | 16 KB Flash / 2 KB SRAM | **Implemented and user-tested** |
-| CH32V006K8U6 | WCH V006 board package | RV32EC / ILP32E family | 62 KB Flash / 8 KB SRAM | Not implemented |
+| CH32V006K8U6 | WCH V006 board package | RV32EC + WCH XW / ILP32E | 62 KB Flash / 8 KB SRAM | Not implemented |
 | CH32X035G8U6 | WCH X035 board package | RV32IMAC + WCH XW / ILP32 | 62 KB Flash / 20 KB SRAM | Not implemented |
 | CH32V103R8T6 | WCH V103 board package | RV32IMAC / ILP32 | 64 KB Flash / 20 KB SRAM | Not implemented |
 | CH32V203C8T6 | WCH V203 board package | RV32IMAC + WCH XW / ILP32 | 64 KB Flash / 20 KB SRAM for this part | Not implemented |
 | CH32V307VCT6 | WCH V307 board package | RV32IMAFC + WCH XW / ILP32F | 256 KB Flash / 64 KB SRAM | Not implemented |
 | CH32L103C8T6 | WCH L103 board package | RV32IMAC + WCH XW / ILP32 | 64 KB Flash / 20 KB SRAM | Not implemented |
 
-The compiler family labels above describe upstream toolchain multilib support, not tested CH32 Studio compiler invocations. V103 is the important exception: the documented QingKe V3A core does not use the WCH XW ABI. V003 and V006 use the embedded RV32E ABI family; V20x/X035/L103 and V30x have distinct ABI/runtime requirements.
+The compiler family labels above describe upstream toolchain multilib support, not tested CH32 Studio compiler invocations. The documented multilibs are `rv32ec/ilp32e` and `rv32ec_xwchc/ilp32e` for V00x, `rv32imac/ilp32` and `rv32imac_xwchc/ilp32` for V103/V20x/L103/X035, and `rv32imafc/ilp32f` plus its XW variant for V30x. V103 is the important exception: its QingKe V3A core does not use XW; V006 and other listed V00x parts use the XW variant. These multilibs exist in the upstream toolchain, but no additional CH32 Studio target is yet enabled.
 
 ## Why V002/V004/V005/V007 are not in the initial matrix
 
