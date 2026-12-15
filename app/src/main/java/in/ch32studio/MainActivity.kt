@@ -159,6 +159,30 @@ private fun CH32StudioApp() {
         }
     }
 
+    DisposableEffect(serialDeviceId) {
+        val observedDeviceId = serialDeviceId
+        val detachObserver = observedDeviceId?.let { deviceId ->
+            usb.registerDetachListener(deviceId) {
+                val detachedSession = serialSession
+                serialSession = null
+                serialDeviceId = null
+                serialStatus = "USB device disconnected."
+                serialLog = (serialLog + "\\n[USB device disconnected]\\n").takeLast(40000)
+                if (identifiedDevice?.deviceId == deviceId) {
+                    identifiedDevice = null
+                    identifiedTarget = null
+                }
+                scope.launch {
+                    detachedSession?.let { session ->
+                        withContext(Dispatchers.IO) { runCatching { session.close() } }
+                    }
+                    devices = withContext(Dispatchers.IO) { usb.devices() }
+                }
+            }
+        }
+        onDispose { detachObserver?.close() }
+    }
+
     DisposableEffect(serialSession) {
         val sessionToClose = serialSession
         onDispose {
