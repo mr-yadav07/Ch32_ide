@@ -726,6 +726,7 @@ private fun CH32StudioApp() {
                                         persistEditorFile(buildProject, buildFile, buildSource)
                                     }
                                     if (!saved) {
+                                        saveStatus = "Save failed"
                                         error("Could not save $buildProject/$buildFile before build. No compiler process was started.")
                                     }
 
@@ -734,13 +735,12 @@ private fun CH32StudioApp() {
                                         val targetId = store.targetId(buildProject)
                                         val config = store.buildConfiguration(buildProject)
                                         val libraries = libraryManager.installedRootsForTarget(targetId, config.libraryVersions)
-                                        listOf(workspace, targetId, config, libraries)
+                                        Triple(workspace, targetId, config to libraries)
                                     }
-                                    val buildWorkspace = buildSetup[0] as File
-                                    val buildTarget = buildSetup[1] as String
-                                    val buildConfig = buildSetup[2] as ProjectBuildConfig
-                                    @Suppress("UNCHECKED_CAST")
-                                    val buildLibraries = buildSetup[3] as List<File>
+                                    val buildWorkspace = buildSetup.first
+                                    val buildTarget = buildSetup.second
+                                    val buildConfig = buildSetup.third.first
+                                    val buildLibraries = buildSetup.third.second
 
                                     saveStatus = "Saved"
                                     outputStatus = "BUILDING"
