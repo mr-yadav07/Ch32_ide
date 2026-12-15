@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Static guardrails for the CH32 Studio single-validated-target release baseline.
+
+These checks are intentionally conservative: a new MCU must not become
+buildable/flashable merely by adding a dropdown entry. It needs a reviewed
+compiler/SDK backend and a separately validated programmer profile.
+"""
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def read(path: str) -> str:
+    file = ROOT / path
+    if not file.is_file():
+        raise AssertionError(f"Required source file is missing: {path}")
+    return file.read_text(encoding="utf-8")
+
+profiles = read("app/src/main/java/in/ch32studio/McuTargetProfiles.kt")
+runner = read("app/src/main/java/in/ch32studio/ToolchainRunner.kt")
+programmer = read("app/src/main/java/in/ch32studio/WchLinkEProgrammer.kt")
+main = read("app/src/main/java/in/ch32studio/MainActivity.kt")
+workspace = read("app/src/main/java/in/ch32studio/ProjectWorkspace.kt")
+libraries = read("app/src/main/java/in/ch32studio/LibraryManager.kt")
+
+supported_section = profiles.split("val supported = listOf(", 1)[1].split("fun find", 1)[0]
+profile_blocks = re.findall(r"McuTargetProfile\((.*?)\n\s{8}\)", supported_section, re.S)
+assert profile_blocks, "No MCU target profiles are declared."
+
+def field(block: str, name: str):
+    match = re.search(rf"\b{name}\s*=\s*([^,\n]+)", block)
+    return match.group(1).strip() if match else None
+
+buildable = [b for b in profile_blocks if field(b, "buildSupported") == "true"]
+flashable = [b for b in profile_blocks if field(b, "programmerSupported") == "true"]
+assert [field(b, "id") for b in buildable] == ["CH32V003F4P6"], (
+    "Only CH32V003F4P6 has a fully integrated compiler/SDK backend. "
+    "Do not enable another MCU before the backend gate is complete."
+)
+assert [field(b, "id") for b in flashable] == ['"CH32V003F4P6"'], (
+    "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
+)
+for block in buildable:
+    for required in ("architecture", "abi", "deviceHeader", "flashBytes", "ramBytes", "flashBase"):
+        assert field(block, required) is not None, f"Buildable profile missing {required}."
+
+assert '"-march=rv32ec_zicsr"' in runner and '"-mabi=ilp32e"' in runner, (
+    "The packaged build backend must retain the exact RV32EC/ILP32E flags."
+)
+assert '"format=3\\n"' in runner, "Build manifest v3 is required."
+for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
+                   "sdk_sha256", "runtime_sha256", "compiler_sha256", "tools_sha256"):
+    assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
+assert f'fields["{digest_key}"]' in runner, f"Build verification does not check {digest_key}."
+assert "prepareBuild()" in runner and "fun cancelBuild()" in runner, "Cancelable build lifecycle is missing."
+assert "BUILD CANCELLED" in runner, "Build cancellation must be reported explicitly."
+
+assert "0x00300500L" in programmer and "fun isF4P6" in programmer, (
+    "WCH-Link target identity must stay restricted to the validated CH32V003F4P6 mask."
+)
+assert "readProtect" in programmer, (
+    "Programmer protection preflight is missing."
+)
+assert "writeProtect" in programmer, "Programmer write-protection preflight is missing."
+assert "programmerSupported != true" in main, "UI flash action must fail closed for unvalidated targets."
+assert "profile.programmerSupported" in main, "Flash path must check the selected MCU programmer profile."
+
+assert "ProjectBuildConfig" in workspace and "libraryVersions" in workspace
+assert "staticArchives" in workspace and "linkerFlags" in workspace
+assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
+assert "projectsPinningLibrary" in workspace, "Project version pins must be discoverable before uninstall."
+assert "installedLibraries().groupBy { it.id }" in libraries, "Only one package version should be resolved per library ID."
+assert "pinnedVersions" in libraries, "Exact per-project library pins must be honoured."
+assert "dependents.isEmpty()" in libraries, "Libraries with installed dependents must not be uninstalled."
+assert "seenPaths.add(entry.name)" in libraries, "Duplicate library ZIP paths must be rejected."
+assert "SHA_PATTERN.matches(file.sha256)" in libraries, "Package SHA-256 verification must remain enabled."
+assert "HttpsURLConnection" in libraries, "Online package downloads must remain HTTPS-only."
+
+for path in (".github/workflows/android-build.yml", ".github/workflows/android-toolchain-build.yml"):
+    workflow = read(path)
+    assert "audit/deep-completion" in workflow, f"{path} does not run for the audit branch."
+
+print("PASS: CH32 Studio safety and build-integrity source invariants.")
+print("PASS: only CH32V003F4P6 is build-enabled and flash-enabled.")
+print("NOTE: these are static guardrails, not a substitute for Kotlin tests or physical hardware validation.")

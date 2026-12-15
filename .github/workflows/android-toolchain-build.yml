@@ -5,7 +5,7 @@ on:
   # to a development branch. The multi-chip/library workspace branch also
   # needs a compiler-enabled APK, not only the lightweight host-probe APK.
   push:
-    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
+    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, audit/deep-completion ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
@@ -36,6 +36,8 @@ jobs:
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
     steps:
       - uses: actions/checkout@v4
+      - name: Verify CH32 Studio safety invariants
+        run: python3 tools/verify-safety-invariants.py
       - name: Checkout pinned CH32 LLVM build scripts and patches
         uses: actions/checkout@v4
         with:

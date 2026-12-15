@@ -50,4 +50,4 @@ Any other family/ID or unknown probe variant is rejected. The USB device ID, ser
 7. Verify intended GPIO output on the board.
 8. Repeat replug, permission and mismatch/protection failure tests.
 
-Protocol/flash-loader reference: `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`; attribution and license texts are included in the repository and APK. The implementation has not yet been physically validated; CI only proves Android build/package correctness.
+Protocol/flash-loader reference: `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`; attribution and license texts are included in the repository and APK. One physical CH32V003F4P6 cycle was user-confirmed on 2026-12-13 using a Realme C55 and WCH-LinkE: chip ID `0x00300500`, 804-byte BIN programmed, exact readback match, reset sent, and RGB GPIO execution observed. CI validates APK build and packaging only; repeated protection-abort, wrong-target, disconnect/reconnect recovery and CDC serial loopback tests remain pending.

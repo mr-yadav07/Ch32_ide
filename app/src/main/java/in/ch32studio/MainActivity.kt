@@ -171,11 +171,12 @@ private fun CH32StudioApp() {
         outputStatus = status
     }
 
+    // Build settings are isolated per project and included in the firmware manifest.
     fun openBuildSettings() {
         val config = runCatching { store.buildConfiguration(projectName) }.getOrDefault(ProjectBuildConfig())
-        buildSettingsPinsText = config.libraryVersions.toSortedMap().entries.joinToString("\\n") { "${it.key}=${it.value}" }
-        buildSettingsArchivesText = config.staticArchives.joinToString("\\n")
-        buildSettingsFlagsText = config.linkerFlags.joinToString("\\n")
+        buildSettingsPinsText = config.libraryVersions.toSortedMap().entries.joinToString("\n") { "${it.key}=${it.value}" }
+        buildSettingsArchivesText = config.staticArchives.joinToString("\n")
+        buildSettingsFlagsText = config.linkerFlags.joinToString("\n")
         buildSettingsDialog = true
     }
 
@@ -570,6 +571,7 @@ private fun CH32StudioApp() {
                                 report("Project library selection is invalid: ${it.message}", "ERROR")
                                 return@EditorScreen
                             }
+                            toolchain.prepareBuild()
                             building = true
                             firmwareReady = false
                             lastBuiltProject = null

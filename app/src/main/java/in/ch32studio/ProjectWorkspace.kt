@@ -371,8 +371,10 @@ int main(void) {
     /** Projects with an explicit version pin that would break if this library is removed. */
     fun projectsPinningLibrary(libraryId: String): List<String> =
         listProjects().filter { project ->
-            runCatching { buildConfiguration(project).libraryVersions.containsKey(libraryId) }
-                .getOrDefault(false)
+            runCatching {
+                val metadata = JSONObject(File(projectDirectory(project), ".ch32project.json").readText())
+                metadata.optJSONObject("libraryVersions")?.has(libraryId) == true
+            }.getOrDefault(false)
         }
 
     /** Persist a project-scoped dependency selection and safe linker inputs. */
@@ -460,7 +462,7 @@ int main(void) {
         private const val MAX_PROJECT_ARCHIVES = 32
         private const val MAX_PROJECT_LINKER_FLAGS = 32
         private const val MAX_STATIC_ARCHIVE_BYTES = 16L * 1024L * 1024L
-        private val LIBRARY_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+        private val LIBRARY_ID_PATTERN = Regex("[a-z0-9][a-z0-9._-]{1,63}")
         private val LIBRARY_VERSION_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}")
         private val SAFE_LINKER_FLAGS = listOf(
             Regex("-Wl,--wrap=[A-Za-z][A-Za-z0-9_]{0,95}"),

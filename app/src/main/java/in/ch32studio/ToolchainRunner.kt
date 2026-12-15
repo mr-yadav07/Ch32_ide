@@ -34,6 +34,10 @@ class ToolchainRunner(context: Context) {
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
 
     /** Stop the active compiler/linker process without touching an attached MCU. */
+    fun prepareBuild() {
+        cancelRequested.set(false)
+    }
+
     fun cancelBuild() {
         cancelRequested.set(true)
         activeProcess?.let { process ->
@@ -76,6 +80,7 @@ class ToolchainRunner(context: Context) {
 
     /** Execute the small diagnostic binary and then verify that Clang accepts the exact MCU ABI. */
     fun runHostProbe(): Result {
+        prepareBuild()
         val probe = runCommand(
             hostProbe,
             listOf("--ch32-probe"),
@@ -119,6 +124,7 @@ class ToolchainRunner(context: Context) {
      */
     /** Backwards-compatible single-file build entry point. */
     fun buildProject(projectName: String, source: String): Result {
+        prepareBuild()
         val workspace = File(appContext.filesDir, "projects/$projectName")
         return try {
             if (!workspace.isDirectory) return Result(false, null, "Project workspace does not exist.")
@@ -147,7 +153,7 @@ class ToolchainRunner(context: Context) {
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
-        cancelRequested.set(false)
+        if (cancelRequested.get()) return Result(false, null, "BUILD CANCELLED before compilation started.")
         onOutput("[Build] Checking Android compiler and CH32V003 SDK...\n")
         val installed = ensureToolchainAssets()
         if (!installed.success) {
@@ -360,6 +366,7 @@ class ToolchainRunner(context: Context) {
                     "sdk_sha256=$sdkDigest\n" +
                     "runtime_sha256=$runtimeDigest\n" +
                     "compiler_sha256=${sha256(clang)}\n" +
+                    "tools_sha256=${nativeToolsDigest()}\n" +
                     "elf_sha256=${sha256(elf)}\n" +
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
@@ -441,7 +448,8 @@ class ToolchainRunner(context: Context) {
             }
             if (fields["sdk_sha256"] != digestTree(listOf(sdkRoot)) ||
                 fields["runtime_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))) ||
-                fields["compiler_sha256"] != sha256(clang)) {
+                fields["compiler_sha256"] != sha256(clang) ||
+                fields["tools_sha256"] != nativeToolsDigest()) {
                 return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
             }
             val elf = File(outputRoot, "firmware.elf")
@@ -461,12 +469,18 @@ class ToolchainRunner(context: Context) {
 
     private fun buildConfigDigest(config: ProjectBuildConfig): String {
         val canonical = buildString {
-            config.libraryVersions.toSortedMap().forEach { (id, version) -> append("pin:$id=$version\\n") }
-            config.staticArchives.forEach { append("archive:$it\\n") }
-            config.linkerFlags.forEach { append("flag:$it\\n") }
+            config.libraryVersions.toSortedMap().forEach { (id, version) -> append("pin:$id=$version\n") }
+            config.staticArchives.forEach { append("archive:$it\n") }
+            config.linkerFlags.forEach { append("flag:$it\n") }
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
+
+    private fun nativeToolsDigest(): String = sha256(
+        listOf(hostProbe, clang, linker, linkerWrapper, objcopy, sizeTool, readelf)
+            .joinToString("\n") { "${it.name}:${sha256(it)}" }
+            .toByteArray(Charsets.UTF_8)
+    )
 
     private fun digestTree(roots: List<File>): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -637,12 +651,14 @@ class ToolchainRunner(context: Context) {
         extraEnvironment: Map<String, String> = emptyMap(),
         onOutput: (String) -> Unit = {}
     ): CommandResult {
+        if (cancelRequested.get()) return CommandResult(null, "BUILD CANCELLED before process launch.")
         val safeExecutable = executable.canonicalFile
         if (safeExecutable.parentFile != nativeDir || !safeExecutable.isFile || !safeExecutable.canExecute()) {
             val message = "Refusing to execute an unbundled or non-executable tool: ${executable.path}"
             runCatching { onOutput(message + "\n") }
             return CommandResult(null, message)
         }
+        var launchedProcess: Process? = null
         return try {
             val process = ProcessBuilder(listOf(safeExecutable.absolutePath) + arguments)
                 .directory(workingDirectory)
@@ -654,6 +670,7 @@ class ToolchainRunner(context: Context) {
                     environment().putAll(extraEnvironment)
                 }
                 .start()
+            launchedProcess = process
 
             val captured = StringBuilder()
             val captureLock = Any()
@@ -683,6 +700,7 @@ class ToolchainRunner(context: Context) {
                 if (cancelRequested.get() || Thread.currentThread().isInterrupted) { cancelled = true; break }
                 if (process.waitFor(200, TimeUnit.MILLISECONDS)) { completed = true; break }
             }
+            cancelled = cancelled || cancelRequested.get()
             if (!completed) {
                 process.destroy()
                 if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
@@ -692,21 +710,32 @@ class ToolchainRunner(context: Context) {
             val text = synchronized(captureLock) { captured.toString() }
             when {
                 cancelled -> {
-                    val message = "\\nBUILD CANCELLED.\\n"
+                    val message = "\nBUILD CANCELLED.\n"
                     runCatching { onOutput(message) }
                     CommandResult(null, text + message)
                 }
                 !completed -> {
-                    val message = "\\nERROR: timed out after $timeoutSeconds seconds.\\n"
+                    val message = "\nERROR: timed out after $timeoutSeconds seconds.\n"
                     runCatching { onOutput(message) }
                     CommandResult(null, text + message)
                 }
                 else -> CommandResult(process.exitValue(), text.ifBlank { "(no output)" })
             }
         } catch (error: Exception) {
-            val message = "Could not run ${executable.name}: ${error.javaClass.simpleName}: ${error.message}"
-            runCatching { onOutput(message + "\n") }
-            CommandResult(null, message)
+            launchedProcess?.let { process ->
+                runCatching { process.destroy() }
+                runCatching { if (!process.waitFor(500, TimeUnit.MILLISECONDS)) process.destroyForcibly() }
+            }
+            if (error is InterruptedException) {
+                Thread.currentThread().interrupt()
+                val message = "BUILD CANCELLED: compiler thread was interrupted."
+                runCatching { onOutput(message + "\n") }
+                CommandResult(null, message)
+            } else {
+                val message = "Could not run ${executable.name}: ${error.javaClass.simpleName}: ${error.message}"
+                runCatching { onOutput(message + "\n") }
+                CommandResult(null, message)
+            }
         } finally {
             activeProcess = null
         }

@@ -1,6 +1,6 @@
 # CH32 Studio — Evidence-based engineering plan
 
-**Baseline:** 2026-12-13  |  **Phone:** Realme C55 / Android 15 / arm64  |  **MCU:** CH32V003F4P6  |  **Probe:** WCH-LinkE
+**Baseline:** 2026-12-15  |  **Phone:** Realme C55 / Android 15 / arm64  |  **MCU:** CH32V003F4P6  |  **Probe:** WCH-LinkE
 
 ## Goal
 Deliver a safe vertical slice: edit C → offline compile → ELF/HEX/BIN → WCH-LinkE RV-mode detection → exact MCU identification → explicitly confirmed programming → byte-for-byte readback → reset/run.
@@ -28,7 +28,7 @@ Compiler `-L` warning cleanup moved the runtime library search path to the link 
 - [x] ELF, Intel HEX and BIN generation on the phone.
 - [ ] GPIO blink / timer / UART application examples and on-target runtime proof.
 
-## M3 — WCH-LinkE programmer — implemented, physical validation pending
+## M3 — WCH-LinkE programmer — implemented; one physical CH32V003 cycle confirmed
 
 Observed from the user's WCH-LinkE screenshot:
 - RV-mode VID:PID `1A86:8010`.
@@ -47,15 +47,15 @@ The app:
 6. Writes the verified raw BIN to code Flash base `0x08000000), runs the CH32V003 1024-byte write-pack / 64-byte USB packet loader flow, reads back and compares every firmware byte, then sends soft reset.
 7. Reports failure on command, block acknowledgement, target, protection or readback mismatch.
 
-The following still require the physical board/probe test:
-- [ ] Probe variant response and target identification on the user's WCH-LinkE revision.
-- [ ] Confirm exact CH32V003F4P6 ID.
-- [ ] Verify protection queries on the actual target.
-- [ ] Program a simple test image and verify readback.
-- [ ] Confirm reset/run and expected GPIO behaviour.
-- [ ] Repeat disconnect/reconnect and failure recovery tests.
+The user has physically confirmed one CH32V003F4P6 cycle on 2026-12-13: chip ID `0x00300500`, 804-byte firmware programmed, byte-for-byte readback matched, reset sent and RGB GPIO behaviour executed.
 
-Primary CH32V003F4P6 flash/readback and GPIO execution are now user-confirmed on physical hardware (2026-12-13). Keep reconnect/recovery regression and CDC serial loopback marked pending.
+Still pending on hardware:
+- [ ] Re-run protection-query and protected-target abort tests.
+- [ ] Re-run wrong-target / wrong-ID refusal tests.
+- [ ] Repeat disconnect/reconnect and failure recovery tests.
+- [ ] Verify CDC serial loopback and UART command flow.
+
+CI validates Android compilation and packaging. It does not validate the USB protocol against every probe firmware revision or MCU.
 
 ## M4 — IDE and release readiness
 
@@ -78,5 +78,10 @@ Primary CH32V003F4P6 flash/readback and GPIO execution are now user-confirmed on
 - [x] Dependency and target-compatibility checks, staging install and uninstall.
 - [x] Build project C/assembly sources plus compatible installed-library C sources and include directories.
 - [x] Fingerprint all project/library inputs and firmware outputs before flashing.
-- [ ] Per-project library version pinning and automatic static-archive/custom linker-flag support.
+- [x] Per-project library version pins persisted in project metadata and ZIP export/import.
+- [x] One installed version per package ID selected at build time; pinned versions are enforced.
+- [x] Project-local static `.a` archives and restricted LLD symbol-wrap/undefined flags linked into the build.
+- [x] Build manifests now include project configuration, SDK, runtime and bundled native tool hashes.
+- [x] Library uninstall is blocked when installed dependents or project version pins refer to the package.
+- [x] Project/library ZIP import rejects duplicate file paths.
 - [ ] Multi-target compiler, SDK and programmer profiles remain a separate milestone.

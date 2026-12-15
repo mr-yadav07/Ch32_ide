@@ -60,3 +60,12 @@ Use a new version whenever package contents change. Each URL must be HTTPS and e
 - Dependencies are package IDs and must also exist in the online catalogue. The app installs online dependencies recursively.
 
 Adding a target ID to a library does **not** add compiler support for that MCU. A selectable/buildable target requires its own compiler ABI, device headers, startup/system sources, linker script, memory limits, validation and programming profile. In the current app, CH32V003F4P6 is the only complete build backend.
+
+
+## Project build settings and version pins
+
+Each project may pin an exact installed version using its `.ch32project.json` `libraryVersions` object. At build time the IDE resolves one version per package ID: the exact project pin when present, otherwise the highest installed semantic version. A missing or target-incompatible pin is a build error.
+
+Project-local static archives may be listed in `staticArchives`; only `.a` files contained under the project root are accepted. Custom LLD flags are restricted to symbol wrapping and forcing a symbol undefined. Arbitrary linker command-line options are intentionally rejected.
+
+Uninstall is blocked while another installed package declares the package as a dependency or a project explicitly pins it. Removing an unpinned library may still change a project's next build; the firmware manifest detects changed library inputs and requires a rebuild before flashing.

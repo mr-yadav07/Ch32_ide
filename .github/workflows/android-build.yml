@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui ]
+    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion ]
     paths:
       - 'app/**'
       - 'tools/build-android-host-probe.sh'
@@ -10,7 +10,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
   pull_request:
-    branches: [ main, audit/target-toolchain ]
+    branches: [ main, audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
   workflow_dispatch:
 
 concurrency:
@@ -27,6 +27,8 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
+      - name: Verify CH32 Studio safety invariants
+        run: python3 tools/verify-safety-invariants.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
