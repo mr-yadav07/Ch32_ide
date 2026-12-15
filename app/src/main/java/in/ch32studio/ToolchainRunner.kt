@@ -632,6 +632,17 @@ class ToolchainRunner(context: Context) {
             // has been committed. A failed directory rename must not destroy the
             // toolchain that the existing firmware build depends on.
             val backup = File(appContext.filesDir, "toolchain-backup")
+            if (!toolchainRoot.exists() && backup.exists()) {
+                val backupComplete =
+                    verifyChecksums(backup).success &&
+                    File(backup, "sdk/ch32v003/include/ch32v00x.h").isFile &&
+                    File(backup, "lib/clang-runtimes/multilib.yaml").isFile &&
+                    File(backup, "lib/clang/23/include/stddef.h").isFile
+                if (backupComplete && !backup.renameTo(toolchainRoot)) {
+                    staging.deleteRecursively()
+                    return Result(false, null, "Could not restore the previous verified toolchain backup.")
+                }
+            }
             if (backup.exists() && !backup.deleteRecursively()) {
                 staging.deleteRecursively()
                 return Result(false, null, "Could not clear the previous toolchain backup.")
