@@ -252,7 +252,7 @@ int main(void) {
             var entries = 0
             var totalEntries = 0
             val seenPaths = mutableSetOf<String>()
-            ZipInputStream(input.buffered()).use { zip ->
+            ZipInputStream(BoundedInputStream(input, MAX_PROJECT_IMPORT_ARCHIVE_BYTES).buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val normalized = normalizeProjectArchiveEntryPath(entry.name, entry.isDirectory)
@@ -559,6 +559,7 @@ int main(void) {
         private const val MAX_TEXT_FILE_BYTES = 2L * 1024L * 1024L
         private const val MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024
         private const val MAX_PROJECT_IMPORT_BYTES = 64L * 1024L * 1024L
+        private const val MAX_PROJECT_IMPORT_ARCHIVE_BYTES = 80L * 1024L * 1024L
         private const val MAX_PROJECT_IMPORT_FILES = 512
         private const val MAX_PROJECT_ARCHIVE_ENTRIES = 1024
         private const val MAX_PROJECT_METADATA_BYTES = 64L * 1024L
