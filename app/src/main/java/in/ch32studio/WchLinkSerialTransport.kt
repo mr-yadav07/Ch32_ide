@@ -109,6 +109,7 @@ class WchLinkSerialTransport(private val usb: UsbProbeRepository) {
         val portDescription: String
             get() = port.description
 
+        @Synchronized
         fun setBaudRate(baudRate: Int) {
             checkOpen()
             require(baudRate in SUPPORTED_BAUD_RATES) {
@@ -140,6 +141,7 @@ class WchLinkSerialTransport(private val usb: UsbProbeRepository) {
             }
         }
 
+        @Synchronized
         fun setControlLines(dtr: Boolean, rts: Boolean) {
             checkOpen()
             val value = (if (dtr) 0x01 else 0) or (if (rts) 0x02 else 0)
@@ -158,6 +160,7 @@ class WchLinkSerialTransport(private val usb: UsbProbeRepository) {
         }
 
         /** Reads one available USB serial chunk. Empty output means no bytes arrived in this poll. */
+        @Synchronized
         fun readAvailable(): ByteArray {
             checkOpen()
             val capacity = maxOf(512, minOf(4096, port.input.maxPacketSize * 64))
@@ -172,6 +175,7 @@ class WchLinkSerialTransport(private val usb: UsbProbeRepository) {
         }
 
         /** Writes the complete byte array, splitting it into endpoint-sized bulk transfers. */
+        @Synchronized
         fun write(bytes: ByteArray) {
             checkOpen()
             if (bytes.isEmpty()) return
@@ -193,6 +197,7 @@ class WchLinkSerialTransport(private val usb: UsbProbeRepository) {
             }
         }
 
+        @Synchronized
         override fun close() {
             if (closed) return
             closed = true
