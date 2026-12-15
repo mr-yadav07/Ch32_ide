@@ -472,21 +472,27 @@ private fun CH32StudioApp() {
         if (uri != null) {
             libraryBusy = true
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val input = context.contentResolver.openInputStream(uri)
-                            ?: error("Could not open the selected library ZIP.")
-                        input.use { libraryManager.importZip(it) }
-                    }.getOrElse { LibraryActionResult(false, "Offline import failed: ${it.message}") }
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val input = context.contentResolver.openInputStream(uri)
+                                ?: error("Could not open the selected library ZIP.")
+                            input.use { libraryManager.importZip(it) }
+                        }.getOrElse { LibraryActionResult(false, "Offline import failed: ${it.message}") }
+                    }
+                    installedLibraries = withContext(Dispatchers.IO) { libraryManager.installedLibraries() }
+                    libraryStatus = result.message
+                    report(result.message, if (result.success) "PASS" else "ERROR")
+                    if (result.success) {
+                        firmwareReady = false
+                        lastBuiltProject = null
+                    }
+                } catch (error: Exception) {
+                    libraryStatus = "Offline import failed: ${error.message}"
+                    report(libraryStatus, "ERROR")
+                } finally {
+                    libraryBusy = false
                 }
-                installedLibraries = withContext(Dispatchers.IO) { libraryManager.installedLibraries() }
-                libraryStatus = result.message
-                report(result.message, if (result.success) "PASS" else "ERROR")
-                if (result.success) {
-                    firmwareReady = false
-                    lastBuiltProject = null
-                }
-                libraryBusy = false
             }
         }
     }
@@ -1052,11 +1058,17 @@ private fun CH32StudioApp() {
                     onRefresh = {
                         libraryBusy = true
                         scope.launch {
-                            val refreshed = withContext(Dispatchers.IO) { libraryManager.refreshOnlineCatalog() }
-                            onlineCatalog = refreshed.first
-                            libraryStatus = refreshed.second.message
-                            report(refreshed.second.message, if (refreshed.second.success) "PASS" else "INFO")
-                            libraryBusy = false
+                            try {
+                                val refreshed = withContext(Dispatchers.IO) { libraryManager.refreshOnlineCatalog() }
+                                onlineCatalog = refreshed.first
+                                libraryStatus = refreshed.second.message
+                                report(refreshed.second.message, if (refreshed.second.success) "PASS" else "INFO")
+                            } catch (error: Exception) {
+                                libraryStatus = "Online catalogue refresh failed: ${error.message}"
+                                report(libraryStatus, "ERROR")
+                            } finally {
+                                libraryBusy = false
+                            }
                         }
                     },
                     onImportOffline = {
@@ -1065,25 +1077,37 @@ private fun CH32StudioApp() {
                     onInstallOffline = { id ->
                         libraryBusy = true
                         scope.launch {
-                            val (result, installed) = withContext(Dispatchers.IO) {
-                                libraryManager.installOffline(id) to libraryManager.installedLibraries()
+                            try {
+                                val (result, installed) = withContext(Dispatchers.IO) {
+                                    libraryManager.installOffline(id) to libraryManager.installedLibraries()
+                                }
+                                installedLibraries = installed
+                                libraryStatus = result.message
+                                report(result.message, if (result.success) "PASS" else "ERROR")
+                            } catch (error: Exception) {
+                                libraryStatus = "Offline install failed: ${error.message}"
+                                report(libraryStatus, "ERROR")
+                            } finally {
+                                libraryBusy = false
                             }
-                            installedLibraries = installed
-                            libraryStatus = result.message
-                            report(result.message, if (result.success) "PASS" else "ERROR")
-                            libraryBusy = false
                         }
                     },
                     onInstallOnline = { id ->
                         libraryBusy = true
                         scope.launch {
-                            val (result, installed) = withContext(Dispatchers.IO) {
-                                libraryManager.installOnline(id) to libraryManager.installedLibraries()
+                            try {
+                                val (result, installed) = withContext(Dispatchers.IO) {
+                                    libraryManager.installOnline(id) to libraryManager.installedLibraries()
+                                }
+                                installedLibraries = installed
+                                libraryStatus = result.message
+                                report(result.message, if (result.success) "PASS" else "ERROR")
+                            } catch (error: Exception) {
+                                libraryStatus = "Online install failed: ${error.message}"
+                                report(libraryStatus, "ERROR")
+                            } finally {
+                                libraryBusy = false
                             }
-                            installedLibraries = installed
-                            libraryStatus = result.message
-                            report(result.message, if (result.success) "PASS" else "ERROR")
-                            libraryBusy = false
                         }
                     },
                     onUninstall = { id ->
@@ -1095,15 +1119,23 @@ private fun CH32StudioApp() {
                         } else {
                             libraryBusy = true
                             scope.launch {
-                                val (result, installed) = withContext(Dispatchers.IO) {
-                                    libraryManager.uninstall(id) to libraryManager.installedLibraries()
+                                try {
+                                    val (result, installed) = withContext(Dispatchers.IO) {
+                                        libraryManager.uninstall(id) to libraryManager.installedLibraries()
+                                    }
+                                    installedLibraries = installed
+                                    libraryStatus = result.message
+                                    if (result.success) {
+                                        firmwareReady = false
+                                        lastBuiltProject = null
+                                    }
+                                    report(result.message, if (result.success) "PASS" else "ERROR")
+                                } catch (error: Exception) {
+                                    libraryStatus = "Uninstall failed: ${error.message}"
+                                    report(libraryStatus, "ERROR")
+                                } finally {
+                                    libraryBusy = false
                                 }
-                                installedLibraries = installed
-                                libraryStatus = result.message
-                                firmwareReady = false
-                                lastBuiltProject = null
-                                report(result.message, if (result.success) "PASS" else "ERROR")
-                                libraryBusy = false
                             }
                         }
                     }
