@@ -106,6 +106,13 @@ project_path_tests = read("app/src/test/java/com/ch32studio/ProjectArchivePathTe
 assert "normalizeProjectArchiveEntryPath" in project_path_tests
 assert "rejectsAbsoluteAndTraversalPaths" in project_path_tests
 assert "permitsProjectMetadataFileButNotDirectory" in project_path_tests
+bounded_archive = read("app/src/main/java/in/ch32studio/BoundedInputStream.kt")
+assert "bytesRead >= maxBytes" in bounded_archive and "Input exceeds" in bounded_archive
+assert "BoundedInputStream(input, MAX_PROJECT_IMPORT_ARCHIVE_BYTES)" in workspace
+assert "BoundedInputStream(input, MAX_PACKAGE_ARCHIVE_BYTES)" in libraries
+bounded_archive_tests = read("app/src/test/java/com/ch32studio/BoundedInputStreamTest.kt")
+assert "rejectsFirstByteBeyondLimitForBulkReads" in bounded_archive_tests
+assert "skipCannotBypassTheLimit" in bounded_archive_tests
 assert "MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024" in workspace
 assert "contents.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES" in workspace
 assert "Project exceeds the 64 MiB portable archive limit" in workspace
