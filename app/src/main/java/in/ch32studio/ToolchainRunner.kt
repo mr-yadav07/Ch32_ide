@@ -206,6 +206,19 @@ class ToolchainRunner(context: Context) {
                 return Result(false, null, "Project main.c is not inside the source set.")
             }
 
+            // Bind the build to a stable input snapshot. If an editor, library
+            // install or toolchain replacement changes any input while the
+            // compiler is running, no flashable manifest will be issued.
+            val projectDigestAtStart = digestTree(listOf(projectRoot))
+            val libraryDigestAtStart = digestTree(safeLibraries)
+            val sdkDigestAtStart = digestTree(listOf(sdkRoot))
+            val runtimeRoot = File(toolchainRoot, "lib/clang-runtimes")
+            val runtimeDigestAtStart = digestTree(listOf(runtimeRoot))
+            val resourceRoot = File(toolchainRoot, "lib/clang/23")
+            val resourceDigestAtStart = digestTree(listOf(resourceRoot))
+            val nativeToolsDigestAtStart = nativeToolsDigest()
+            val studioFingerprintAtStart = studioFingerprint()
+
             val buildBase = File(appContext.filesDir, "build").canonicalFile
             val outputRoot = File(buildBase, projectName).canonicalFile
             if (outputRoot.parentFile != buildBase) {
@@ -363,10 +376,22 @@ class ToolchainRunner(context: Context) {
             val projectDigest = digestTree(listOf(projectRoot))
             val libraryDigest = digestTree(safeLibraries)
             val sdkDigest = digestTree(listOf(sdkRoot))
-            val runtimeRoot = File(toolchainRoot, "lib/clang-runtimes")
             val runtimeDigest = digestTree(listOf(runtimeRoot))
-            val resourceRoot = File(toolchainRoot, "lib/clang/23")
             val resourceDigest = digestTree(listOf(resourceRoot))
+            val currentToolsDigest = nativeToolsDigest()
+            val currentStudioFingerprint = studioFingerprint()
+            if (projectDigest != projectDigestAtStart ||
+                libraryDigest != libraryDigestAtStart ||
+                sdkDigest != sdkDigestAtStart ||
+                runtimeDigest != runtimeDigestAtStart ||
+                resourceDigest != resourceDigestAtStart ||
+                currentToolsDigest != nativeToolsDigestAtStart ||
+                currentStudioFingerprint != studioFingerprintAtStart
+            ) {
+                val message = "BUILD INVALIDATED: project, library or toolchain inputs changed while compilation was running. No firmware manifest was created; build again."
+                publish("\\n$message\\n")
+                return Result(false, null, message)
+            }
             val manifest = File(outputRoot, ".ch32-build-manifest")
             val manifestContents =
                 "format=5\n" +
