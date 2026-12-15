@@ -76,7 +76,7 @@ jobs:
           fi
           changed="$(git diff --name-only HEAD^ HEAD)"
           printf '%s\n' "$changed"
-          if grep -Eq '^(tools/|app/|.github/workflows/android-toolchain-build.yml|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/|library-registry/)' <<< "$changed"; then
+          if grep -Eq '^(tools/build-android-ch32-toolchain\\.sh|tools/build-android-host-probe\\.sh|tools/test-ch32rv-toolchain\\.sh|app/|.github/workflows/android-toolchain-build.yml|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/|library-registry/)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -87,7 +87,7 @@ jobs:
     if: needs.detect-toolchain-changes.outputs.run == 'true'
     concurrency:
       group: ch32-android-toolchain-${{ github.event.pull_request.head.ref || github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
