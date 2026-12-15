@@ -191,7 +191,7 @@ private fun CH32StudioApp() {
                 serialSession = null
                 serialDeviceId = null
                 serialStatus = "USB device disconnected."
-                serialLog = (serialLog + "\\n[USB device disconnected]\\n").takeLast(40000)
+                serialLog = (serialLog + "\n[USB device disconnected]\n").takeLast(40000)
                 if (identifiedDevice?.deviceId == deviceId) {
                     identifiedDevice = null
                     identifiedTarget = null
