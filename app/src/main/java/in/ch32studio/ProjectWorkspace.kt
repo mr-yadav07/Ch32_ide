@@ -122,6 +122,9 @@ int main(void) {
         }
         require(file.parentFile?.isDirectory == true) { "Parent folder does not exist." }
         require(file.exists().not() || file.isFile) { "A folder already exists at this path." }
+        require(contents.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES) {
+            "File exceeds the 2 MiB built-in editor limit."
+        }
         return writeAtomic(file, contents)
     }
 
@@ -167,8 +170,24 @@ int main(void) {
     /** Export the complete project folder into a portable ZIP archive. */
     fun exportProject(project: String, output: OutputStream) {
         val base = projectDirectory(project)
+        val children = base.walkTopDown().toList()
+        val exportFiles = children.filter { entry ->
+            entry.isFile && !entry.name.endsWith(".tmp") && !entry.name.startsWith(".staging-")
+        }
+        require(exportFiles.size <= MAX_PROJECT_IMPORT_FILES) {
+            "Project has too many files to export as a portable CH32 Studio archive."
+        }
+        var totalBytes = 0L
+        for (file in exportFiles) {
+            require(file.length() <= MAX_PROJECT_IMPORT_FILE_BYTES) {
+                "Project file is too large for portable export: ${file.relativeTo(base).path}"
+            }
+            totalBytes += file.length()
+            require(totalBytes <= MAX_PROJECT_IMPORT_BYTES) {
+                "Project exceeds the 64 MiB portable archive limit. Remove files or export them separately."
+            }
+        }
         ZipOutputStream(output.buffered()).use { zip ->
-            val children = base.walkTopDown().toList()
             for (entry in children) {
                 if (entry == base) continue
                 if (entry.isFile && (entry.name.endsWith(".tmp") || entry.name.startsWith(".staging-"))) continue
