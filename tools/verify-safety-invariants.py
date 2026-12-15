@@ -55,6 +55,8 @@ for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
     assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
     assert f'fields["{digest_key}"]' in runner, f"Build verification does not check {digest_key}."
 assert 'atomicWrite(manifest, manifestContents)' in runner, "Build manifest must be written atomically."
+assert '"studio_fingerprint=${studioFingerprint()}\\n" +' in runner, "Manifest must be tied to the installed CH32 Studio build."
+assert 'fields["studio_fingerprint"] != studioFingerprint()' in runner, "App updates must invalidate stale firmware."
 assert "BUILD CANCELLED before manifest creation." in runner
 assert "BUILD CANCELLED before build finalization." in runner
 assert "prepareBuild()" in runner and "fun cancelBuild()" in runner, "Cancelable build lifecycle is missing."
