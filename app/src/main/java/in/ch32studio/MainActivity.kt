@@ -1184,6 +1184,11 @@ private fun CH32StudioApp() {
                     TextButton(onClick = {
                         val created = runCatching { store.createFolder(projectName, newEntryPath.trim()) }.getOrDefault(false)
                         projectEntries = store.listEntries(projectName)
+                        if (created) {
+                            firmwareReady = false
+                            lastBuiltProject = null
+                            buildArtifacts = emptyList()
+                        }
                         report(if (created) "Created folder ${newEntryPath.trim()}." else "Could not create folder. Check the path and parent folder.",
                             if (created) "PASS" else "ERROR")
                         createFolderDialog = false
