@@ -87,6 +87,8 @@ private fun CH32StudioApp() {
     var tab by remember { mutableStateOf(StudioTab.EDITOR) }
     var projectNames by remember { mutableStateOf(store.listProjects()) }
     var projectName by remember { mutableStateOf(store.ensureDefaultProject()) }
+    val initialMainSource = remember { store.readMainSource(projectName) }
+    var sourceLoadValid by remember { mutableStateOf(initialMainSource.isSuccess) }
     var projectMenu by remember { mutableStateOf(false) }
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
@@ -104,7 +106,7 @@ private fun CH32StudioApp() {
     fun persistEditorFile(project: String, path: String, contents: String): Boolean =
         synchronized(autosaveLock) { store.writeFile(project, path, contents) }
     var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
-    var source by remember { mutableStateOf(store.loadSource(projectName)) }
+    var source by remember { mutableStateOf(initialMainSource.getOrDefault("")) }
     var createFileDialog by remember { mutableStateOf(false) }
     var createFolderDialog by remember { mutableStateOf(false) }
     var renameFileDialog by remember { mutableStateOf(false) }
@@ -142,8 +144,8 @@ private fun CH32StudioApp() {
 
     // Persist editor changes automatically after a short idle window. Writes are
     // serialized so an older cancelled debounce cannot overwrite newer edits.
-    LaunchedEffect(projectName, activeFilePath, source, building, flashing) {
-        if (building || flashing) return@LaunchedEffect
+    LaunchedEffect(projectName, activeFilePath, source, sourceLoadValid, building, flashing) {
+        if (!sourceLoadValid || building || flashing) return@LaunchedEffect
         val saveProject = projectName
         val savePath = activeFilePath
         val saveContents = source
@@ -332,7 +334,10 @@ private fun CH32StudioApp() {
                     activeFilePath = "main.c"
                     selectedEntryPath = "main.c"
                     projectEntries = store.listEntries(importedName)
-                    source = store.loadSource(importedName)
+                    val loadedSource = store.readMainSource(importedName)
+                    source = loadedSource.getOrDefault("")
+                    sourceLoadValid = loadedSource.isSuccess
+                    saveStatus = if (sourceLoadValid) "Saved" else "Imported project source is unavailable; autosave disabled"
                     firmwareReady = false
                     lastBuiltProject = null
                     report("Imported project '$importedName'.", "PASS")
@@ -548,6 +553,8 @@ private fun CH32StudioApp() {
                                         selectedEntryPath = entry.path
                                         activeFilePath = entry.path
                                         source = it
+                                        sourceLoadValid = true
+                                        saveStatus = "Saved"
                                         report("Opened ${entry.path}.", "INFO")
                                     }
                                     .onFailure { report("Could not open ${entry.path}: ${it.message}", "ERROR") }
@@ -559,6 +566,7 @@ private fun CH32StudioApp() {
                     onRenameFile = { newEntryPath = selectedEntryPath; renameFileDialog = true },
                     onDeleteFile = { deleteFileDialog = true },
                     source = source,
+                    sourceLoadValid = sourceLoadValid,
                     onSourceChange = {
                         source = it
                         saveStatus = "Unsaved"
@@ -577,7 +585,7 @@ private fun CH32StudioApp() {
                     targetIdentified = McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported == true && identifiedTarget != null,
                     flashing = flashing,
                     onSelectProject = { name ->
-                        val currentSaved = runCatching {
+                        val currentSaved = !sourceLoadValid || runCatching {
                             persistEditorFile(projectName, activeFilePath, source)
                         }.getOrDefault(false)
                         if (!currentSaved) {
@@ -587,7 +595,10 @@ private fun CH32StudioApp() {
                             activeFilePath = "main.c"
                             selectedEntryPath = "main.c"
                             projectEntries = store.listEntries(name)
-                            source = store.loadSource(name)
+                            val loadedSource = store.readMainSource(name)
+                            source = loadedSource.getOrDefault("")
+                            sourceLoadValid = loadedSource.isSuccess
+                            saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
                             firmwareReady = runCatching {
                                 val config = store.buildConfiguration(name)
                                 val target = store.targetId(name)
@@ -601,7 +612,7 @@ private fun CH32StudioApp() {
                         }
                     },
                     onImportProject = {
-                        val saved = persistEditorFile(projectName, activeFilePath, source)
+                        val saved = !sourceLoadValid || persistEditorFile(projectName, activeFilePath, source)
                         if (saved) {
                             importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                         } else {
@@ -610,7 +621,7 @@ private fun CH32StudioApp() {
                     },
                     onExportProject = {
                         val exportingProject = projectName
-                        val saved = persistEditorFile(exportingProject, activeFilePath, source)
+                        val saved = !sourceLoadValid || persistEditorFile(exportingProject, activeFilePath, source)
                         if (saved) exportProjectLauncher.launch("$exportingProject.zip")
                         else report("Could not save $exportingProject/$activeFilePath. Project export cancelled.", "ERROR")
                     },
@@ -647,7 +658,11 @@ private fun CH32StudioApp() {
                     onExportHex = { exportHexLauncher.launch("firmware.hex") },
                     onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
-                        if (!persistEditorFile(projectName, activeFilePath, source)) {
+                        if (!sourceLoadValid) {
+                            report("The active source file could not be loaded. Open a readable source file before building.", "ERROR")
+                        } else if (libraryBusy) {
+                            report("Wait for the library operation to finish before building.", "ERROR")
+                        } else if (!persistEditorFile(projectName, activeFilePath, source)) {
                             report("Could not save source before build.", "ERROR")
                         } else {
                             val buildProject = projectName
@@ -1272,7 +1287,10 @@ private fun CH32StudioApp() {
                                 activeFilePath = "main.c"
                                 selectedEntryPath = "main.c"
                                 projectEntries = store.listEntries(created)
-                                source = store.loadSource(created)
+                                val loadedSource = store.readMainSource(created)
+                                source = loadedSource.getOrDefault("")
+                                sourceLoadValid = loadedSource.isSuccess
+                                saveStatus = if (sourceLoadValid) "Saved" else "New project source could not be loaded"
                                 firmwareReady = false
                                 lastBuiltProject = null
                                 report("Created project '$created'.", "PASS")
@@ -1312,6 +1330,7 @@ private fun EditorScreen(
     onBuildSettings: () -> Unit,
     onCancelBuild: () -> Unit,
     source: String,
+    sourceLoadValid: Boolean,
     onSourceChange: (String) -> Unit,
     output: String,
     outputStatus: String,
@@ -1341,7 +1360,8 @@ private fun EditorScreen(
 ) {
     val consoleScrollState = rememberScrollState()
     val workspaceActionsEnabled = !building && !flashing && !saving
-    val buildActionEnabled = workspaceActionsEnabled && !libraryBusy
+    val buildActionEnabled = workspaceActionsEnabled && !libraryBusy && sourceLoadValid
+    val saveActionEnabled = workspaceActionsEnabled && sourceLoadValid
     var selectedPanel by remember { mutableStateOf(0) }
     var targetMenuExpanded by remember { mutableStateOf(false) }
     var projectActionsExpanded by remember { mutableStateOf(false) }
@@ -1455,10 +1475,10 @@ private fun EditorScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onSave, enabled = workspaceActionsEnabled) { Text(if (saving) "Saving…" else "Save") }
+            TextButton(onClick = onSave, enabled = saveActionEnabled) { Text(if (saving) "Saving…" else "Save") }
             TextButton(onClick = onImport, enabled = workspaceActionsEnabled) { Text("Open source") }
-            TextButton(onClick = onExport, enabled = workspaceActionsEnabled) { Text("Export source") }
-            TextButton(onClick = onCopySource, enabled = !flashing) { Text("Copy code") }
+            TextButton(onClick = onExport, enabled = saveActionEnabled) { Text("Export source") }
+            TextButton(onClick = onCopySource, enabled = sourceLoadValid && !flashing) { Text("Copy code") }
             Text(
                 "$saveStatus • App-wide libraries are resolved automatically when compatible with this MCU.",
                 style = MaterialTheme.typography.labelSmall,
@@ -1489,12 +1509,17 @@ private fun EditorScreen(
                 OutlinedTextField(
                     value = source,
                     onValueChange = onSourceChange,
-                    enabled = !building && !flashing && !libraryBusy,
+                    enabled = sourceLoadValid && !building && !flashing && !libraryBusy,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     label = { Text(activeFilePath) },
                     placeholder = { Text("Write firmware code…") },
-                    supportingText = { Text("Saved locally in this project. Libraries are installed once for the whole app.") }
+                    supportingText = {
+                        Text(
+                            if (sourceLoadValid) "Saved locally in this project. Libraries are installed once for the whole app."
+                            else "This file could not be loaded (possibly over the 2 MiB editor limit). Use Open source to replace it, or export the project ZIP to preserve the original."
+                        )
+                    }
                 )
             }
             1 -> {
