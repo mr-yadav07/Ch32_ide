@@ -45,7 +45,8 @@ class ProjectWorkspace(context: Context) {
 
     fun ensureDefaultProject(): String {
         listProjects().firstOrNull()?.let { return it }
-        return createProject("CH32V003_Project", McuTargetProfiles.DEFAULT_ID) ?: "CH32V003_Project"
+        return createProject("CH32V003_Project", McuTargetProfiles.DEFAULT_ID)
+            ?: error("Could not create the default project. Check available app storage and try again.")
     }
 
     fun createProject(rawName: String, targetId: String = McuTargetProfiles.DEFAULT_ID): String? {
