@@ -57,6 +57,12 @@ for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
 assert 'atomicWrite(manifest, manifestContents)' in runner, "Build manifest must be written atomically."
 assert '"studio_fingerprint=${studioFingerprint()}\\n" +' in runner, "Manifest must be tied to the installed CH32 Studio build."
 assert 'fields["studio_fingerprint"] != studioFingerprint()' in runner, "App updates must invalidate stale firmware."
+assert "projectDigestAtStart = digestTree(listOf(projectRoot))" in runner
+assert "libraryDigestAtStart = digestTree(safeLibraries)" in runner
+assert "sdkDigestAtStart = digestTree(listOf(sdkRoot))" in runner
+assert "resourceDigestAtStart = digestTree(listOf(resourceRoot))" in runner
+assert "currentToolsDigest != nativeToolsDigestAtStart" in runner
+assert "BUILD INVALIDATED:" in runner, "Build inputs must not change while compilation is running."
 assert "BUILD CANCELLED before manifest creation." in runner
 assert "BUILD CANCELLED before build finalization." in runner
 assert "prepareBuild()" in runner and "fun cancelBuild()" in runner, "Cancelable build lifecycle is missing."
