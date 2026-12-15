@@ -511,24 +511,43 @@ private fun CH32StudioApp() {
                     targetIdentified = McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported == true && identifiedTarget != null,
                     flashing = flashing,
                     onSelectProject = { name ->
-                        projectName = name
-                        activeFilePath = "main.c"
-                        selectedEntryPath = "main.c"
-                        projectEntries = store.listEntries(name)
-                        source = store.loadSource(name)
-                        firmwareReady = runCatching {
-                            val config = store.buildConfiguration(name)
-                            val target = store.targetId(name)
-                            val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
-                            toolchain.verifyBuiltFirmware(name, store.projectDirectory(name), roots, target, config).success
+                        val currentSaved = runCatching {
+                            store.writeFile(projectName, activeFilePath, source)
                         }.getOrDefault(false)
-                        lastBuiltProject = name.takeIf { firmwareReady }
-                        projectMenu = false
-                        buildArtifacts = emptyList()
-                        report("Opened project '$name'.", "INFO")
+                        if (!currentSaved) {
+                            report("Could not save $projectName/$activeFilePath. Project switch cancelled to protect your edits.", "ERROR")
+                        } else {
+                            projectName = name
+                            activeFilePath = "main.c"
+                            selectedEntryPath = "main.c"
+                            projectEntries = store.listEntries(name)
+                            source = store.loadSource(name)
+                            firmwareReady = runCatching {
+                                val config = store.buildConfiguration(name)
+                                val target = store.targetId(name)
+                                val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
+                                toolchain.verifyBuiltFirmware(name, store.projectDirectory(name), roots, target, config).success
+                            }.getOrDefault(false)
+                            lastBuiltProject = name.takeIf { firmwareReady }
+                            projectMenu = false
+                            buildArtifacts = emptyList()
+                            report("Opened project '$name'.", "INFO")
+                        }
                     },
-                    onImportProject = { importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                    onExportProject = { exportProjectLauncher.launch("$projectName.zip") },
+                    onImportProject = {
+                        val saved = store.writeFile(projectName, activeFilePath, source)
+                        if (saved) {
+                            importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                        } else {
+                            report("Could not save the current file. Project import cancelled to protect your edits.", "ERROR")
+                        }
+                    },
+                    onExportProject = {
+                        val exportingProject = projectName
+                        val saved = store.writeFile(exportingProject, activeFilePath, source)
+                        if (saved) exportProjectLauncher.launch("$exportingProject.zip")
+                        else report("Could not save $exportingProject/$activeFilePath. Project export cancelled.", "ERROR")
+                    },
                     onBuildSettings = { openBuildSettings() },
                     onCancelBuild = { toolchain.cancelBuild() },
                     onNewProject = {
