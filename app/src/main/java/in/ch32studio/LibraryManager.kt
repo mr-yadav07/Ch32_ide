@@ -110,12 +110,6 @@ internal fun compareLibraryVersions(left: String, right: String): Int {
     return 0
 }
 
-private fun packageRoot(id: String, version: String): File =
-    File(File(root, id), version).canonicalFile.also {
-        require(it.toPath().startsWith(root.canonicalFile.toPath())) { "Package path escapes library storage." }
-    }
-
-
 /**
  * Offline-first library manager.
  *
@@ -473,6 +467,11 @@ class LibraryManager(context: Context) {
 
     private fun compareVersions(left: String, right: String): Int =
         compareLibraryVersions(left, right)
+
+    private fun packageRoot(id: String, version: String): File =
+        File(File(root, id), version).canonicalFile.also {
+            require(it.toPath().startsWith(root.canonicalFile.toPath())) { "Package path escapes library storage." }
+        }
 
     private fun safePackagePath(base: File, relative: String): File {
         validateRelativePath(relative)
