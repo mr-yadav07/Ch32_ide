@@ -251,13 +251,13 @@ private fun CH32StudioApp() {
 
     // Persist editor changes automatically after a short idle window. Writes are
     // serialized so an older cancelled debounce cannot overwrite newer edits.
-    LaunchedEffect(projectName, activeFilePath, source, sourceLoadValid, building, flashing) {
-        if (!sourceLoadValid || building || flashing) return@LaunchedEffect
+    LaunchedEffect(projectName, activeFilePath, source, sourceLoadValid, building, flashing, saving) {
+        if (!sourceLoadValid || building || flashing || saving) return@LaunchedEffect
         val saveProject = projectName
         val savePath = activeFilePath
         val saveContents = source
         delay(650)
-        if (projectName != saveProject || activeFilePath != savePath || source != saveContents || building || flashing) {
+        if (projectName != saveProject || activeFilePath != savePath || source != saveContents || building || flashing || saving) {
             return@LaunchedEffect
         }
         val saved = withContext(Dispatchers.IO) {
@@ -704,21 +704,36 @@ private fun CH32StudioApp() {
                     onSelectEntry = { entry ->
                         if (entry.isDirectory) {
                             selectedEntryPath = entry.path
-                        } else {
-                            val saved = !sourceLoadValid || runCatching { persistEditorFile(projectName, activeFilePath, source) }.getOrDefault(false)
-                            if (!saved) {
-                                report("Could not save the current file before switching.", "ERROR")
-                            } else {
-                                runCatching { store.readFile(projectName, entry.path) }
-                                    .onSuccess {
+                        } else if (!saving && !building && !flashing) {
+                            val currentProject = projectName
+                            val currentPath = activeFilePath
+                            val currentSource = source
+                            val currentSourceValid = sourceLoadValid
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val opened = withContext(Dispatchers.IO) {
+                                        val saved = !currentSourceValid ||
+                                            runCatching { persistEditorFile(currentProject, currentPath, currentSource) }.getOrDefault(false)
+                                        if (!saved) null else store.readFile(currentProject, entry.path)
+                                    }
+                                    if (opened == null) {
+                                        report("Could not save the current file before switching.", "ERROR")
+                                    } else if (projectName == currentProject) {
                                         selectedEntryPath = entry.path
                                         activeFilePath = entry.path
-                                        source = it
+                                        source = opened
                                         sourceLoadValid = true
                                         saveStatus = "Saved"
                                         report("Opened ${entry.path}.", "INFO")
                                     }
-                                    .onFailure { report("Could not open ${entry.path}: ${it.message}", "ERROR") }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    report("Could not open ${entry.path}: ${error.message}", "ERROR")
+                                } finally {
+                                    saving = false
+                                }
                             }
                         }
                     },
@@ -747,40 +762,95 @@ private fun CH32StudioApp() {
                     targetIdentified = McuTargetProfiles.find(selectedTargetId)?.programmerSupported == true && identifiedTarget != null,
                     flashing = flashing,
                     onSelectProject = { name ->
-                        val currentSaved = !sourceLoadValid || runCatching {
-                            persistEditorFile(projectName, activeFilePath, source)
-                        }.getOrDefault(false)
-                        if (!currentSaved) {
-                            report("Could not save $projectName/$activeFilePath. Project switch cancelled to protect your edits.", "ERROR")
-                        } else {
-                            projectName = name
-                            activeFilePath = "main.c"
-                            selectedEntryPath = "main.c"
-                            projectEntries = store.listEntries(name)
-                            val loadedSource = store.readMainSource(name)
-                            source = loadedSource.getOrDefault("")
-                            sourceLoadValid = loadedSource.isSuccess
-                            saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            projectMenu = false
-                            buildArtifacts = emptyList()
-                            report("Opened project '$name'.", "INFO")
+                        if (!saving && !building && !flashing && name != projectName) {
+                            val currentProject = projectName
+                            val currentPath = activeFilePath
+                            val currentSource = source
+                            val currentSourceValid = sourceLoadValid
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val opened = withContext(Dispatchers.IO) {
+                                        val saved = !currentSourceValid ||
+                                            runCatching { persistEditorFile(currentProject, currentPath, currentSource) }.getOrDefault(false)
+                                        if (!saved) null else store.listEntries(name) to store.readMainSource(name)
+                                    }
+                                    if (opened == null) {
+                                        report("Could not save $currentProject/$currentPath. Project switch cancelled to protect your edits.", "ERROR")
+                                    } else {
+                                        projectName = name
+                                        activeFilePath = "main.c"
+                                        selectedEntryPath = "main.c"
+                                        projectEntries = opened.first
+                                        val loadedSource = opened.second
+                                        source = loadedSource.getOrDefault("")
+                                        sourceLoadValid = loadedSource.isSuccess
+                                        saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
+                                        firmwareReady = false
+                                        lastBuiltProject = null
+                                        projectMenu = false
+                                        buildArtifacts = emptyList()
+                                        report("Opened project '$name'.", "INFO")
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    report("Could not open project '$name': ${error.message}", "ERROR")
+                                } finally {
+                                    saving = false
+                                }
+                            }
                         }
                     },
                     onImportProject = {
-                        val saved = !sourceLoadValid || persistEditorFile(projectName, activeFilePath, source)
-                        if (saved) {
-                            importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                        } else {
-                            report("Could not save the current file. Project import cancelled to protect your edits.", "ERROR")
+                        if (!saving && !building && !flashing) {
+                            val exportingProject = projectName
+                            val exportingPath = activeFilePath
+                            val exportingSource = source
+                            val sourceValid = sourceLoadValid
+                            saving = true
+                            scope.launch {
+                                val saved = try {
+                                    withContext(Dispatchers.IO) {
+                                        !sourceValid || runCatching {
+                                            persistEditorFile(exportingProject, exportingPath, exportingSource)
+                                        }.getOrDefault(false)
+                                    }
+                                } finally {
+                                    saving = false
+                                }
+                                if (saved && projectName == exportingProject) {
+                                    importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                } else if (!saved) {
+                                    report("Could not save the current file. Project import cancelled to protect your edits.", "ERROR")
+                                }
+                            }
                         }
                     },
                     onExportProject = {
-                        val exportingProject = projectName
-                        val saved = !sourceLoadValid || persistEditorFile(exportingProject, activeFilePath, source)
-                        if (saved) exportProjectLauncher.launch("$exportingProject.zip")
-                        else report("Could not save $exportingProject/$activeFilePath. Project export cancelled.", "ERROR")
+                        if (!saving && !building && !flashing) {
+                            val exportingProject = projectName
+                            val exportingPath = activeFilePath
+                            val exportingSource = source
+                            val sourceValid = sourceLoadValid
+                            saving = true
+                            scope.launch {
+                                val saved = try {
+                                    withContext(Dispatchers.IO) {
+                                        !sourceValid || runCatching {
+                                            persistEditorFile(exportingProject, exportingPath, exportingSource)
+                                        }.getOrDefault(false)
+                                    }
+                                } finally {
+                                    saving = false
+                                }
+                                if (saved && projectName == exportingProject) {
+                                    exportProjectLauncher.launch("$exportingProject.zip")
+                                } else if (!saved) {
+                                    report("Could not save $exportingProject/$exportingPath. Project export cancelled.", "ERROR")
+                                }
+                            }
+                        }
                     },
                     onBuildSettings = { openBuildSettings() },
                     onCancelBuild = { toolchain.cancelBuild() },
@@ -790,7 +860,31 @@ private fun CH32StudioApp() {
                             ?: McuTargetProfiles.DEFAULT_ID
                         newProjectDialog = true
                     },
-                    onImport = { importSourceLauncher.launch(arrayOf("text/*", "application/octet-stream")) },
+                    onImport = {
+                        if (!saving && !building && !flashing) {
+                            val importProject = projectName
+                            val importPath = activeFilePath
+                            val importContents = source
+                            val sourceValid = sourceLoadValid
+                            saving = true
+                            scope.launch {
+                                val saved = try {
+                                    withContext(Dispatchers.IO) {
+                                        !sourceValid || runCatching {
+                                            persistEditorFile(importProject, importPath, importContents)
+                                        }.getOrDefault(false)
+                                    }
+                                } finally {
+                                    saving = false
+                                }
+                                if (saved && projectName == importProject && activeFilePath == importPath) {
+                                    importSourceLauncher.launch(arrayOf("text/*", "application/octet-stream"))
+                                } else if (!saved) {
+                                    report("Could not save the current file before importing another source.", "ERROR")
+                                }
+                            }
+                        }
+                    },
                     onSave = {
                         saving = true
                         scope.launch {
