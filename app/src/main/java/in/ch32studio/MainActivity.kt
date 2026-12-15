@@ -534,7 +534,7 @@ private fun CH32StudioApp() {
                     NavigationBarItem(
                         selected = tab == StudioTab.EDITOR,
                         onClick = { tab = StudioTab.EDITOR },
-                        enabled = !building && !flashing,
+                        enabled = !building && !flashing && !flashConfirmation,
                         icon = { Icon(Icons.Default.Code, contentDescription = "Editor") },
                         label = { Text("Editor") }
                     )
@@ -1110,7 +1110,7 @@ private fun CH32StudioApp() {
                             "The app will refuse mismatched or protected targets, then read back and compare the firmware.\n\n" +
                             "Target: ${targetSnapshot?.partName ?: "not identified"}\n" +
                             "Chip ID: 0x${targetSnapshot?.chipId?.toString(16)?.padStart(8, '0') ?: "unknown"}\n" +
-                            "Project: $projectName"
+                            "Project: $projectSnapshot"
                     )
                 },
                 confirmButton = {
@@ -1119,9 +1119,7 @@ private fun CH32StudioApp() {
                         onClick = {
                             val device = deviceSnapshot
                             val target = targetSnapshot
-                            val projectSnapshot = projectName
-                            val sourceSnapshot = source
-                            if (device != null && target != null) {
+                            if (device != null && target != null && projectSnapshot == projectName) {
                                 flashConfirmation = false
                                 flashing = true
                                 scope.launch {
@@ -1434,7 +1432,7 @@ private fun EditorScreen(
     onExportOutput: () -> Unit
 ) {
     val consoleScrollState = rememberScrollState()
-    val workspaceActionsEnabled = !building && !flashing && !saving
+    val workspaceActionsEnabled = !building && !flashing && !saving && !flashConfirmation
     val buildActionEnabled = workspaceActionsEnabled && !libraryBusy && sourceLoadValid
     val saveActionEnabled = workspaceActionsEnabled && sourceLoadValid
     var selectedPanel by remember { mutableStateOf(0) }
@@ -2002,9 +2000,11 @@ private fun SerialMonitorCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                AssistChip(
-                    onClick = {},
-                    label = { Text(if (connected) "LIVE" else if (connecting) "OPENING" else "OFFLINE") }
+                Text(
+                    if (connected) "LIVE" else if (connecting) "OPENING" else "OFFLINE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (connected) MaterialTheme.colorScheme.tertiary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
