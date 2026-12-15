@@ -1733,7 +1733,7 @@ private fun EditorScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(onClick = onSave, enabled = saveActionEnabled) { Text(if (saving) "Saving…" else "Save") }
-            TextButton(onClick = onImport, enabled = workspaceActionsEnabled) { Text("Open source") }
+            TextButton(onClick = onImport, enabled = workspaceActionsEnabled && projectNames.isNotEmpty()) { Text("Open source") }
             TextButton(onClick = onExport, enabled = saveActionEnabled) { Text("Export source") }
             TextButton(onClick = onCopySource, enabled = sourceLoadValid && !flashing) { Text("Copy code") }
             Text(
