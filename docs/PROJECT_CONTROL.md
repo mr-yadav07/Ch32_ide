@@ -19,21 +19,21 @@ A class, selector item, static guard, successful Kotlin compile or APK artifact 
 - Repository: `mr-yadav07/Ch32_ide`
 - PR: [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6), open draft.
 - Branch: `audit/deep-completion`
-- Current branch head at this documentation update: `37d0ae83522080d336bb695ddf515604c705ed9e` (documentation-only after the code checkpoint).
-- Latest code-bearing checkpoint: `6348dd98e508e46168190aab37e6c581744513f8`.
+- Current branch head at this documentation update: `4d51dd90be97930b54253a940e9b136caa55d642` (notice/documentation-only after CI workflow changes).
+- Latest application source checkpoint: `f80b5528ca0fa1f9e572e2772148242106e5537f`.
+- Latest compiler workflow source/config checkpoint: `7c4a593314eb6a2c49a9f53c6bb9518f33be2d6f`.
 - Base: `feature/global-libraries-mcu-ui` @ `71395501eba1072193182a196d49cdf7ec724c9c`.
 - Only build- and flash-enabled target: **CH32V003F4P6**.
 - Project languages currently wired into build: C and assembly (.c/.s); do not claim C++ support.
 
-## CI evidence
+## Current CI evidence
 
-- Earlier code checkpoint `32b37856ad8a2ef891f480720a358dbf61aa2a57`: static guard, JVM tests, Android ARM64 host-probe build and debug APK passed. Artifact [16887576706](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49555783395), 16,203,362 bytes, SHA-256 `175b2de6d319f48071a8cda962bfbd49d22a4fca95483950d1519a2df2771b35`. This artifact predates the bounded raw ZIP-input stream and its new tests; do not call it the latest APK.
-- Latest code checkpoint `6348dd98e508e46168190aab37e6c581744513f8`:
-  - Static safety guard passed at workflow start.
-  - Android debug workflow [49556448499](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49556448499) was running NDK setup at last check.
-  - PR Android workflow [49556459288](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49556459288) was in progress.
-  - Compiler-enabled APK workflow [49556459252](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49556459252) was in progress.
-- Re-fetch these runs and confirm all unit-test, APK build, compiler/runtime inspection and artifact steps before marking this checkpoint CI-verified.
+At the latest code/workflow checkpoint:
+- Compiler preflight job passed; it detected compiler-affecting changes and started the native build.
+- Android PR workflow [49558268410](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49558268410) was in progress at last check.
+- Compiler-enabled APK workflow [49558268292](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49558268292) was in progress at last check.
+- Earlier code checkpoint `32b37856ad8a2ef891f480720a358dbf61aa2a57`: static guard, JVM tests, Android ARM64 host-probe build and debug APK passed. Artifact [16887576706](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49555783395), 16,203,362 bytes, SHA-256 `175b2de6d319f48071a8cda962bfbd49d22a4fca95483950d1519a2df2771b35`. It predates later raw ZIP-input, editor lifecycle and compiler workflow changes; do not call it the latest APK.
+- Re-fetch current workflow jobs and artifacts. Do not count a compiler-enabled APK as passed until compiler/runtime inspection and artifact upload succeed.
 
 ## Evidence labels
 
@@ -41,7 +41,7 @@ A class, selector item, static guard, successful Kotlin compile or APK artifact 
 - **Unit-tested:** relevant tests pass on the stated SHA.
 - **CI-verified:** named workflow passes on the exact SHA.
 - **APK-produced:** artifact exists; not a phone test.
-- **Device-tested:** the user confirms the named APK was installed and the workflow exercised on a named phone.
+- **Device-tested:** user confirms the named APK was installed and workflows exercised on a named phone.
 - **Hardware-validated:** physical probe/MCU/peripheral behaviour was tested.
 - **Release-ready:** signed release, clean install, lifecycle, regression, licence and checksum gates pass.
 
@@ -70,18 +70,19 @@ Historical details belong in Git history/PRs, not in the active plan.
 **Implemented fixes in this audit series:**
 - USB UI state uses the repository's `DeviceInfo` model.
 - Editor save/import, USB scan/identify, serial connect and library actions clean up busy state after errors/cancellation.
-- Project switch, file open/create/rename/delete, project create/import/export and library pin scans are moved off the UI thread where touched.
-- Autosave pauses while explicit workspace operations are active.
-- Project import result preparation fails safely if metadata/tree/source loading fails.
-- Project and library ZIP imports cap raw compressed input as well as expanded entries; total entry count includes directories; paths are normalized and duplicate/unsafe paths rejected.
+- Project switch, file open/create/rename/delete, project create/import/export and library pin scans run on IO where touched.
+- Autosave pauses during explicit workspace operations; creating a new file saves the previous editor file first.
+- Stale firmware-freshness checks cannot overwrite a completed build result.
+- Native compiler processes are terminated when the owning app workspace is disposed.
+- Project import fails safely on metadata/tree/source read errors.
+- Project and library ZIP imports cap raw compressed input separately from expanded entries; directory entries count toward total limits; duplicate and unsafe paths are rejected.
 - JVM tests cover project archive paths, library archive paths and bounded raw input streams.
-- Library search includes catalogue version.
 - Compiler self-check and project build are mutually exclusive to prevent shared compiler/runtime installation/process races.
-- Compiler-enabled workflow validates PRs targeting the integration branch; static guards verify the trigger contract.
-- Workspace/library guide is reconciled with current limits and implementation.
+- Compiler workflow uses a latest-commit preflight so docs-only PR commits do not cancel/rebuild the expensive native toolchain.
+- Workspace/library guide and third-party notices were reconciled with actual source packaging behaviour.
 
 **Still required for P0:**
-- Finish remaining MainActivity dialog dismissal, document-picker, startup/lifecycle and accessibility sweep.
+- Finish remaining MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility sweep.
 - Add adversarial end-to-end project ZIP import/export tests and library dependency/rollback/corrupt-package tests.
 - Add build-manifest freshness, cancellation and input-mutation tests where logic can be extracted from Android services.
 - Finish compiler-enabled APK workflow on the latest code SHA and inspect compiler/runtime packaging.
