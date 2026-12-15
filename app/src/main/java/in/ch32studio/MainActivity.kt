@@ -108,6 +108,14 @@ private fun CH32StudioApp() {
     val serialTransport = remember { WchLinkSerialTransport(usb) }
     val scope = rememberCoroutineScope()
 
+    DisposableEffect(toolchain) {
+        onDispose {
+            // Do not leave a native compiler process running after the activity
+            // that owns this workspace is destroyed or recreated.
+            toolchain.cancelBuild()
+        }
+    }
+
     var serialSession by remember { mutableStateOf<WchLinkSerialTransport.Session?>(null) }
     var serialDeviceId by remember { mutableStateOf<Int?>(null) }
     var serialConnecting by remember { mutableStateOf(false) }
