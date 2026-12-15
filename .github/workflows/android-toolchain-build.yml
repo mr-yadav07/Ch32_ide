@@ -15,14 +15,10 @@ on:
       - 'toolchain/ch32v003/**'
       - 'toolchain/probe/**'
       - 'app/src/main/java/in/ch32studio/**'
+      - 'app/src/test/**'
       - 'app/src/main/assets/offline-libraries/**'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - 'docs/AUDIT_REPORT.md'
-      - 'docs/ROADMAP.md'
       - 'library-registry/**'
   workflow_dispatch:
 
@@ -90,6 +86,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run JVM unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build APK with integrated compiler
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify compiler and target runtime are in the APK
