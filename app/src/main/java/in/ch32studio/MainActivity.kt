@@ -71,6 +71,13 @@ private fun extractBuildErrors(output: String): String {
 
 private data class BuildArtifact(val name: String, val sizeBytes: Long)
 
+private data class ImportedProjectState(
+    val name: String,
+    val projects: List<String>,
+    val entries: List<ProjectEntry>,
+    val mainSource: Result<String>
+)
+
 private data class StartupSnapshot(
     val toolchainStatus: String,
     val devices: List<android.hardware.usb.UsbDevice>,
@@ -361,7 +368,7 @@ private fun CH32StudioApp() {
                     } else {
                         saveStatus = "Imported source not saved (editor file limit or storage error)"
                     }
-                    projectEntries = store.listEntries(projectName)
+                            projectEntries = withContext(Dispatchers.IO) { store.listEntries(projectName) }
                     saving = false
                     report(
                         if (saved) "Imported source into project '$projectName/$activeFilePath'."
@@ -398,22 +405,30 @@ private fun CH32StudioApp() {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val importedName = withContext(Dispatchers.IO) {
+                val imported = withContext(Dispatchers.IO) {
                     runCatching {
                         val input = context.contentResolver.openInputStream(uri)
                             ?: error("Could not open the selected project ZIP.")
                         input.use { store.importProject(it) }
-                    }.getOrNull()
+                    }.getOrNull()?.let { name ->
+                        ImportedProjectState(
+                            name = name,
+                            projects = store.listProjects(),
+                            entries = store.listEntries(name),
+                            mainSource = store.readMainSource(name)
+                        )
+                    }
                 }
+                val importedName = imported?.name
                 if (importedName == null) {
                     report("Project ZIP import failed. Check that it is a valid CH32 Studio project archive containing main.c.", "ERROR")
                 } else {
-                    projectNames = store.listProjects()
+                    projectNames = imported.projects
                     projectName = importedName
                     activeFilePath = "main.c"
                     selectedEntryPath = "main.c"
-                    projectEntries = store.listEntries(importedName)
-                    val loadedSource = store.readMainSource(importedName)
+                    projectEntries = imported.entries
+                    val loadedSource = imported.mainSource
                     source = loadedSource.getOrDefault("")
                     sourceLoadValid = loadedSource.isSuccess
                     saveStatus = if (sourceLoadValid) "Saved" else "Imported project source is unavailable; autosave disabled"
@@ -456,7 +471,7 @@ private fun CH32StudioApp() {
                         input.use { libraryManager.importZip(it) }
                     }.getOrElse { LibraryActionResult(false, "Offline import failed: ${it.message}") }
                 }
-                installedLibraries = libraryManager.installedLibraries()
+                installedLibraries = withContext(Dispatchers.IO) { libraryManager.installedLibraries() }
                 libraryStatus = result.message
                 report(result.message, if (result.success) "PASS" else "ERROR")
                 if (result.success) {
@@ -1026,10 +1041,10 @@ private fun CH32StudioApp() {
                     onInstallOffline = { id ->
                         libraryBusy = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                libraryManager.installOffline(id)
+                            val (result, installed) = withContext(Dispatchers.IO) {
+                                libraryManager.installOffline(id) to libraryManager.installedLibraries()
                             }
-                            installedLibraries = libraryManager.installedLibraries()
+                            installedLibraries = installed
                             libraryStatus = result.message
                             report(result.message, if (result.success) "PASS" else "ERROR")
                             libraryBusy = false
@@ -1038,10 +1053,10 @@ private fun CH32StudioApp() {
                     onInstallOnline = { id ->
                         libraryBusy = true
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                libraryManager.installOnline(id)
+                            val (result, installed) = withContext(Dispatchers.IO) {
+                                libraryManager.installOnline(id) to libraryManager.installedLibraries()
                             }
-                            installedLibraries = libraryManager.installedLibraries()
+                            installedLibraries = installed
                             libraryStatus = result.message
                             report(result.message, if (result.success) "PASS" else "ERROR")
                             libraryBusy = false
@@ -1056,8 +1071,10 @@ private fun CH32StudioApp() {
                         } else {
                             libraryBusy = true
                             scope.launch {
-                                val result = withContext(Dispatchers.IO) { libraryManager.uninstall(id) }
-                                installedLibraries = libraryManager.installedLibraries()
+                                val (result, installed) = withContext(Dispatchers.IO) {
+                                    libraryManager.uninstall(id) to libraryManager.installedLibraries()
+                                }
+                                installedLibraries = installed
                                 libraryStatus = result.message
                                 firmwareReady = false
                                 lastBuiltProject = null
