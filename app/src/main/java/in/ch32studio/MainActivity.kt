@@ -827,6 +827,8 @@ private fun CH32StudioApp() {
                             report("The active source file could not be loaded. Open a readable source file before building.", "ERROR")
                         } else if (libraryBusy) {
                             report("Wait for the library operation to finish before building.", "ERROR")
+                        } else if (probeRunning) {
+                            report("Wait for the native toolchain check to finish before building.", "ERROR")
                         } else {
                             val buildProject = projectName
                             val buildFile = activeFilePath
@@ -949,7 +951,8 @@ private fun CH32StudioApp() {
                         }
                     },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
-                    onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") }
+                    onExportOutput = { exportLogLauncher.launch("ch32-studio-output.txt") },
+                    probeRunning = probeRunning
                 )
                 StudioTab.HARDWARE -> HardwareScreen(
                     modifier = Modifier.padding(padding),
@@ -970,26 +973,34 @@ private fun CH32StudioApp() {
                         serialConnecting = true
                         serialStatus = "Opening CDC-ACM serial port…"
                         scope.launch {
-                            val previousSession = serialSession
-                            serialSession = null
-                            serialDeviceId = null
-                            if (previousSession != null) {
-                                withContext(Dispatchers.IO) { runCatching { previousSession.close() } }
-                            }
-                            val opened = withContext(Dispatchers.IO) {
-                                runCatching { serialTransport.open(device, serialBaudRate) }
-                            }
-                            opened.onSuccess { session ->
-                                serialSession = session
-                                serialDeviceId = device.deviceId
-                                serialStatus = "Connected • $serialBaudRate baud • 8-N-1"
-                                serialLog = (serialLog + "\n[Connected: ${session.portDescription}]\n").takeLast(40000)
-                                report("Serial monitor connected to ${device.productName ?: device.deviceName}.", "PASS")
-                            }.onFailure { error ->
+                            try {
+                                val previousSession = serialSession
+                                serialSession = null
+                                serialDeviceId = null
+                                if (previousSession != null) {
+                                    withContext(Dispatchers.IO) { runCatching { previousSession.close() } }
+                                }
+                                val opened = withContext(Dispatchers.IO) {
+                                    runCatching { serialTransport.open(device, serialBaudRate) }
+                                }
+                                opened.onSuccess { session ->
+                                    serialSession = session
+                                    serialDeviceId = device.deviceId
+                                    serialStatus = "Connected • $serialBaudRate baud • 8-N-1"
+                                    serialLog = (serialLog + "\n[Connected: ${session.portDescription}]\n").takeLast(40000)
+                                    report("Serial monitor connected to ${device.productName ?: device.deviceName}.", "PASS")
+                                }.onFailure { error ->
+                                    serialStatus = "Serial connection failed: ${error.message}"
+                                    report(serialStatus, "ERROR")
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
                                 serialStatus = "Serial connection failed: ${error.message}"
                                 report(serialStatus, "ERROR")
+                            } finally {
+                                serialConnecting = false
                             }
-                            serialConnecting = false
                         }
                     },
                     onSerialDisconnect = {
@@ -1208,26 +1219,30 @@ private fun CH32StudioApp() {
                 StudioTab.TOOLS -> ToolsScreen(
                     modifier = Modifier.padding(padding),
                     status = toolchainStatus,
-                    running = probeRunning,
+                    running = probeRunning || building || flashing || startupLoading,
                     onCheck = {
-                        probeRunning = true
-                        scope.launch {
-                            try {
-                                toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
-                            } finally {
-                                probeRunning = false
+                        if (!probeRunning && !building && !flashing && !startupLoading) {
+                            probeRunning = true
+                            scope.launch {
+                                try {
+                                    toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
+                                } finally {
+                                    probeRunning = false
+                                }
                             }
                         }
                     },
                     onRun = {
-                        probeRunning = true
-                        scope.launch {
-                            try {
-                                val result = withContext(Dispatchers.IO) { toolchain.runHostProbe() }
-                                report(result.output, if (result.success) "PASS" else "ERROR")
-                                toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
-                            } finally {
-                                probeRunning = false
+                        if (!probeRunning && !building && !flashing && !startupLoading) {
+                            probeRunning = true
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) { toolchain.runHostProbe() }
+                                    report(result.output, if (result.success) "PASS" else "ERROR")
+                                    toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
+                                } finally {
+                                    probeRunning = false
+                                }
                             }
                         }
                     }
@@ -1613,10 +1628,11 @@ private fun EditorScreen(
     onCopyAllOutput: () -> Unit,
     onCopyErrors: () -> Unit,
     onClearOutput: () -> Unit,
-    onExportOutput: () -> Unit
+    onExportOutput: () -> Unit,
+    probeRunning: Boolean = false
 ) {
     val consoleScrollState = rememberScrollState()
-    val workspaceActionsEnabled = !building && !flashing && !saving && !flashConfirmation
+    val workspaceActionsEnabled = !building && !flashing && !saving && !flashConfirmation && !probeRunning
     val buildActionEnabled = workspaceActionsEnabled && !libraryBusy && sourceLoadValid
     val saveActionEnabled = workspaceActionsEnabled && sourceLoadValid
     var selectedPanel by remember { mutableStateOf(0) }
@@ -2329,7 +2345,7 @@ private fun ToolsScreen(
                     Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check package") }
+                    OutlinedButton(onClick = onCheck, enabled = !running, modifier = Modifier.weight(1f)) { Text("Check package") }
                     Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) {
                         Text(if (running) "Running…" else "Run test")
                     }
