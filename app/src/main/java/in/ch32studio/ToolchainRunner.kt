@@ -67,7 +67,8 @@ class ToolchainRunner(context: Context) {
             return Result(false, null, "Native tools are packaged, but CH32 compiler data is missing from this APK.")
         }
         val sdkReady = File(toolchainRoot, "sdk/ch32v003/include/ch32v00x.h").isFile &&
-            File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile
+            File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile &&
+            File(toolchainRoot, "lib/clang/23/include/stddef.h").isFile
         return Result(
             true,
             0,
@@ -364,10 +365,13 @@ class ToolchainRunner(context: Context) {
             val sdkDigest = digestTree(listOf(sdkRoot))
             val runtimeRoot = File(toolchainRoot, "lib/clang-runtimes")
             val runtimeDigest = digestTree(listOf(runtimeRoot))
+            val resourceRoot = File(toolchainRoot, "lib/clang/23")
+            val resourceDigest = digestTree(listOf(resourceRoot))
             val manifest = File(outputRoot, ".ch32-build-manifest")
             val manifestContents =
-                "format=4\n" +
+                "format=5\n" +
                     "target=$targetId\n" +
+                    "studio_fingerprint=${studioFingerprint()}\n" +
                     "flash_base=0x${targetProfile.flashBase.toString(16).padStart(8, '0')}\n" +
                     "project_sha256=$projectDigest\n" +
                     "libraries_sha256=$libraryDigest\n" +
@@ -375,6 +379,7 @@ class ToolchainRunner(context: Context) {
                     "backend_recipe_sha256=${backendRecipeDigest(targetId, buildConfig)}\n" +
                     "sdk_sha256=$sdkDigest\n" +
                     "runtime_sha256=$runtimeDigest\n" +
+                    "resource_sha256=$resourceDigest\n" +
                     "compiler_sha256=${sha256(clang)}\n" +
                     "tools_sha256=${nativeToolsDigest()}\n" +
                     "elf_sha256=${sha256(elf)}\n" +
@@ -450,9 +455,12 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "4" || fields["target"] != targetId ||
+            if (fields["format"] != "5" || fields["target"] != targetId ||
                 fields["flash_base"] != "0x${targetProfile.flashBase.toString(16).padStart(8, '0')}") {
                 return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
+            }
+            if (fields["studio_fingerprint"] != studioFingerprint()) {
+                return Result(false, null, "CH32 Studio app was updated after this build. Rebuild before flashing.")
             }
             if (fields["project_sha256"] != digestTree(listOf(projectRoot))) {
                 return Result(false, null, "Project files changed after the last successful build. Build again before flashing.")
@@ -468,6 +476,7 @@ class ToolchainRunner(context: Context) {
             }
             if (fields["sdk_sha256"] != digestTree(listOf(sdkRoot)) ||
                 fields["runtime_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))) ||
+                fields["resource_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang/23"))) ||
                 fields["compiler_sha256"] != sha256(clang) ||
                 fields["tools_sha256"] != nativeToolsDigest()) {
                 return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
@@ -485,6 +494,12 @@ class ToolchainRunner(context: Context) {
         } catch (error: Exception) {
             Result(false, null, "Firmware verification failed: ${error.message}")
         }
+    }
+
+    private fun studioFingerprint(): String {
+        val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        val identity = "${appContext.packageName}|${info.versionName.orEmpty()}|${info.versionCode}|${info.lastUpdateTime}"
+        return sha256(identity.toByteArray(Charsets.UTF_8))
     }
 
     private fun buildConfigDigest(config: ProjectBuildConfig): String {
@@ -586,8 +601,11 @@ class ToolchainRunner(context: Context) {
         return try {
             if (File(toolchainRoot, "SHA256SUMS").isFile &&
                 File(sdkRoot, "include/ch32v00x.h").isFile &&
+                File(toolchainRoot, "lib/clang/23/include/stddef.h").isFile &&
                 verifyChecksums(toolchainRoot).success
             ) {
+                val abandonedBackup = File(appContext.filesDir, "toolchain-backup")
+                if (abandonedBackup.exists()) abandonedBackup.deleteRecursively()
                 return Result(true, 0, "PASS: previously installed toolchain data passed SHA-256 verification.")
             }
             val manifest = "toolchain/SHA256SUMS"
@@ -604,19 +622,36 @@ class ToolchainRunner(context: Context) {
             }
             val sdkHeader = File(staging, "sdk/ch32v003/include/ch32v00x.h")
             val runtimeManifest = File(staging, "lib/clang-runtimes/multilib.yaml")
-            if (!sdkHeader.isFile || !runtimeManifest.isFile) {
+            val resourceHeader = File(staging, "lib/clang/23/include/stddef.h")
+            if (!sdkHeader.isFile || !runtimeManifest.isFile || !resourceHeader.isFile) {
                 staging.deleteRecursively()
-                return Result(false, null, "Toolchain package is incomplete: WCH SDK or RV32EC multilib is missing.")
+                return Result(false, null, "Toolchain package is incomplete: WCH SDK, RV32EC multilib or Clang resource headers are missing.")
             }
-            if (toolchainRoot.exists() && !toolchainRoot.deleteRecursively()) {
+
+            // Keep the previous verified install recoverable until the staged package
+            // has been committed. A failed directory rename must not destroy the
+            // toolchain that the existing firmware build depends on.
+            val backup = File(appContext.filesDir, "toolchain-backup")
+            if (backup.exists() && !backup.deleteRecursively()) {
                 staging.deleteRecursively()
-                return Result(false, null, "Could not replace the previous toolchain data.")
+                return Result(false, null, "Could not clear the previous toolchain backup.")
+            }
+            val hadPrevious = toolchainRoot.exists()
+            if (hadPrevious && !toolchainRoot.renameTo(backup)) {
+                staging.deleteRecursively()
+                return Result(false, null, "Could not safely stage the previous toolchain; the installed copy was left untouched.")
             }
             if (!staging.renameTo(toolchainRoot)) {
+                val restored = !hadPrevious || backup.renameTo(toolchainRoot)
                 staging.deleteRecursively()
-                return Result(false, null, "Could not install toolchain data into app-private storage.")
+                return Result(false, null, if (restored) {
+                    "Could not install the new toolchain. The previous verified copy was restored."
+                } else {
+                    "Toolchain installation failed and automatic rollback failed. Previous data remains in toolchain-backup."
+                })
             }
-            Result(true, 0, "PASS: offline target SDK and runtime data installed and SHA-256 verified.")
+            if (backup.exists()) backup.deleteRecursively()
+            Result(true, 0, "PASS: offline target SDK, Clang resource headers and runtime data installed and SHA-256 verified.")
         } catch (error: Exception) {
             Result(false, null, "Toolchain data installation failed: ${error.message}")
         }
