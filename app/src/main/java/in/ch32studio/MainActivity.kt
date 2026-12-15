@@ -1482,6 +1482,9 @@ private fun CH32StudioApp() {
                     TextButton(onClick = {
                         if (!saving && !building && !flashing) {
                             val projectSnapshot = projectName
+                            val currentPath = activeFilePath
+                            val currentSource = source
+                            val currentSourceValid = sourceLoadValid
                             val path = newEntryPath.trim()
                             val template = when (path.substringAfterLast('.', "").lowercase()) {
                                 "c" -> "#include <ch32v00x.h>\n\n"
@@ -1491,11 +1494,19 @@ private fun CH32StudioApp() {
                             saving = true
                             scope.launch {
                                 try {
-                                    val created = withContext(Dispatchers.IO) {
-                                        val ok = runCatching { store.createFile(projectSnapshot, path, template) }.getOrDefault(false)
-                                        if (ok) store.listEntries(projectSnapshot) to store.readFile(projectSnapshot, path) else null
+                                    val result = withContext(Dispatchers.IO) {
+                                        val saved = !currentSourceValid || runCatching {
+                                            persistEditorFile(projectSnapshot, currentPath, currentSource)
+                                        }.getOrDefault(false)
+                                        if (!saved) false to null else {
+                                            val ok = runCatching { store.createFile(projectSnapshot, path, template) }.getOrDefault(false)
+                                            true to if (ok) store.listEntries(projectSnapshot) to store.readFile(projectSnapshot, path) else null
+                                        }
                                     }
-                                    if (created == null) {
+                                    val created = result.second
+                                    if (!result.first) {
+                                        report("Could not save the current file. New file creation cancelled to protect your edits.", "ERROR")
+                                    } else if (created == null) {
                                         report("Could not create file. Check the path and parent folder.", "ERROR")
                                     } else if (projectName == projectSnapshot) {
                                         projectEntries = created.first
