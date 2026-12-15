@@ -90,6 +90,9 @@ assert "registerDetachListener" in main, "CDC session must observe physical USB 
 assert "saveStatus" in main and "LaunchedEffect(projectName, activeFilePath, source, sourceLoadValid" in main
 assert "sourceLoadValid && !building && !flashing" in main
 assert "readTextLimited(it)" in main, "Source document import must be memory bounded."
+assert "LaunchedEffect(projectName)" in main and "withContext(Dispatchers.IO)" in main
+assert "firmwareReady = runCatching" not in main, "Project hash verification must not run synchronously during composition."
+assert "sourceLoadValid" in main and "readMainSource" in main
 assert "reset/run command failed" not in programmer.lower(), "Reset failure must not be reported as full flash success."
 
 assert "ProjectBuildConfig" in workspace and "libraryVersions" in workspace
@@ -99,6 +102,11 @@ assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths mu
 assert "MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024" in workspace
 assert "contents.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES" in workspace
 assert "Project exceeds the 64 MiB portable archive limit" in workspace
+assert "validateUserEntryPath(relativePath)" in workspace
+assert "validateUserEntryPath(newRelativePath)" in workspace
+assert '".ch32-tmp-${target.name}-' in workspace
+assert "isInternalWorkspacePath(relative)" in workspace
+assert 'segments.none { it.startsWith(".import-staging-")' in workspace
 assert "Static archive paths must use forward slashes only" in workspace and runner
 assert "projectsPinningLibrary" in workspace, "Project version pins must be discoverable before uninstall."
 assert "installedLibraries().groupBy { it.id }" in libraries, "Only one package version should be resolved per library ID."
@@ -107,6 +115,11 @@ assert "dependents.isEmpty()" in libraries, "Libraries with installed dependents
 assert "seenPaths.add(entry.name)" in libraries, "Duplicate library ZIP paths must be rejected."
 assert "SHA_PATTERN.matches(file.sha256)" in libraries, "Package SHA-256 verification must remain enabled."
 assert "HttpsURLConnection" in libraries, "Online package downloads must remain HTTPS-only."
+assert "MAX_REDIRECTS = 5" in libraries
+assert 'current.protocol.equals("https", true)' in libraries
+assert "instanceFollowRedirects = false" in libraries
+assert 'it.isDirectory && !it.name.startsWith(".")' in libraries
+assert "val restored = !hadPrevious || backup.renameTo(destination)" in libraries
 assert "selectCompatibleLibraryVersion" in libraries, "Target-compatible library resolution must be explicit."
 assert ".filter { supportsTarget(it, targetId) }" in libraries and ".maxWithOrNull" in libraries, (
     "Incompatible library versions must be filtered before selecting the highest version."
@@ -114,6 +127,11 @@ assert ".filter { supportsTarget(it, targetId) }" in libraries and ".maxWithOrNu
 assert "ONLINE_INDEX_URL" in libraries and "audit/deep-completion/library-registry/index.json" in libraries, (
     "Online catalogue URL must point to the active registry."
 )
+library_screen = read("app/src/main/java/in/ch32studio/LibraryManagerScreen.kt")
+assert "Installed version(s):" in library_screen
+assert "Install offline v" in library_screen and "Install online v" in library_screen
+assert "versions installed" in library_screen
+assert "AssistChip(onClick = {})" not in library_screen
 
 for path in (".github/workflows/android-build.yml", ".github/workflows/android-toolchain-build.yml"):
     workflow = read(path)
