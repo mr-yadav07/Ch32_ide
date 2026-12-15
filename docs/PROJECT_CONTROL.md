@@ -1,108 +1,126 @@
-# CH32 Studio — Project control and recovery notes
+# CH32 Studio — Project control and recovery
 
-**Purpose:** Keep the project state recoverable across conversations and prevent plans, documentation or assistant memory from being mistaken for implementation evidence.
+**Purpose:** Resume work correctly across conversations. Source, tests and hardware evidence outrank every document and prior assistant statement.
 
-## 1. Authority: verify reality first
+## Authority order
 
-Documentation is a navigation aid, not proof that a feature works. Before making a status claim or continuing work, inspect in this order:
+Before claiming status or editing code, verify:
 
-1. Current repository, branch, commit and open PR metadata.
-2. Actual implementation and call paths in source (UI → state → service → toolchain/programmer/storage).
-3. Tests and CI runs for the exact commit being discussed.
-4. User-confirmed device/hardware results, with the tested APK/commit identified.
-5. Documentation, only as a clue to what should be checked.
+1. Current GitHub PR, branch head, base head and commit diff.
+2. Actual source paths and call graph (UI → state → service → storage/toolchain/USB).
+3. Tests and CI for the exact head SHA.
+4. APK artifact identity and user-confirmed phone/probe/MCU tests.
+5. Documentation only as a checklist of claims to verify.
 
-If these disagree, report the discrepancy and trust the strongest direct evidence. A checkbox, README statement, PR description, branch name, passing compile, or generated APK alone does not prove end-to-end functionality.
+A README checkbox, PR description, selector item, class, static guard, successful Kotlin compile, or APK artifact does not independently prove end-to-end operation. Never infer physical USB/MCU validation from CI.
 
-Never claim physical validation from CI. Never claim a feature is complete merely because a class, screen, selector entry, or API exists.
-
-## 2. Current control point (recheck every session)
+## Current repository checkpoint — re-fetch before relying on it
 
 - Repository: `mr-yadav07/Ch32_ide`
-- Active integration PR: [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6)
-- PR #6 head at last check: `audit/deep-completion` @ `334ba88f7baf6456d6b5e12f2efbec98de108188`
-- PR #6 base: `feature/global-libraries-mcu-ui` @ `71395501eba1072193182a196d49cdf7ec724c9c`
-- PR #6 was open and draft at last check. Re-fetch metadata; do not assume these refs are still current.
-- PR #6 description reports project build settings/library-resolution/manifest/cancellation/workspace fixes. Verify each claim in source and CI before treating it as achieved.
-- Known target boundary: CH32V003F4P6 is the only target claimed build-enabled and flash-enabled. No other MCU may be enabled by adding a selector entry or compiler flags alone.
+- Work PR: [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6), open draft at last check.
+- Head branch: `audit/deep-completion`
+- Head SHA at last check: `f1a0deadb3cf41e00dde9dbc1572765d4eb02e3a`
+- Base: `feature/global-libraries-mcu-ui` at `71395501eba1072193182a196d49cdf7ec724c9c`
+- Compare at last check: 103 commits ahead, 0 behind; PR mergeable.
+- Current supported target boundary: CH32V003F4P6 only for build and flash. Other MCU profiles must remain disabled until their separate gates pass.
 
-## 3. Evidence labels required in status reports
+### Evidence checkpoints
 
-Use these labels precisely:
+- Android build + JVM tests passed on code commit `3f20b4fcac0e08d23aec5545ee135b03bd7e6a97`, workflow [49547092347](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49547092347). It produced a 16,178,901-byte debug APK (SHA-256 `2de0933671861f4c6cf5030f36010728d564d9518a0aeb26a3c31d994321dfff`). **This APK predates later reliability and library-ZIP changes; do not call it the latest build.**
+- That Android run exposed a USB model compile mismatch: `UsbProbeRepository.devices()` returned `DeviceInfo`, while two `MainActivity` state declarations still expected `UsbDevice`. The state types were corrected and the above run passed.
+- A later run on `2f6e0ce` failed at the static guard because the guard still expected the old library path-validator expression. The validator was extracted as `normalizeLibraryArchiveEntryPath`, the guard was aligned, and regression tests were added. Check the newest CI runs for the current head before claiming validation.
+- Compiler-enabled workflow status must always be re-fetched for the current SHA; a compiler build on an earlier commit is not the current APK.
 
-- **Implemented:** code path exists and is wired into the app.
+## Evidence labels
+
+- **Implemented:** wired source path exists.
 - **Unit-tested:** relevant tests pass on the stated commit.
-- **CI-verified:** named workflow passed on the exact commit.
-- **APK-produced:** exact artifact exists; does not imply device testing.
-- **Device-tested:** user/device test confirms the stated flow on a named device/APK.
-- **Hardware-validated:** physical peripheral/probe/MCU behaviour was tested, with results recorded.
-- **Release-ready:** signing, clean install, permissions, lifecycle, regression and release checks have passed.
+- **CI-verified:** named workflow passes on the exact commit.
+- **APK-produced:** artifact exists for that commit; not a device test.
+- **Device-tested:** user confirms the stated workflow on a named device and APK.
+- **Hardware-validated:** physical probe/MCU/peripheral behaviour has been tested.
+- **Release-ready:** signed release, clean install, regression, lifecycle, licence and checksum gates pass.
 
-Keep unverified items explicitly pending. Attach commit SHA and workflow/artifact link to validation claims where available.
+Always state commit SHA and evidence level. Keep unverified work pending.
 
-## 4. Mandatory plan lifecycle
+## Mandatory plan lifecycle
 
-For every substantial work item:
+For every substantial task:
 
-1. **Inspect before planning.** Re-read current source and tests; do not start from old docs or memory.
-2. **Write a short active plan** with: objective, scope, dependencies, acceptance criteria, risks/implications and evidence needed.
-3. **Implement in small coherent changes.** Do not silently expand scope.
-4. **Re-evaluate implications.** Check architecture impact, backwards compatibility, data migration, MCU safety, memory/size, Android permissions/lifecycle, licensing, tests and hardware needs as applicable.
-5. **Rewrite the plan after evaluation.** Remove completed steps from the active plan. Retain only current decisions, unresolved work and acceptance gates. Move useful permanent decisions to Technical Decisions; do not preserve obsolete task history as active documentation.
-6. **Validate and update status.** Mark a task achieved only at the evidence level actually reached. Record exact commit, test command/workflow and result.
-7. **Before ending a work session**, update this control file and any affected focused guide so the next session can resume without relying on chat history.
+1. Inspect current source, tests and Git history before planning.
+2. Write one concise active plan: objective, scope, dependencies, acceptance criteria, implications and required evidence.
+3. Implement in coherent, reviewable changes.
+4. Reconsider architecture, data compatibility, path/ZIP safety, Android lifecycle, process cancellation, memory/size, licensing and MCU/flash safety.
+5. Rewrite the active plan after those implications are known. Remove completed steps; retain only current decisions and unfinished gates. Do not append obsolete plan snapshots.
+6. Run tests/CI for the changed commit and mark only the evidence level actually achieved.
+7. Update this file and affected focused guides before ending the work session.
 
-Do not append endless dated plan snapshots. Keep one concise current plan and a short decision record. Historical details belong in Git history/PRs, not in the active plan.
+Historical details belong in Git commits/PRs, not in the active plan.
 
-## 5. Active plan — next work
+## Current active plan
 
-### P0 — Establish a trustworthy complete baseline
-- Inspect the full current tree and all app modules, not only files named in prior audit notes.
-- Trace every user-facing workflow through UI, persistence, services and error handling.
-- Audit build/compiler packaging, target profiles, programmer, USB permissions/reconnect, serial monitor, project filesystem, library manager, cancellation, manifests, CI and release configuration.
-- Run available tests/workflows on the current head and separate source findings from device-only unknowns.
-- Reconcile stale/conflicting docs only after source inspection.
+### P0 — Finish source-level audit and automated validation
 
-**Acceptance:** a concise module-by-module matrix with source references, exact validation evidence, known defects and hardware-only gates. No unsupported completion claims.
+**Already inspected in the current audit pass:** core paths in `MainActivity.kt`, `ToolchainRunner.kt`, `ProjectWorkspace.kt`, `LibraryManager.kt`, `LibraryManagerScreen.kt`, `McuTargetProfiles.kt`, `UsbProbeRepository.kt`, `WchLinkEProgrammer.kt`, `WchLinkSerialTransport.kt`, app manifest/Gradle configuration, build workflows, target SDK files and static guards.
 
-### P1 — Close the CH32V003 workstation gaps
-- Fix issues found by P0.
-- Validate serial monitor/command transport, project and library flows, build cancellation, USB disconnect/reconnect, wrong-target/protection refusal and repeated flash/readback on the Realme C55 + WCH-LinkE.
-- Validate clean install and release build/signing.
+**Fixes made during this pass:**
+- Aligned USB device state with `DeviceInfo` so HardwareScreen and USB refresh paths use the same model.
+- Added try/finally cleanup for editor save/import, USB scan/identification and library operations so error paths do not leave the UI permanently busy.
+- Preserved coroutine cancellation while cleaning up those operations.
+- Made project import result preparation fail safely instead of letting post-import listing exceptions escape.
+- Included catalogue version in Library Manager search.
+- Bounded library ZIP total entries including directory entries, normalized directory paths, rejected duplicate file/directory paths and rejected NUL/backslash/traversal paths.
+- Added JVM tests for library archive path normalization and updated static source guardrails.
 
-**Acceptance:** all advertised CH32V003 workflows pass their relevant automated and physical tests; remaining limitations are explicit.
+**Still required before P0 is complete:**
+- Recheck current CI for the latest head: Android build, JVM tests, safety guards, compiler-enabled APK build and artifact.
+- Finish the remaining MainActivity dialog, lifecycle, project switching and document-picker edge-case sweep.
+- Add/expand JVM tests for project path/ZIP rules, library version/dependency/rollback behaviour and build-manifest freshness/cancellation where logic can be extracted from Android services.
+- Inspect the full Gradle/manifest/native packaging and release workflow configuration; address the missing Gradle wrapper or document why it is intentionally deferred.
+- Reconcile every remaining focused guide against current source; remove contradictory claims.
 
-### P2 — Multi-MCU architecture and backends
-- Design a data-driven target/backend registry with shared UI/workspace/library infrastructure and target-specific compiler, ABI/runtime, SDK/startup, linker/memory map, ELF checks and programmer/flash/protection profile.
-- Research each exact WCH ordering code against official SDK, toolchain support, memory map, device ID and redistribution terms.
-- Implement one additional target at a time. Keep build/programmer capability disabled independently until its own gates pass.
+**P0 acceptance:** module-by-module source audit matrix, tests/CI for exact head SHA, current docs consistent with implementation, and all hardware-only checks clearly separated. Do not claim the whole P0 audit is complete until each item is resolved or explicitly justified as a hardware gate.
 
-**Acceptance:** each added MCU has a minimal compile/link test, memory-boundary tests, wrong-target/protection refusal tests and physical flash/readback/reset evidence. No selector-only support.
+### P1 — Validate CH32V003 on the actual phone and hardware
 
-## 6. Known documentation drift to resolve
+- Install the exact latest compiler-enabled APK on the Realme C55.
+- Verify offline compile, ELF/HEX/BIN export, project ZIP import/export, offline/online library install, exact pins, static archive linking and build cancellation.
+- Verify WCH-LinkE identify, wrong-target refusal, protection refusal, repeated program/readback/reset, disconnect/reconnect recovery and CDC UART loopback at multiple baud rates.
+- Complete clean-install and signed release validation.
 
-At last inspection, focused docs were not mutually consistent. For example, the current README and PR #6 describe project-pinned library versions, project-local static archives, restricted linker flags and manifest format 4, while `docs/LIBRARY_AND_WORKSPACE.md` still describes the older URL/limits and says static archives are not automatically linked; the engineering plan and audit report also contain older milestones/validation statements.
+CI cannot satisfy these physical acceptance checks.
 
-Treat these guides as stale until checked against source at the current head. During P0, update or remove outdated claims; do not copy them forward unquestioningly.
+### P2 — Multi-MCU support
 
-## 7. Self-correction checklist for a resumed session
+- Design shared IDE/workspace/library infrastructure with a data-driven target registry and isolated target-specific compiler/ABI/runtime, SDK/startup, linker/memory, ELF and programmer/flash profiles.
+- Research exact ordering codes, official SDKs, device IDs, memory maps and redistribution terms.
+- Implement one additional MCU at a time. Keep build and programmer capability independently disabled until their own tests pass.
 
-Before answering “what is done?” or changing code:
+**Acceptance:** minimal compile/link and memory tests, wrong-target/protection refusal, physical flash/readback/reset, and exact evidence for each ordering code. No selector-only support.
 
-- [ ] Fetch current PR #6 metadata and current branch heads; identify exact commit.
-- [ ] Compare the current integration branch with its base; inspect changed files and relevant source, not just PR text.
-- [ ] Check workflow runs/artifacts for that exact SHA.
-- [ ] Inspect tests and execute the narrow relevant suite where possible.
-- [ ] Separate automated evidence from user-confirmed phone/probe/MCU evidence.
-- [ ] Check whether the docs being cited contradict source or each other.
-- [ ] State unknowns plainly; do not fill gaps with memory or assumptions.
-- [ ] Update this file and the focused plan after implications are understood.
+## Documentation drift rules
 
-## 8. Non-negotiable safety constraints
+- Current firmware manifest in source is **format 5**, not format 4. It binds project/library/build config/backend recipe/SDK/runtime/Clang resources/compiler/native tools/app fingerprint and ELF/HEX/BIN hashes.
+- `docs/LIBRARY_AND_WORKSPACE.md` was rewritten against current source: active registry URL, actual ZIP/editor limits, app-wide library selection, project pins, static archives and restricted linker flags.
+- When source changes, update only the affected focused guide and this control point. Never duplicate a full historical plan into multiple documents.
 
-- CH32V003F4P6 remains the only supported build/flash target until another backend independently passes its gates.
-- Never auto-unprotect Flash or weaken wrong-target/protection/readback checks to make a demo pass.
-- Never flash stale or modified artifacts; verify source/build/toolchain/target fingerprints.
-- Never infer UART wiring or native USB support from CDC interface discovery.
-- Do not bundle vendor SDK code until redistribution terms and notices are confirmed.
-- Keep C/C++/assembly support claims aligned with actual compiler and linker implementation.
+## Self-correction checklist
+
+At the start of every resumed session:
+
+- [ ] Fetch PR #6 metadata and current branch heads; never reuse a remembered SHA as current.
+- [ ] Compare head to base and inspect actual changed files/source.
+- [ ] Fetch CI runs, jobs, logs and artifacts for the exact head SHA.
+- [ ] Separate automated results from the earlier user-confirmed Realme C55 / WCH-LinkE results.
+- [ ] Search for source/document contradictions and stale constants/URLs/format versions.
+- [ ] State unknowns plainly; do not fill gaps from memory.
+- [ ] Update the active plan after implications and validation.
+
+## Non-negotiable safety constraints
+
+- CH32V003F4P6 remains the only build/flash target until another backend passes independent gates.
+- Never auto-unprotect Flash or weaken target/protection/readback checks.
+- Never flash stale or modified firmware; revalidate the complete build manifest before programming.
+- CDC interface detection does not prove UART wiring or native USB support.
+- Do not bundle vendor SDK files without confirming redistribution terms and notices.
+- Keep C/C++/assembly support claims aligned with the actual compiler/linker path.
