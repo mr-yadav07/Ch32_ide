@@ -14,7 +14,7 @@
       "files": [
         {
           "path": "include/ch32studio/embedded.h",
-          "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/target-toolchain/library-registry/packages/embedded-c-helpers/include/ch32studio/embedded.h",
+          "url": "https://raw.githubusercontent.com/mr-yadav07/Ch32_ide/audit/deep-completion/library-registry/packages/embedded-c-helpers/include/ch32studio/embedded.h",
           "sha256": "6d9da1c0e7b4bd76d86e816474314d8acbbe6d0026686affc0608693522c2d58"
         }
       ]
