@@ -19,7 +19,7 @@ import android.os.Build
 class UsbProbeRepository(context: Context) {
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
-    private val permissionAction = "${appContext.packageName}.USB_PERMISSION"
+    private val permissionActionPrefix = "${appContext.packageName}.USB_PERMISSION"
 
     data class DeviceInfo(
         val device: UsbDevice,
@@ -65,9 +65,9 @@ class UsbProbeRepository(context: Context) {
         if (manager.hasPermission(device)) manager.openDevice(device) else null
 
     /**
-     * Ask Android to show the USB permission prompt. The callback is invoked
-     * after the system response. A successful permission grant is not a
-     * statement that the attached device is a WCH-LinkE.
+     * Ask Android to show the USB permission prompt. Each device receives a
+     * distinct action as well as a distinct PendingIntent request code, so
+     * simultaneous prompts cannot consume one another's broadcasts.
      */
     fun requestPermission(device: UsbDevice, onResult: (Boolean) -> Unit) {
         if (manager.hasPermission(device)) {
@@ -75,20 +75,60 @@ class UsbProbeRepository(context: Context) {
             return
         }
 
+        val action = "$permissionActionPrefix.${device.deviceId}"
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != permissionAction) return
-                try {
-                    appContext.unregisterReceiver(this)
-                } catch (_: IllegalArgumentException) {
-                }
+                if (intent.action != action) return
                 val returnedDevice = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                if (returnedDevice?.deviceId != device.deviceId) return
-                onResult(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
+                // Ignore unrelated broadcasts without unregistering this device's listener.
+                if (returnedDevice != null && returnedDevice.deviceId != device.deviceId) return
+                unregisterReceiverSafely(this)
+                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
+                    manager.hasPermission(device)
+                onResult(granted)
             }
         }
 
-        val filter = IntentFilter(permissionAction)
+        try {
+            val filter = IntentFilter(action)
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                appContext.registerReceiver(receiver, filter)
+            }
+
+            val permissionIntent = PendingIntent.getBroadcast(
+                appContext,
+                device.deviceId,
+                Intent(action).setPackage(appContext.packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+            manager.requestPermission(device, permissionIntent)
+        } catch (_: Exception) {
+            unregisterReceiverSafely(receiver)
+            onResult(false)
+        }
+    }
+
+    /**
+     * Register for an actual Android USB detach broadcast. A negative CDC bulk
+     * read can mean either timeout or disconnection; this signal lets the UI
+     * distinguish a physically removed device from an idle serial line.
+     *
+     * The returned handle must be closed when the observing screen/session ends.
+     */
+    fun registerDetachListener(deviceId: Int, onDetached: () -> Unit): AutoCloseable {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+                val detached = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                if (detached?.deviceId != deviceId) return
+                unregisterReceiverSafely(this)
+                onDetached()
+            }
+        }
+        val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED)
         if (Build.VERSION.SDK_INT >= 33) {
             appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -96,20 +136,14 @@ class UsbProbeRepository(context: Context) {
             appContext.registerReceiver(receiver, filter)
         }
 
-        val permissionIntent = PendingIntent.getBroadcast(
-            appContext,
-            device.deviceId,
-            Intent(permissionAction).setPackage(appContext.packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        )
+        return AutoCloseable { unregisterReceiverSafely(receiver) }
+    }
+
+    private fun unregisterReceiverSafely(receiver: BroadcastReceiver) {
         try {
-            manager.requestPermission(device, permissionIntent)
-        } catch (error: Exception) {
-            try {
-                appContext.unregisterReceiver(receiver)
-            } catch (_: IllegalArgumentException) {
-            }
-            onResult(false)
+            appContext.unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {
+            // Already unregistered after a matching one-shot broadcast.
         }
     }
 
