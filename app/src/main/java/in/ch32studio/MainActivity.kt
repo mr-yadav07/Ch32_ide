@@ -487,6 +487,8 @@ private fun CH32StudioApp() {
                         firmwareReady = false
                         lastBuiltProject = null
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     libraryStatus = "Offline import failed: ${error.message}"
                     report(libraryStatus, "ERROR")
@@ -1003,6 +1005,8 @@ private fun CH32StudioApp() {
                             try {
                                 devices = withContext(Dispatchers.IO) { usb.devices() }
                                 report("USB scan complete: ${devices.size} device(s) found.", "INFO")
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (error: Exception) {
                                 report("USB scan failed: ${error.message}", "ERROR")
                             } finally {
@@ -1041,6 +1045,8 @@ private fun CH32StudioApp() {
                                     report(result.message, "ERROR")
                                 }
                                 devices = withContext(Dispatchers.IO) { usb.devices() }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (error: Exception) {
                                 report("Target identification failed: ${error.message}", "ERROR")
                             } finally {
@@ -1063,6 +1069,8 @@ private fun CH32StudioApp() {
                                 onlineCatalog = refreshed.first
                                 libraryStatus = refreshed.second.message
                                 report(refreshed.second.message, if (refreshed.second.success) "PASS" else "INFO")
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (error: Exception) {
                                 libraryStatus = "Online catalogue refresh failed: ${error.message}"
                                 report(libraryStatus, "ERROR")
@@ -1084,6 +1092,8 @@ private fun CH32StudioApp() {
                                 installedLibraries = installed
                                 libraryStatus = result.message
                                 report(result.message, if (result.success) "PASS" else "ERROR")
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (error: Exception) {
                                 libraryStatus = "Offline install failed: ${error.message}"
                                 report(libraryStatus, "ERROR")
@@ -1102,6 +1112,8 @@ private fun CH32StudioApp() {
                                 installedLibraries = installed
                                 libraryStatus = result.message
                                 report(result.message, if (result.success) "PASS" else "ERROR")
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (error: Exception) {
                                 libraryStatus = "Online install failed: ${error.message}"
                                 report(libraryStatus, "ERROR")
@@ -1130,6 +1142,8 @@ private fun CH32StudioApp() {
                                         lastBuiltProject = null
                                     }
                                     report(result.message, if (result.success) "PASS" else "ERROR")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (error: Exception) {
                                     libraryStatus = "Uninstall failed: ${error.message}"
                                     report(libraryStatus, "ERROR")
