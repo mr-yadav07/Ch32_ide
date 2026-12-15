@@ -168,7 +168,7 @@ assert "workflow_dispatch:" in toolchain_workflow, (
 assert "detect-toolchain-changes:" in toolchain_workflow
 assert "git diff --name-only HEAD^ HEAD" in toolchain_workflow
 assert "needs: detect-toolchain-changes" in toolchain_workflow
-assert "cancel-in-progress: true" in toolchain_workflow
+assert "cancel-in-progress: false" in toolchain_workflow
 
 print("PASS: CH32 Studio safety and build-integrity source invariants.")
 print("PASS: only CH32V003F4P6 is build-enabled and flash-enabled.")
