@@ -71,6 +71,14 @@ private fun extractBuildErrors(output: String): String {
 
 private data class BuildArtifact(val name: String, val sizeBytes: Long)
 
+private data class StartupSnapshot(
+    val toolchainStatus: String,
+    val devices: List<android.hardware.usb.UsbDevice>,
+    val offline: List<LibraryPackage>,
+    val online: List<LibraryPackage>,
+    val installed: List<LibraryPackage>
+)
+
 private enum class StudioTab { EDITOR, HARDWARE, LIBRARIES, TOOLS }
 
 class MainActivity : ComponentActivity() {
@@ -132,15 +140,15 @@ private fun CH32StudioApp() {
     var renameFileDialog by remember { mutableStateOf(false) }
     var deleteFileDialog by remember { mutableStateOf(false) }
     var newEntryPath by remember { mutableStateOf("") }
-    var offlineCatalog by remember { mutableStateOf(libraryManager.offlineCatalog()) }
-    var onlineCatalog by remember { mutableStateOf(libraryManager.cachedOnlineCatalog()) }
-    var installedLibraries by remember { mutableStateOf(libraryManager.installedLibraries()) }
+    var offlineCatalog by remember { mutableStateOf(emptyList<LibraryPackage>()) }
+    var onlineCatalog by remember { mutableStateOf(emptyList<LibraryPackage>()) }
+    var installedLibraries by remember { mutableStateOf(emptyList<LibraryPackage>()) }
     var libraryBusy by remember { mutableStateOf(false) }
     var libraryStatus by remember { mutableStateOf("Offline packages are ready. Refresh the online catalogue to discover more.") }
     var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
     var outputStatus by remember { mutableStateOf("READY") }
-    var devices by remember { mutableStateOf(usb.devices()) }
-    var toolchainStatus by remember { mutableStateOf(toolchain.checkInstalled().output) }
+    var devices by remember { mutableStateOf(emptyList<android.hardware.usb.UsbDevice>()) }
+    var toolchainStatus by remember { mutableStateOf("Checking Android compiler and CH32 SDK…") }
     var probeRunning by remember { mutableStateOf(false) }
     var identifyingTarget by remember { mutableStateOf(false) }
     var identifiedTarget by remember { mutableStateOf<WchLinkEProgrammer.TargetIdentity?>(null) }
@@ -154,6 +162,25 @@ private fun CH32StudioApp() {
     var lastBuiltProject by remember { mutableStateOf<String?>(null) }
     var buildArtifacts by remember { mutableStateOf(emptyList<BuildArtifact>()) }
     val buildErrorOutput = remember(output) { extractBuildErrors(output) }
+
+    // Toolchain checks hash the compiler/SDK bundle; avoid filesystem and USB
+    // scans in composition so startup does not block the Android UI thread.
+    LaunchedEffect(Unit) {
+        val startup = withContext(Dispatchers.IO) {
+            StartupSnapshot(
+                toolchainStatus = toolchain.checkInstalled().output,
+                devices = usb.devices(),
+                offline = libraryManager.offlineCatalog(),
+                online = libraryManager.cachedOnlineCatalog(),
+                installed = libraryManager.installedLibraries()
+            )
+        }
+        toolchainStatus = startup.toolchainStatus
+        devices = startup.devices
+        offlineCatalog = startup.offline
+        onlineCatalog = startup.online
+        installedLibraries = startup.installed
+    }
 
     // Hashing a project tree or installed libraries can be expensive on phones.
     // Do firmware freshness verification off the main thread and only publish
@@ -793,7 +820,7 @@ private fun CH32StudioApp() {
                                     )
                                     val cancelled = !firmwareReady && result.output.contains("BUILD CANCELLED")
                                     outputStatus = when { firmwareReady -> "PASS"; cancelled -> "CANCELLED"; else -> "ERROR" }
-                                    toolchainStatus = toolchain.checkInstalled().output
+                                    toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
                                 } catch (error: Exception) {
                                     chunks.trySend("\nBUILD ERROR: ${error.javaClass.simpleName}: ${error.message}\n")
                                     outputStatus = if (error.message?.contains("cancel", true) == true) "CANCELLED" else "ERROR"
@@ -940,7 +967,9 @@ private fun CH32StudioApp() {
                         identifiedTarget = null
                         identifiedDevice = null
                         usb.requestPermission(device) { granted ->
-                            devices = usb.devices()
+                            scope.launch {
+                                devices = withContext(Dispatchers.IO) { usb.devices() }
+                            }
                             report(
                                 if (granted) "Android USB permission granted. Identify the target to verify WCH-LinkE communication."
                                 else "Android USB permission denied or unavailable.",
@@ -1037,14 +1066,23 @@ private fun CH32StudioApp() {
                     modifier = Modifier.padding(padding),
                     status = toolchainStatus,
                     running = probeRunning,
-                    onCheck = { toolchainStatus = toolchain.checkInstalled().output },
+                    onCheck = {
+                        probeRunning = true
+                        scope.launch {
+                            try {
+                                toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
+                            } finally {
+                                probeRunning = false
+                            }
+                        }
+                    },
                     onRun = {
                         probeRunning = true
                         scope.launch {
                             try {
                                 val result = withContext(Dispatchers.IO) { toolchain.runHostProbe() }
                                 report(result.output, if (result.success) "PASS" else "ERROR")
-                                toolchainStatus = toolchain.checkInstalled().output
+                                toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
                             } finally {
                                 probeRunning = false
                             }
