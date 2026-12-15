@@ -443,6 +443,9 @@ class LibraryManager(context: Context) {
                 files = entries
             )
         }
+        require(packages.map { it.id }.distinct().size == packages.size) {
+            "Library catalogue contains duplicate package IDs."
+        }
         packages.forEach {
             validatePackage(it)
             if (offline) require(it.files.all { f -> f.asset != null }) { "Offline package has a remote-only file." }
@@ -481,6 +484,8 @@ class LibraryManager(context: Context) {
             }
         }
         require(pkg.dependencies.all { ID_PATTERN.matches(it) }) { "Invalid dependency identifier." }
+        require(pkg.dependencies.distinct().size == pkg.dependencies.size) { "Duplicate library dependencies are not allowed." }
+        require(pkg.id !in pkg.dependencies) { "A library cannot depend on itself." }
     }
 
     private fun supportsTarget(pkg: LibraryPackage, targetId: String): Boolean =
