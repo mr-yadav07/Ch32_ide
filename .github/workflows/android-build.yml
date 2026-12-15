@@ -55,6 +55,13 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify APK contains packaged host probe
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libch32-host-probe.so'
+      - name: Build unsigned release variant
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify unsigned release APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32-host-probe.so'
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
