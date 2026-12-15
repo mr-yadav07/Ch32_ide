@@ -62,4 +62,8 @@ If the packaged executable route fails for a later compiler binary, investigate 
 
 ## Firmware freshness and programmer handoff
 
-Each successful build writes `.ch32-build-manifest` containing SHA-256 fingerprints for the full project tree, selected installed libraries, project build settings, target SDK, compiler runtime, compiler and bundled native tools, plus ELF/HEX/BIN outputs. Before flashing, CH32 Studio rechecks those fingerprints and refuses stale or modified output. The target must separately be identified through WCH-LinkE before the Flash button is enabled. One physical CH32V003F4P6 program/readback/reset/GPIO cycle is user-confirmed; repeated safety/recovery checks remain pending. See [hardware notes](HARDWARE.md).
+Each successful build writes `.ch32-build-manifest` **format 5**. SHA-256 fingerprints cover the full project tree, selected installed libraries, project build settings, backend recipe, target SDK, compiler runtime, Clang resource headers, packaged compiler/native tools and ELF/HEX/BIN outputs. The manifest also contains a fingerprint of the installed CH32 Studio package identity/revision.
+
+The build records input fingerprints before compilation and checks them again before writing the manifest. If the project, selected libraries, SDK, runtime, Clang resources, native tools or app identity changes while compilation is running, the build is invalidated and no flashable manifest is created. The app checks these fingerprints and output hashes again immediately before programming. Manifest formats older than 5 require a fresh build.
+
+The target must separately be identified through WCH-LinkE before the Flash button is enabled. One physical CH32V003F4P6 program/readback/reset/GPIO cycle is user-confirmed on an earlier APK; repeated safety/recovery checks and current-audit-APK regression remain pending. See [hardware notes](HARDWARE.md).
