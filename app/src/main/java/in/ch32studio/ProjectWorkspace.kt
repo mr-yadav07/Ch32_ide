@@ -455,7 +455,7 @@ int main(void) {
 
     companion object {
         private const val MAX_TEXT_FILE_BYTES = 2L * 1024L * 1024L
-        private const val MAX_PROJECT_IMPORT_FILE_BYTES = 8 * 1024 * 1024
+        private const val MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024
         private const val MAX_PROJECT_IMPORT_BYTES = 64L * 1024L * 1024L
         private const val MAX_PROJECT_IMPORT_FILES = 512
         private const val MAX_PROJECT_LIBRARY_PINS = 128
