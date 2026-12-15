@@ -368,6 +368,13 @@ int main(void) {
         return config
     }
 
+    /** Projects with an explicit version pin that would break if this library is removed. */
+    fun projectsPinningLibrary(libraryId: String): List<String> =
+        listProjects().filter { project ->
+            runCatching { buildConfiguration(project).libraryVersions.containsKey(libraryId) }
+                .getOrDefault(false)
+        }
+
     /** Persist a project-scoped dependency selection and safe linker inputs. */
     fun setBuildConfiguration(project: String, config: ProjectBuildConfig): Boolean = runCatching {
         validateBuildConfiguration(project, config)

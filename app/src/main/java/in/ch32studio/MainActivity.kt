@@ -92,6 +92,10 @@ private fun CH32StudioApp() {
     var newProjectName by remember { mutableStateOf("") }
     var newProjectTarget by remember { mutableStateOf(McuTargetProfiles.DEFAULT_ID) }
     var newProjectTargetMenuExpanded by remember { mutableStateOf(false) }
+    var buildSettingsDialog by remember { mutableStateOf(false) }
+    var buildSettingsPinsText by remember { mutableStateOf("") }
+    var buildSettingsArchivesText by remember { mutableStateOf("") }
+    var buildSettingsFlagsText by remember { mutableStateOf("") }
     var activeFilePath by remember { mutableStateOf("main.c") }
     var selectedEntryPath by remember { mutableStateOf("main.c") }
     var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
@@ -120,14 +124,12 @@ private fun CH32StudioApp() {
     var saving by remember { mutableStateOf(false) }
     var building by remember { mutableStateOf(false) }
     var firmwareReady by remember {
-        mutableStateOf(
-            toolchain.verifyBuiltFirmware(
-                projectName,
-                store.projectDirectory(projectName),
-                libraryManager.installedRootsForTarget(store.targetId(projectName)),
-                store.targetId(projectName)
-            ).success
-        )
+        mutableStateOf(runCatching {
+            val config = store.buildConfiguration(projectName)
+            val target = store.targetId(projectName)
+            val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
+            toolchain.verifyBuiltFirmware(projectName, store.projectDirectory(projectName), roots, target, config).success
+        }.getOrDefault(false))
     }
     var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
     var buildArtifacts by remember { mutableStateOf(emptyList<BuildArtifact>()) }
@@ -168,6 +170,44 @@ private fun CH32StudioApp() {
         output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(500000)
         outputStatus = status
     }
+
+    fun openBuildSettings() {
+        val config = runCatching { store.buildConfiguration(projectName) }.getOrDefault(ProjectBuildConfig())
+        buildSettingsPinsText = config.libraryVersions.toSortedMap().entries.joinToString("\\n") { "${it.key}=${it.value}" }
+        buildSettingsArchivesText = config.staticArchives.joinToString("\\n")
+        buildSettingsFlagsText = config.linkerFlags.joinToString("\\n")
+        buildSettingsDialog = true
+    }
+
+    fun saveBuildSettings() {
+        try {
+            val pinLines = buildSettingsPinsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            val pinPairs = pinLines.map { line ->
+                val parts = line.split("=", limit = 2)
+                require(parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    "Library pins must use one id=version entry per line."
+                }
+                parts[0].trim() to parts[1].trim()
+            }
+            require(pinPairs.map { it.first }.distinct().size == pinPairs.size) { "A library ID is pinned more than once." }
+            val config = ProjectBuildConfig(
+                libraryVersions = pinPairs.toMap(),
+                staticArchives = buildSettingsArchivesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
+                linkerFlags = buildSettingsFlagsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            )
+            val target = store.targetId(projectName)
+            libraryManager.installedRootsForTarget(target, config.libraryVersions)
+            require(store.setBuildConfiguration(projectName, config)) { "Could not save project build settings." }
+            firmwareReady = false
+            lastBuiltProject = null
+            buildArtifacts = emptyList()
+            report("Saved build settings for $projectName. Rebuild before flashing.", "PASS")
+            buildSettingsDialog = false
+        } catch (error: Exception) {
+            report("Build settings not saved: ${error.message}", "ERROR")
+        }
+    }
+
 
     fun appendBuildOutput(chunk: String) {
         if (chunk.isNotEmpty()) output = (output + chunk).takeLast(500000)
@@ -467,7 +507,7 @@ private fun CH32StudioApp() {
                     saving = saving,
                     building = building,
                     firmwareReady = firmwareReady,
-                    targetIdentified = identifiedTarget != null,
+                    targetIdentified = McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported == true && identifiedTarget != null,
                     flashing = flashing,
                     onSelectProject = { name ->
                         projectName = name
@@ -475,11 +515,12 @@ private fun CH32StudioApp() {
                         selectedEntryPath = "main.c"
                         projectEntries = store.listEntries(name)
                         source = store.loadSource(name)
-                        firmwareReady = toolchain.verifyBuiltFirmware(
-                            name, store.projectDirectory(name),
-                            libraryManager.installedRootsForTarget(store.targetId(name)),
-                            store.targetId(name)
-                        ).success
+                        firmwareReady = runCatching {
+                            val config = store.buildConfiguration(name)
+                            val target = store.targetId(name)
+                            val roots = libraryManager.installedRootsForTarget(target, config.libraryVersions)
+                            toolchain.verifyBuiltFirmware(name, store.projectDirectory(name), roots, target, config).success
+                        }.getOrDefault(false)
                         lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
                         buildArtifacts = emptyList()
@@ -487,6 +528,8 @@ private fun CH32StudioApp() {
                     },
                     onImportProject = { importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                     onExportProject = { exportProjectLauncher.launch("$projectName.zip") },
+                    onBuildSettings = { openBuildSettings() },
+                    onCancelBuild = { toolchain.cancelBuild() },
                     onNewProject = {
                         newProjectName = "CH32_Project"
                         newProjectTarget = store.targetId(projectName).takeIf { McuTargetProfiles.isBuildSupported(it) }
@@ -517,7 +560,16 @@ private fun CH32StudioApp() {
                         } else {
                             val buildProject = projectName
                             val buildWorkspace = store.projectDirectory(buildProject)
-                            val buildLibraries = libraryManager.installedRootsForTarget(store.targetId(buildProject))
+                            val buildConfig = runCatching { store.buildConfiguration(buildProject) }.getOrElse {
+                                report("Project build settings are invalid: ${it.message}", "ERROR")
+                                return@EditorScreen
+                            }
+                            val buildLibraries = runCatching {
+                                libraryManager.installedRootsForTarget(store.targetId(buildProject), buildConfig.libraryVersions)
+                            }.getOrElse {
+                                report("Project library selection is invalid: ${it.message}", "ERROR")
+                                return@EditorScreen
+                            }
                             building = true
                             firmwareReady = false
                             lastBuiltProject = null
@@ -536,7 +588,8 @@ private fun CH32StudioApp() {
                                             buildWorkspace,
                                             buildLibraries,
                                             targetId = store.targetId(buildProject),
-                                            onOutput = { chunk -> chunks.trySend(chunk) }
+                                            onOutput = { chunk -> chunks.trySend(chunk) },
+                                            buildConfig = buildConfig
                                         )
                                     }
                                     val verified = if (result.success) {
@@ -544,8 +597,9 @@ private fun CH32StudioApp() {
                                             toolchain.verifyBuiltFirmware(
                                                 buildProject,
                                                 buildWorkspace,
-                                                libraryManager.installedRootsForTarget(store.targetId(buildProject)),
-                                                store.targetId(buildProject)
+                                                libraryManager.installedRootsForTarget(store.targetId(buildProject), buildConfig.libraryVersions),
+                                                store.targetId(buildProject),
+                                                buildConfig
                                             )
                                         }
                                     } else null
@@ -570,7 +624,8 @@ private fun CH32StudioApp() {
                                         if (firmwareReady) "\nBUILD AND FIRMWARE INTEGRITY CHECK PASSED.\n"
                                         else "\nBUILD FAILED. Fix the reported errors and build again.\n"
                                     )
-                                    outputStatus = if (firmwareReady) "PASS" else "ERROR"
+                                    val cancelled = !firmwareReady && result.output.contains("BUILD CANCELLED")
+                                    outputStatus = when { firmwareReady -> "PASS"; cancelled -> "CANCELLED"; else -> "ERROR" }
                                     toolchainStatus = toolchain.checkInstalled().output
                                 } catch (error: Exception) {
                                     chunks.trySend("\nBUILD ERROR: ${error.javaClass.simpleName}: ${error.message}\n")
@@ -587,7 +642,9 @@ private fun CH32StudioApp() {
                         }
                     },
                     onFlash = {
-                        if (!firmwareReady || lastBuiltProject != projectName) {
+                        if (McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported != true) {
+                            report("Flashing is not validated for this MCU. Build and export firmware only; do not attempt programming.", "ERROR")
+                        } else if (!firmwareReady || lastBuiltProject != projectName) {
                             report("Build the current project before flashing.", "ERROR")
                         } else if (identifiedTarget == null || identifiedDevice == null) {
                             report("Identify the connected target in Hardware before flashing.", "ERROR")
@@ -789,15 +846,22 @@ private fun CH32StudioApp() {
                         }
                     },
                     onUninstall = { id ->
-                        libraryBusy = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { libraryManager.uninstall(id) }
-                            installedLibraries = libraryManager.installedLibraries()
-                            libraryStatus = result.message
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            report(result.message, if (result.success) "PASS" else "ERROR")
-                            libraryBusy = false
+                        val pinnedProjects = store.projectsPinningLibrary(id)
+                        if (pinnedProjects.isNotEmpty()) {
+                            val message = "Cannot uninstall $id: pinned by ${pinnedProjects.joinToString()}."
+                            libraryStatus = message
+                            report(message, "ERROR")
+                        } else {
+                            libraryBusy = true
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { libraryManager.uninstall(id) }
+                                installedLibraries = libraryManager.installedLibraries()
+                                libraryStatus = result.message
+                                firmwareReady = false
+                                lastBuiltProject = null
+                                report(result.message, if (result.success) "PASS" else "ERROR")
+                                libraryBusy = false
+                            }
                         }
                     }
                 )
@@ -820,6 +884,50 @@ private fun CH32StudioApp() {
                     }
                 )
             }
+        }
+
+
+        if (buildSettingsDialog) {
+            AlertDialog(
+                onDismissRequest = { buildSettingsDialog = false },
+                title = { Text("Project build settings") },
+                text = {
+                    Column(
+                        modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Library version pins", style = MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(
+                            value = buildSettingsPinsText,
+                            onValueChange = { buildSettingsPinsText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            label = { Text("library-id=version (one per line)") },
+                            supportingText = { Text("Only already-installed versions may be pinned. Leave blank to use the newest installed version.") }
+                        )
+                        Text("Project static archives", style = MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(
+                            value = buildSettingsArchivesText,
+                            onValueChange = { buildSettingsArchivesText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            label = { Text("Relative .a paths (one per line)") },
+                            supportingText = { Text("Archives must be inside the project folder. Import them as part of the project ZIP.") }
+                        )
+                        Text("Custom LLD flags", style = MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(
+                            value = buildSettingsFlagsText,
+                            onValueChange = { buildSettingsFlagsText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            label = { Text("One flag per line") },
+                            supportingText = { Text("Allowed: -Wl,--wrap=symbol and -Wl,--undefined=symbol. Other flags are rejected for safety.") }
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { saveBuildSettings() }) { Text("Save settings") } },
+                dismissButton = { TextButton(onClick = { buildSettingsDialog = false }) { Text("Cancel") } }
+            )
         }
 
         if (flashConfirmation) {
@@ -855,15 +963,21 @@ private fun CH32StudioApp() {
                                             val verification = toolchain.verifyBuiltFirmware(
                                                 projectSnapshot,
                                                 store.projectDirectory(projectSnapshot),
-                                                libraryManager.installedRootsForTarget(store.targetId(projectSnapshot)),
-                                                store.targetId(projectSnapshot)
+                                                libraryManager.installedRootsForTarget(
+                                                    store.targetId(projectSnapshot),
+                                                    store.buildConfiguration(projectSnapshot).libraryVersions
+                                                ),
+                                                store.targetId(projectSnapshot),
+                                                store.buildConfiguration(projectSnapshot)
                                             )
                                             if (!verification.success) {
                                                 WchLinkEProgrammer.Outcome(false, verification.output)
                                             } else {
                                                 val bin = File(context.filesDir, "build/$projectSnapshot/firmware.bin")
-                                                require(bin.isFile && bin.length() in 1..(16L * 1024L)) {
-                                                    "Verified firmware BIN is missing or outside the 16 KB Flash limit."
+                                                val profile = requireNotNull(McuTargetProfiles.find(store.targetId(projectSnapshot)))
+                                                require(profile.programmerSupported) { "No validated programmer profile is available for ${profile.displayName}." }
+                                                require(bin.isFile && bin.length() in 1..profile.flashBytes) {
+                                                    "Verified firmware BIN is missing or exceeds the ${profile.flashBytes}-byte Flash limit."
                                                 }
                                                 programmer.flash(device, target, bin.readBytes())
                                             }
@@ -1095,6 +1209,8 @@ private fun EditorScreen(
     onDeleteFile: () -> Unit,
     onImportProject: () -> Unit,
     onExportProject: () -> Unit,
+    onBuildSettings: () -> Unit,
+    onCancelBuild: () -> Unit,
     source: String,
     onSourceChange: (String) -> Unit,
     output: String,
@@ -1214,6 +1330,10 @@ private fun EditorScreen(
                     DropdownMenuItem(text = { Text("Export project ZIP") }, onClick = {
                         projectActionsExpanded = false
                         onExportProject()
+                    })
+                    DropdownMenuItem(text = { Text("Build settings") }, onClick = {
+                        projectActionsExpanded = false
+                        onBuildSettings()
                     })
                 }
             }
@@ -1376,11 +1496,15 @@ private fun EditorScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = onBuild,
-                enabled = !building && !saving && !flashing,
-                modifier = Modifier.weight(1f)
-            ) { Text(if (building) "Building…" else "Build") }
+            if (building) {
+                OutlinedButton(onClick = onCancelBuild, enabled = !flashing, modifier = Modifier.weight(1f)) {
+                    Text("Stop build")
+                }
+            } else {
+                Button(onClick = onBuild, enabled = !saving && !flashing, modifier = Modifier.weight(1f)) {
+                    Text("Build")
+                }
+            }
             OutlinedButton(
                 onClick = onFlash,
                 enabled = firmwareReady && targetIdentified && !building && !saving && !flashing,
@@ -1390,6 +1514,7 @@ private fun EditorScreen(
         Text(
             when {
                 !McuTargetProfiles.isBuildSupported(targetId) -> "No compiler backend is installed for $targetId."
+                McuTargetProfiles.find(targetId)?.programmerSupported != true && firmwareReady -> "Build verified • flashing is not enabled for $targetId."
                 !firmwareReady -> "Target: $targetId • Build current source to prepare verified firmware."
                 !targetIdentified -> "Firmware verified • Identify the connected WCH-LinkE target to enable flashing."
                 else -> "Ready • $targetId • Firmware and output integrity verified."
