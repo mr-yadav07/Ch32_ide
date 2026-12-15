@@ -357,22 +357,30 @@ private fun CH32StudioApp() {
                     }
                 }
                 imported.onSuccess { text ->
+                    val importProject = projectName
+                    val importPath = activeFilePath
                     source = text
+                    sourceLoadValid = true
+                    saveStatus = "Unsaved"
                     firmwareReady = false
                     lastBuiltProject = null
                     saving = true
-                    val saved = withContext(Dispatchers.IO) { persistEditorFile(projectName, activeFilePath, text) }
-                    if (saved) {
-                        sourceLoadValid = true
-                        saveStatus = "Saved"
-                    } else {
-                        saveStatus = "Imported source not saved (editor file limit or storage error)"
+                    val saved = try {
+                        withContext(Dispatchers.IO) {
+                            runCatching { persistEditorFile(importProject, importPath, text) }.getOrDefault(false)
+                        }
+                    } finally {
+                        saving = false
                     }
-                            projectEntries = withContext(Dispatchers.IO) { store.listEntries(projectName) }
-                    saving = false
+                    if (projectName == importProject) {
+                        saveStatus = if (saved) "Saved" else "Imported source not saved; retry Save"
+                        projectEntries = withContext(Dispatchers.IO) {
+                            runCatching { store.listEntries(importProject) }.getOrDefault(projectEntries)
+                        }
+                    }
                     report(
-                        if (saved) "Imported source into project '$projectName/$activeFilePath'."
-                        else "Source imported into the editor, but could not be saved to project storage.",
+                        if (saved) "Imported source into project '$importProject/$importPath'."
+                        else "Source is loaded in the editor but could not be saved. Use Save or Export to preserve it.",
                         if (saved) "PASS" else "ERROR"
                     )
                 }.onFailure { error ->
@@ -730,17 +738,25 @@ private fun CH32StudioApp() {
                             val saveProject = projectName
                             val savePath = activeFilePath
                             val saveContents = source
-                            val saved = withContext(Dispatchers.IO) {
-                                persistEditorFile(saveProject, savePath, saveContents)
+                            try {
+                                val saved = withContext(Dispatchers.IO) {
+                                    runCatching { persistEditorFile(saveProject, savePath, saveContents) }
+                                        .getOrDefault(false)
+                                }
+                                if (projectName == saveProject) {
+                                    projectEntries = withContext(Dispatchers.IO) {
+                                        runCatching { store.listEntries(saveProject) }.getOrDefault(projectEntries)
+                                    }
+                                    saveStatus = if (saved) "Saved" else "Save failed"
+                                }
+                                report(
+                                    if (saved) "Saved $saveProject/$savePath."
+                                    else "Could not save project source. Your editor contents remain available for retry/export.",
+                                    if (saved) "PASS" else "ERROR"
+                                )
+                            } finally {
+                                saving = false
                             }
-                            if (projectName == saveProject) projectEntries = store.listEntries(saveProject)
-                            saveStatus = if (saved) "Saved" else "Save failed"
-                            saving = false
-                            report(
-                                if (saved) "Saved $projectName/$activeFilePath."
-                                else "Could not save project source.",
-                                if (saved) "PASS" else "ERROR"
-                            )
                         }
                     },
                     onExport = { exportSourceLauncher.launch(activeFilePath.substringAfterLast('/')) },
@@ -978,9 +994,14 @@ private fun CH32StudioApp() {
                         identifiedDevice = null
                         scanning = true
                         scope.launch {
-                            devices = withContext(Dispatchers.IO) { usb.devices() }
-                            report("USB scan complete: ${devices.size} device(s) found.", "INFO")
-                            scanning = false
+                            try {
+                                devices = withContext(Dispatchers.IO) { usb.devices() }
+                                report("USB scan complete: ${devices.size} device(s) found.", "INFO")
+                            } catch (error: Exception) {
+                                report("USB scan failed: ${error.message}", "ERROR")
+                            } finally {
+                                scanning = false
+                            }
                         }
                     },
                     onRequestPermission = { device ->
@@ -1004,18 +1025,21 @@ private fun CH32StudioApp() {
                         identifiedTarget = null
                         identifiedDevice = null
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                programmer.identify(device)
+                            try {
+                                val result = withContext(Dispatchers.IO) { programmer.identify(device) }
+                                if (result.success && result.target != null) {
+                                    identifiedTarget = result.target
+                                    identifiedDevice = device
+                                    report(result.message, "PASS")
+                                } else {
+                                    report(result.message, "ERROR")
+                                }
+                                devices = withContext(Dispatchers.IO) { usb.devices() }
+                            } catch (error: Exception) {
+                                report("Target identification failed: ${error.message}", "ERROR")
+                            } finally {
+                                identifyingTarget = false
                             }
-                            if (result.success && result.target != null) {
-                                identifiedTarget = result.target
-                                identifiedDevice = device
-                                report(result.message, "PASS")
-                            } else {
-                                report(result.message, "ERROR")
-                            }
-                            devices = withContext(Dispatchers.IO) { usb.devices() }
-                            identifyingTarget = false
                         }
                     }
                 )
