@@ -1686,7 +1686,7 @@ private fun CH32StudioApp() {
         }
         if (newProjectDialog) {
             AlertDialog(
-                onDismissRequest = { newProjectDialog = false },
+                onDismissRequest = { if (!saving) newProjectDialog = false },
                 title = { Text("Create project") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1726,33 +1726,65 @@ private fun CH32StudioApp() {
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        val currentSaved = !sourceLoadValid || runCatching {
-                            persistEditorFile(projectName, activeFilePath, source)
-                        }.getOrDefault(false)
-                        if (!currentSaved) {
-                            report("Could not save $projectName/$activeFilePath. New project creation cancelled to protect your edits.", "ERROR")
-                        } else {
-                            val created = store.createProject(newProjectName, newProjectTarget)
-                            if (created == null) {
-                                report("Project name is invalid, already exists, or storage is unavailable.", "ERROR")
-                            } else {
-                                projectNames = store.listProjects()
-                                projectName = created
-                                activeFilePath = "main.c"
-                                selectedEntryPath = "main.c"
-                                projectEntries = store.listEntries(created)
-                                val loadedSource = store.readMainSource(created)
-                                source = loadedSource.getOrDefault("")
-                                sourceLoadValid = loadedSource.isSuccess
-                                saveStatus = if (sourceLoadValid) "Saved" else "New project source could not be loaded"
-                                firmwareReady = false
-                                lastBuiltProject = null
-                                report("Created project '$created'.", "PASS")
-                                newProjectDialog = false
+                    TextButton(
+                        enabled = !saving && !building && !flashing,
+                        onClick = {
+                            if (!saving && !building && !flashing) {
+                                val currentProject = projectName
+                                val currentPath = activeFilePath
+                                val currentSource = source
+                                val currentSourceValid = sourceLoadValid
+                                val projectNameInput = newProjectName
+                                val targetInput = newProjectTarget
+                                saving = true
+                                scope.launch {
+                                    try {
+                                        val currentSaved = withContext(Dispatchers.IO) {
+                                            !currentSourceValid || runCatching {
+                                                persistEditorFile(currentProject, currentPath, currentSource)
+                                            }.getOrDefault(false)
+                                        }
+                                        if (!currentSaved) {
+                                            report("Could not save $currentProject/$currentPath. New project creation cancelled to protect your edits.", "ERROR")
+                                        } else {
+                                            val createdState = withContext(Dispatchers.IO) {
+                                                val created = store.createProject(projectNameInput, targetInput)
+                                                if (created == null) null else Triple(
+                                                    created,
+                                                    store.listProjects(),
+                                                    store.listEntries(created) to store.readMainSource(created)
+                                                )
+                                            }
+                                            if (createdState == null) {
+                                                report("Project name is invalid, already exists, or storage is unavailable.", "ERROR")
+                                            } else {
+                                                val created = createdState.first
+                                                projectNames = createdState.second
+                                                projectName = created
+                                                activeFilePath = "main.c"
+                                                selectedEntryPath = "main.c"
+                                                projectEntries = createdState.third.first
+                                                val loadedSource = createdState.third.second
+                                                source = loadedSource.getOrDefault("")
+                                                sourceLoadValid = loadedSource.isSuccess
+                                                saveStatus = if (sourceLoadValid) "Saved" else "New project source could not be loaded"
+                                                firmwareReady = false
+                                                lastBuiltProject = null
+                                                report("Created project '$created'.", "PASS")
+                                                newProjectDialog = false
+                                            }
+                                        }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        report("Could not create project: ${error.message}", "ERROR")
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
                             }
                         }
-                    }) { Text("Create") }
+                    ) { Text(if (saving) "Creating…" else "Create") }
                 },
                 dismissButton = {
                     TextButton(onClick = { newProjectDialog = false }) { Text("Cancel") }
