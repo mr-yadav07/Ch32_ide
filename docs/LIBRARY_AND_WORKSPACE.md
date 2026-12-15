@@ -67,7 +67,8 @@ The importer computes SHA-256 for every payload file and installs only after val
 
 | Offline ZIP import item | Limit |
 |---|---:|
-| Payload files plus manifest | 257 entries maximum |
+| Payload files plus manifest | 257 files maximum |
+| Total ZIP entries, including folders | 1,024 |
 | Individual file | 8 MiB |
 | Expanded total | 32 MiB |
 
