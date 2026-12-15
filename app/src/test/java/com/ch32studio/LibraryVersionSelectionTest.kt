@@ -70,12 +70,23 @@ class LibraryVersionSelectionTest {
     }
 
     @Test
-    fun missingCompatibleVersionFailsClosed() {
+    fun unpinnedLibraryForAnotherMcuIsSkipped() {
         val versions = listOf(packageVersion("1.0.0", listOf("CH32V203C8T6")))
 
-        assertThrows(IllegalStateException::class.java) {
+        val selected = selectCompatibleLibraryVersion(
+            versions, McuTargetProfiles.CH32V003F4P6, null, compareVersions, supportsTarget
+        )
+
+        assertEquals(null, selected)
+    }
+
+    @Test
+    fun incompatibleExplicitPinStillFailsClosed() {
+        val versions = listOf(packageVersion("1.0.0", listOf("CH32V203C8T6")))
+
+        assertThrows(IllegalArgumentException::class.java) {
             selectCompatibleLibraryVersion(
-                versions, McuTargetProfiles.CH32V003F4P6, null, compareVersions, supportsTarget
+                versions, McuTargetProfiles.CH32V003F4P6, "1.0.0", compareVersions, supportsTarget
             )
         }
     }
