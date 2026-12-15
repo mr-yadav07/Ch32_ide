@@ -477,24 +477,41 @@ class LibraryManager(context: Context) {
     }
 
     private fun download(url: String, maxBytes: Int): ByteArray {
-        require(URL(url).protocol.equals("https", true)) { "Only HTTPS downloads are supported." }
-        val connection = URL(url).openConnection() as? HttpsURLConnection
-            ?: error("Secure HTTPS connection could not be created.")
-        connection.connectTimeout = CONNECT_TIMEOUT_MS
-        connection.readTimeout = READ_TIMEOUT_MS
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "CH32-Studio-Android")
-        connection.setRequestProperty("Accept", "application/json, application/octet-stream, */*")
-        try {
-            connection.connect()
-            require(connection.url.protocol.equals("https", true)) { "HTTPS redirect to an insecure URL was blocked." }
-            require(connection.responseCode in 200..299) { "HTTP ${connection.responseCode} while downloading package data." }
-            val length = connection.contentLengthLong
-            require(length < 0 || length <= maxBytes) { "Download exceeds the permitted size." }
-            return connection.inputStream.use { readLimited(it, maxBytes) }
-        } finally {
-            connection.disconnect()
+        var current = URL(url)
+        require(current.protocol.equals("https", true)) { "Only HTTPS downloads are supported." }
+
+        for (redirect in 0..MAX_REDIRECTS) {
+            require(current.protocol.equals("https", true)) { "HTTPS redirect to an insecure URL was blocked." }
+            val connection = current.openConnection() as? HttpsURLConnection
+                ?: error("Secure HTTPS connection could not be created.")
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", "CH32-Studio-Android")
+            connection.setRequestProperty("Accept", "application/json, application/octet-stream, */*")
+            try {
+                connection.connect()
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    require(redirect < MAX_REDIRECTS) { "Too many HTTPS redirects while downloading package data." }
+                    val location = connection.getHeaderField("Location")
+                        ?: error("HTTPS redirect did not include a Location header.")
+                    val next = URL(current, location)
+                    require(next.protocol.equals("https", true)) {
+                        "HTTPS redirect to an insecure URL was blocked."
+                    }
+                    current = next
+                    continue
+                }
+                require(status in 200..299) { "HTTP $status while downloading package data." }
+                val length = connection.contentLengthLong
+                require(length < 0 || length <= maxBytes) { "Download exceeds the permitted size." }
+                return connection.inputStream.use { readLimited(it, maxBytes) }
+            } finally {
+                connection.disconnect()
+            }
         }
+        error("Too many HTTPS redirects while downloading package data.")
     }
 
     private fun readLimited(input: java.io.InputStream, maxBytes: Int): ByteArray {
@@ -514,13 +531,23 @@ class LibraryManager(context: Context) {
     private fun writeAtomic(file: File, text: String) {
         val parent = file.parentFile ?: error("Invalid package metadata path.")
         require(parent.mkdirs() || parent.isDirectory) { "Could not create package metadata folder." }
-        val temp = File(file.parentFile, file.name + ".tmp")
+        val temp = File(parent, file.name + ".tmp")
         FileOutputStream(temp).use { stream ->
             stream.write(text.toByteArray(Charsets.UTF_8))
             stream.fd.sync()
         }
-        if (file.exists() && !file.delete()) error("Could not replace package metadata.")
-        if (!temp.renameTo(file)) error("Could not commit package metadata.")
+        try {
+            java.nio.file.Files.move(
+                temp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            java.nio.file.Files.move(
+                temp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =
@@ -540,6 +567,7 @@ class LibraryManager(context: Context) {
         private const val MAX_PACKAGE_FILES = 256
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 30000
+        private const val MAX_REDIRECTS = 5
         private val ID_PATTERN = Regex("[a-z0-9][a-z0-9._-]{1,63}")
         private val VERSION_PATTERN = Regex("[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}")
         private val SHA_PATTERN = Regex("[a-fA-F0-9]{64}")
