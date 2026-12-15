@@ -142,9 +142,16 @@ assert "Install offline v" in library_screen and "Install online v" in library_s
 assert "versions installed" in library_screen
 assert "AssistChip(onClick = {})" not in library_screen
 
-for path in (".github/workflows/android-build.yml", ".github/workflows/android-toolchain-build.yml"):
-    workflow = read(path)
-    assert "audit/deep-completion" in workflow, f"{path} does not run for the audit branch."
+android_workflow = read(".github/workflows/android-build.yml")
+assert "audit/deep-completion" in android_workflow, "Android build workflow must run for the audit branch."
+
+toolchain_workflow = read(".github/workflows/android-toolchain-build.yml")
+assert "pull_request:" in toolchain_workflow and "feature/global-libraries-mcu-ui" in toolchain_workflow, (
+    "Compiler-enabled APK workflow must validate pull requests targeting the integration branch."
+)
+assert "workflow_dispatch:" in toolchain_workflow, (
+    "Compiler-enabled APK workflow must remain manually dispatchable."
+)
 
 print("PASS: CH32 Studio safety and build-integrity source invariants.")
 print("PASS: only CH32V003F4P6 is build-enabled and flash-enabled.")
