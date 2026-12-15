@@ -504,13 +504,13 @@ class ToolchainRunner(context: Context) {
         val profile = requireNotNull(McuTargetProfiles.find(targetId))
         val canonical = buildString {
             append("recipe-version=$BACKEND_RECIPE_VERSION\n")
-            append("target=\${profile.id}\n")
-            append("architecture=\${profile.architecture}\n")
-            append("abi=\${profile.abi}\n")
-            append("device-header=\${profile.deviceHeader}\n")
-            append("flash-base=\${profile.flashBase}\n")
-            append("flash-bytes=\${profile.flashBytes}\n")
-            append("ram-bytes=\${profile.ramBytes}\n")
+            append("target=${profile.id}\n")
+            append("architecture=${profile.architecture}\n")
+            append("abi=${profile.abi}\n")
+            append("device-header=${profile.deviceHeader}\n")
+            append("flash-base=${profile.flashBase}\n")
+            append("flash-bytes=${profile.flashBytes}\n")
+            append("ram-bytes=${profile.ramBytes}\n")
             append("compiler-arguments\n")
             compilerBaseArgs().forEach { append(it).append('\n') }
             append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\n")
@@ -525,7 +525,7 @@ class ToolchainRunner(context: Context) {
             append("objcopy-hex=-O ihex\n")
             append("objcopy-bin=-O binary\n")
             append("elf-validation=ELF32;RISC-V;RVE\n")
-            append("memory-validation=\${profile.flashBytes};\${profile.ramBytes}\n")
+            append("memory-validation=${profile.flashBytes};${profile.ramBytes}\n")
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
