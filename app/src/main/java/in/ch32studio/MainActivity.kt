@@ -177,11 +177,12 @@ private fun CH32StudioApp() {
         try {
             val startup = withContext(Dispatchers.IO) {
                 StartupSnapshot(
-                    toolchainStatus = toolchain.checkInstalled().output,
-                    devices = usb.devices(),
-                    offline = libraryManager.offlineCatalog(),
-                    online = libraryManager.cachedOnlineCatalog(),
-                    installed = libraryManager.installedLibraries()
+                    toolchainStatus = runCatching { toolchain.checkInstalled().output }
+                        .getOrElse { "Compiler check failed: ${it.message}" },
+                    devices = runCatching { usb.devices() }.getOrDefault(emptyList()),
+                    offline = runCatching { libraryManager.offlineCatalog() }.getOrDefault(emptyList()),
+                    online = runCatching { libraryManager.cachedOnlineCatalog() }.getOrDefault(emptyList()),
+                    installed = runCatching { libraryManager.installedLibraries() }.getOrDefault(emptyList())
                 )
             }
             toolchainStatus = startup.toolchainStatus
@@ -189,6 +190,14 @@ private fun CH32StudioApp() {
             offlineCatalog = startup.offline
             onlineCatalog = startup.online
             installedLibraries = startup.installed
+            if (startup.toolchainStatus.startsWith("Compiler check failed:")) {
+                report(startup.toolchainStatus, "ERROR")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            toolchainStatus = "Startup check failed: ${error.message}"
+            report(toolchainStatus, "ERROR")
         } finally {
             startupLoading = false
         }
@@ -312,7 +321,8 @@ private fun CH32StudioApp() {
     }
 
     fun saveBuildSettings() {
-        try {
+        val projectSnapshot = projectName
+        val config = try {
             val pinLines = buildSettingsPinsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
             val pinPairs = pinLines.map { line ->
                 val parts = line.split("=", limit = 2)
@@ -322,21 +332,41 @@ private fun CH32StudioApp() {
                 parts[0].trim() to parts[1].trim()
             }
             require(pinPairs.map { it.first }.distinct().size == pinPairs.size) { "A library ID is pinned more than once." }
-            val config = ProjectBuildConfig(
+            ProjectBuildConfig(
                 libraryVersions = pinPairs.toMap(),
                 staticArchives = buildSettingsArchivesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList(),
                 linkerFlags = buildSettingsFlagsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
             )
-            val target = store.targetId(projectName)
-            libraryManager.installedRootsForTarget(target, config.libraryVersions)
-            require(store.setBuildConfiguration(projectName, config)) { "Could not save project build settings." }
-            firmwareReady = false
-            lastBuiltProject = null
-            buildArtifacts = emptyList()
-            report("Saved build settings for $projectName. Rebuild before flashing.", "PASS")
-            buildSettingsDialog = false
         } catch (error: Exception) {
             report("Build settings not saved: ${error.message}", "ERROR")
+            return
+        }
+        val target = runCatching { store.targetId(projectSnapshot) }.getOrElse {
+            report("Build settings not saved: ${it.message}", "ERROR")
+            return
+        }
+        saving = true
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    libraryManager.installedRootsForTarget(target, config.libraryVersions)
+                    store.setBuildConfiguration(projectSnapshot, config)
+                }
+                require(saved) { "Could not save project build settings." }
+                if (projectName == projectSnapshot) {
+                    firmwareReady = false
+                    lastBuiltProject = null
+                    buildArtifacts = emptyList()
+                    buildSettingsDialog = false
+                    report("Saved build settings for $projectSnapshot. Rebuild before flashing.", "PASS")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                report("Build settings not saved: ${error.message}", "ERROR")
+            } finally {
+                saving = false
+            }
         }
     }
 
