@@ -130,6 +130,9 @@ assert ".filter { supportsTarget(it, targetId) }" in libraries and ".maxWithOrNu
 assert "ONLINE_INDEX_URL" in libraries and "audit/deep-completion/library-registry/index.json" in libraries, (
     "Online catalogue URL must point to the active registry."
 )
+archive_path_tests = read("app/src/test/java/com/ch32studio/LibraryArchivePathTest.kt")
+assert "normalizeLibraryArchiveEntryPath" in archive_path_tests
+assert "rejectsParentTraversal" in archive_path_tests and "rejectsNulPath" in archive_path_tests
 library_screen = read("app/src/main/java/in/ch32studio/LibraryManagerScreen.kt")
 assert "Installed version(s):" in library_screen
 assert "Install offline v" in library_screen and "Install online v" in library_screen
