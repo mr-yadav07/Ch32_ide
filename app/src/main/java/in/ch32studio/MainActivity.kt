@@ -191,13 +191,15 @@ private fun CH32StudioApp() {
             onlineCatalog = startup.online
             installedLibraries = startup.installed
             if (startup.toolchainStatus.startsWith("Compiler check failed:")) {
-                report(startup.toolchainStatus, "ERROR")
+                output = (output + "\n\n" + startup.toolchainStatus).takeLast(500000)
+                outputStatus = "ERROR"
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             toolchainStatus = "Startup check failed: ${error.message}"
-            report(toolchainStatus, "ERROR")
+            output = (output + "\n\n" + toolchainStatus).takeLast(500000)
+            outputStatus = "ERROR"
         } finally {
             startupLoading = false
         }
