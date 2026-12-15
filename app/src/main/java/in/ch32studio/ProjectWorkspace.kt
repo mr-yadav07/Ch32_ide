@@ -370,7 +370,7 @@ int main(void) {
     }
 
     private fun isInternalWorkspacePath(path: String): Boolean {
-        if (isProjectMetadataPath(path)) return false
+        if (path == ".ch32project.json") return false
         return path.split('/').any { segment ->
             segment.startsWith(".import-staging-") ||
                 segment.startsWith(".staging-") ||
