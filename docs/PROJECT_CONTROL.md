@@ -99,7 +99,9 @@ Install the exact latest compiler-enabled APK on the Realme C55. Test offline co
 
 ### P2 — Multi-MCU support
 
-Design a data-driven target registry with shared IDE/workspace/library infrastructure and isolated per-target compiler/ABI/runtime, SDK/startup, linker/memory, ELF and programmer/flash profiles. Research exact ordering codes, official SDKs, IDs, memory maps and redistribution terms. Implement one target at a time; keep build and programmer capability independently disabled until their respective gates pass.
+First candidate: **CH32V004F6P1** (32 KB Flash / 6 KB SRAM, QingKe V2C). Research is recorded in [MULTI_MCU_RESEARCH.md](MULTI_MCU_RESEARCH.md). It remains unsupported: the upstream family header has a V004 macro-selection issue, the linker map must be selected explicitly, the Clang march/runtime must be verified, and SDK redistribution terms need confirmation.
+
+Design a data-driven target registry with shared IDE/workspace/library infrastructure and isolated per-target compiler/ABI/runtime, SDK/startup, linker/memory, ELF and programmer/flash profiles. Implement one target at a time; initially allow build-only support if the compiler/SDK/linker gates pass, while keeping programmer capability disabled until its independent gates pass.
 
 **Acceptance:** minimal compile/link and memory-boundary tests, wrong-target/protection refusal, and physical flash/readback/reset for each exact ordering code. No selector-only support.
 
