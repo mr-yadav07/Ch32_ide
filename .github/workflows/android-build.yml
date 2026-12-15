@@ -7,6 +7,7 @@ on:
       - 'app/**'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
+      - '.github/workflows/android-build.yml'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
