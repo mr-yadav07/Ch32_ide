@@ -16,10 +16,11 @@ A class, selector item, static guard, successful Kotlin compile or APK artifact 
 
 ## Current checkpoint — always re-fetch
 
+The branch head is intentionally not treated as a durable fact; fetch the current PR and ref before every continuation.
+
 - Repository: `mr-yadav07/Ch32_ide`
 - PR: [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6), open draft.
 - Branch: `audit/deep-completion`
-- Current branch head at this documentation update: `4d51dd90be97930b54253a940e9b136caa55d642` (notice/documentation-only after CI workflow changes).
 - Latest application source checkpoint: `f80b5528ca0fa1f9e572e2772148242106e5537f`.
 - Latest compiler workflow source/config checkpoint: `7c4a593314eb6a2c49a9f53c6bb9518f33be2d6f`.
 - Base: `feature/global-libraries-mcu-ui` @ `71395501eba1072193182a196d49cdf7ec724c9c`.
