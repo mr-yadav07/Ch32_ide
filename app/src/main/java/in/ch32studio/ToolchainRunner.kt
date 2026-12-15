@@ -503,29 +503,29 @@ class ToolchainRunner(context: Context) {
     private fun backendRecipeDigest(targetId: String, config: ProjectBuildConfig): String {
         val profile = requireNotNull(McuTargetProfiles.find(targetId))
         val canonical = buildString {
-            append("recipe-version=$BACKEND_RECIPE_VERSION\\n")
-            append("target=${profile.id}\\n")
-            append("architecture=${profile.architecture}\\n")
-            append("abi=${profile.abi}\\n")
-            append("device-header=${profile.deviceHeader}\\n")
-            append("flash-base=${profile.flashBase}\\n")
-            append("flash-bytes=${profile.flashBytes}\\n")
-            append("ram-bytes=${profile.ramBytes}\\n")
-            append("compiler-arguments\\n")
-            compilerBaseArgs().forEach { append(it).append('\\n') }
-            append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\\n")
-            append("startup=sdk/ch32v003/startup/startup_ch32v00x.S\\n")
-            append("system=sdk/ch32v003/system/system_ch32v00x.c\\n")
-            append("peripheral=sdk/ch32v003/peripheral/ch32v00x_rcc.c\\n")
-            append("linker-script=sdk/ch32v003/linker/ch32v003f4p6.ld\\n")
-            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\\n")
-            append("linker-flag-policy=wrap-or-undefined-symbol-v1\\n")
-            config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\\n') }
-            config.staticArchives.forEach { append("static-archive=").append(it).append('\\n') }
-            append("objcopy-hex=-O ihex\\n")
-            append("objcopy-bin=-O binary\\n")
-            append("elf-validation=ELF32;RISC-V;RVE\\n")
-            append("memory-validation=${profile.flashBytes};${profile.ramBytes}\\n")
+            append("recipe-version=$BACKEND_RECIPE_VERSION\n")
+            append("target=\${profile.id}\n")
+            append("architecture=\${profile.architecture}\n")
+            append("abi=\${profile.abi}\n")
+            append("device-header=\${profile.deviceHeader}\n")
+            append("flash-base=\${profile.flashBase}\n")
+            append("flash-bytes=\${profile.flashBytes}\n")
+            append("ram-bytes=\${profile.ramBytes}\n")
+            append("compiler-arguments\n")
+            compilerBaseArgs().forEach { append(it).append('\n') }
+            append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\n")
+            append("startup=sdk/ch32v003/startup/startup_ch32v00x.S\n")
+            append("system=sdk/ch32v003/system/system_ch32v00x.c\n")
+            append("peripheral=sdk/ch32v003/peripheral/ch32v00x_rcc.c\n")
+            append("linker-script=sdk/ch32v003/linker/ch32v003f4p6.ld\n")
+            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\n")
+            append("linker-flag-policy=wrap-or-undefined-symbol-v1\n")
+            config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\n') }
+            config.staticArchives.forEach { append("static-archive=").append(it).append('\n') }
+            append("objcopy-hex=-O ihex\n")
+            append("objcopy-bin=-O binary\n")
+            append("elf-validation=ELF32;RISC-V;RVE\n")
+            append("memory-validation=\${profile.flashBytes};\${profile.ramBytes}\n")
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
