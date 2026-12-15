@@ -93,10 +93,13 @@ assert "readTextLimited(it)" in main, "Source document import must be memory bou
 assert "LaunchedEffect(projectName)" in main and "withContext(Dispatchers.IO)" in main
 assert "firmwareReady = runCatching" not in main, "Project hash verification must not run synchronously during composition."
 assert "sourceLoadValid" in main and "readMainSource" in main
+assert "initialProject = remember { runCatching { store.ensureDefaultProject() } }" in main
+assert "getOrDefault(McuTargetProfiles.DEFAULT_ID)" in main, "Startup must tolerate a missing default project without crashing the editor composition."
 assert "reset/run command failed" not in programmer.lower(), "Reset failure must not be reported as full flash success."
 
 assert "ProjectBuildConfig" in workspace and "libraryVersions" in workspace
 assert "fun readMainSource(project: String): Result<String>" in workspace
+assert '?: error("Could not create the default project.' in workspace, "Default project creation must not return a nonexistent project name."
 assert "staticArchives" in workspace and "linkerFlags" in workspace
 assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
 assert "MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024" in workspace
