@@ -73,6 +73,7 @@ assert "profile.programmerSupported" in main, "Flash path must check the selecte
 assert "ProjectBuildConfig" in workspace and "libraryVersions" in workspace
 assert "staticArchives" in workspace and "linkerFlags" in workspace
 assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
+assert "Static archive paths must use forward slashes only" in workspace and runner
 assert "projectsPinningLibrary" in workspace, "Project version pins must be discoverable before uninstall."
 assert "installedLibraries().groupBy { it.id }" in libraries, "Only one package version should be resolved per library ID."
 assert "pinnedVersions" in libraries, "Exact per-project library pins must be honoured."
