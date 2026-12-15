@@ -73,8 +73,8 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
                 val reset = runCatching { session.command(0x0b, byteArrayOf(0x01)) }
                 if (reset.isFailure) {
                     Outcome(
-                        true,
-                        "FLASH AND READBACK VERIFY PASSED. MCU reset/run command failed: ${reset.exceptionOrNull()?.message}",
+                        false,
+                        "FLASH AND READBACK VERIFY PASSED, BUT MCU RESET FAILED. Power-cycle or reset the target manually: ${reset.exceptionOrNull()?.message}",
                         current
                     )
                 } else {
