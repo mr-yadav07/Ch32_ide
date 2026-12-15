@@ -1185,21 +1185,28 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val created = store.createProject(newProjectName, newProjectTarget)
-                        if (created == null) {
-                            report("Project name is invalid or already exists.", "ERROR")
+                        val currentSaved = runCatching {
+                            store.writeFile(projectName, activeFilePath, source)
+                        }.getOrDefault(false)
+                        if (!currentSaved) {
+                            report("Could not save $projectName/$activeFilePath. New project creation cancelled to protect your edits.", "ERROR")
                         } else {
-                            projectNames = store.listProjects()
-                            projectName = created
-                            activeFilePath = "main.c"
-                            selectedEntryPath = "main.c"
-                            projectEntries = store.listEntries(created)
-                            source = store.loadSource(created)
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            report("Created project '$created'.", "PASS")
+                            val created = store.createProject(newProjectName, newProjectTarget)
+                            if (created == null) {
+                                report("Project name is invalid, already exists, or storage is unavailable.", "ERROR")
+                            } else {
+                                projectNames = store.listProjects()
+                                projectName = created
+                                activeFilePath = "main.c"
+                                selectedEntryPath = "main.c"
+                                projectEntries = store.listEntries(created)
+                                source = store.loadSource(created)
+                                firmwareReady = false
+                                lastBuiltProject = null
+                                report("Created project '$created'.", "PASS")
+                                newProjectDialog = false
+                            }
                         }
-                        newProjectDialog = false
                     }) { Text("Create") }
                 },
                 dismissButton = {
