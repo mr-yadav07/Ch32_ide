@@ -18,6 +18,11 @@ on:
       - 'app/src/main/assets/offline-libraries/**'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'docs/AUDIT_REPORT.md'
+      - 'docs/ROADMAP.md'
       - 'library-registry/**'
   workflow_dispatch:
 
