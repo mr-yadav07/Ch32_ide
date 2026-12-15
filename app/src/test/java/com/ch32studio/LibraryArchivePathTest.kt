@@ -31,7 +31,7 @@ class LibraryArchivePathTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsNulPath() {
-        normalizeLibraryArchiveEntryPath("include/board\\u0000.h", isDirectory = false)
+        normalizeLibraryArchiveEntryPath("include/board\u0000.h", isDirectory = false)
     }
 
     @Test(expected = IllegalArgumentException::class)
