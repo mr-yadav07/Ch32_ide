@@ -52,25 +52,34 @@ Audit-branch changes:
 - Static archives must be inside the project directory and within a size limit.
 - A deliberately narrow linker-flag allowlist prevents arbitrary command-line injection through the project metadata.
 
-### 3. Duplicate library versions could enter one build
+### 3. Duplicate library versions and target filtering
 
-Previously every installed version of a compatible library could be passed to the compiler. That could lead to duplicate object symbols or version collisions.
+Previously every installed version of a compatible library could be passed to the compiler. That could lead to duplicate object symbols or version collisions. The first audit implementation also selected the newest version before checking target compatibility, which could reject a build even when an older compatible version was installed.
 
 Audit-branch changes:
 - One version per library ID is selected.
-- A project pin selects the exact installed version.
+- A project pin selects the exact installed version and fails closed if it is target-incompatible.
 - Without a pin, incompatible releases are filtered out first and the highest semantic version compatible with the selected MCU is chosen.
-- Missing or incompatible pins stop the build.
+- JVM regression tests cover older-compatible/newer-incompatible versions, exact pins and fail-closed cases.
 - Uninstall is blocked while another installed package depends on the package or a project explicitly pins it.
 
-### 4. Flash verification did not bind all build inputs
+### 4. Online registry URL was stale
+
+The application and registry metadata referred to the retired audit/target-toolchain path. The catalogue request returned HTTP 404, so the online library refresh could not work from this integration.
+
+Audit-branch corrections:
+- The app now fetches library-registry/index.json from audit/deep-completion.
+- Package file URLs in the index point to files on that same active branch.
+- The library-maintainer guide has been updated to match the live endpoint.
+
+### 5. Flash verification did not bind all build inputs
 
 The earlier manifest did not bind all relevant toolchain/runtime and build configuration inputs.
 
 Audit-branch changes:
 - Manifest format 4 records project, selected libraries, build settings, SDK, compiler runtime, compiler/tool binaries and a backend-recipe digest (MCU profile, architecture/ABI, compiler arguments and link/objcopy policy), as well as ELF/HEX/BIN hashes. It is written atomically and rechecked before flashing.
 - Flash verification rechecks those fingerprints before programming.
-- Old format-2 firmware manifests require a fresh build after the update.
+- Older format-2 and format-3 firmware manifests require a fresh build after this update.
 
 ### 5. ZIP and build lifecycle robustness
 
@@ -121,7 +130,7 @@ These runs predate the audit-branch changes. The audit branch must produce its o
 
 Repository-level gaps confirmed during inspection:
 - No Gradle wrapper is committed.
-- No Kotlin unit-test or Android instrumentation-test source sets are present.
+- JVM regression coverage now includes the validated MCU profile and target-compatible library version selection. There are still no Android instrumentation tests for USB transport, workspace ZIP flows or physical device lifecycle.
 - C++ project compilation is not enabled; current project/library source build handles C and assembly.
 - Physical CDC serial loopback, repeated USB recovery and a signed release APK remain unverified.
 
