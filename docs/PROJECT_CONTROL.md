@@ -19,7 +19,8 @@ A class, selector item, static guard, successful Kotlin compile or APK artifact 
 - Repository: `mr-yadav07/Ch32_ide`
 - PR: [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6), open draft.
 - Branch: `audit/deep-completion`
-- Head at this checkpoint: `4597197ffc197257a593eb82f19d1c7e21aad66f`
+- Current branch head at this documentation update: `2dfb53545aa4c6ff7c51ac1c40b01e17b073cf50` (documentation-only commits after the code checkpoint below).
+- Latest code-bearing checkpoint validated by Android CI: `4597197ffc197257a593eb82f19d1c7e21aad66f`.
 - Base: `feature/global-libraries-mcu-ui` @ `71395501eba1072193182a196d49cdf7ec724c9c`
 - Only build- and flash-enabled target: **CH32V003F4P6**.
 - Project languages currently wired into build: C and assembly (.c/.s); do not claim C++ support.
