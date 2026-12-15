@@ -205,25 +205,32 @@ private fun CH32StudioApp() {
 
     LaunchedEffect(serialSession) {
         val activeSession = serialSession ?: return@LaunchedEffect
-        while (isActive && serialSession === activeSession) {
-            val chunk = try {
-                withContext(Dispatchers.IO) { activeSession.readAvailable() }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                serialStatus = "Disconnected: ${error.message ?: "USB read failed"}"
-                runCatching { withContext(Dispatchers.IO) { activeSession.close() } }
-                if (serialSession === activeSession) {
-                    serialSession = null
-                    serialDeviceId = null
+        try {
+            while (isActive && serialSession === activeSession) {
+                val chunk = try {
+                    withContext(Dispatchers.IO) { activeSession.readAvailable() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    serialStatus = "Disconnected: ${error.message ?: "USB read failed"}"
+                    if (serialSession === activeSession) {
+                        serialSession = null
+                        serialDeviceId = null
+                    }
+                    return@LaunchedEffect
                 }
-                return@LaunchedEffect
+                if (chunk.isNotEmpty()) {
+                    val received = String(chunk, Charsets.UTF_8)
+                    serialLog = (serialLog + received).takeLast(40000)
+                }
+                delay(8)
             }
-            if (chunk.isNotEmpty()) {
-                val received = String(chunk, Charsets.UTF_8)
-                serialLog = (serialLog + received).takeLast(40000)
+        } finally {
+            // USB control transfers and releaseInterface must never block the
+            // Compose/UI thread. NonCancellable guarantees cleanup on disposal.
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                runCatching { activeSession.close() }
             }
-            delay(8)
         }
     }
 
@@ -249,13 +256,6 @@ private fun CH32StudioApp() {
             }
         }
         onDispose { detachObserver?.close() }
-    }
-
-    DisposableEffect(serialSession) {
-        val sessionToClose = serialSession
-        onDispose {
-            sessionToClose?.let { runCatching { it.close() } }
-        }
     }
 
     fun report(message: String, status: String = "INFO") {
