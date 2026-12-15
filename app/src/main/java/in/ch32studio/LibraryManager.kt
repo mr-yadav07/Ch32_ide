@@ -59,6 +59,63 @@ internal fun selectCompatibleLibraryVersion(
         .maxWithOrNull { left, right -> compareVersions(left.version, right.version) }
 }
 
+/** Semantic version ordering: numeric core, prerelease identifiers, then build metadata ignored. */
+internal fun compareLibraryVersions(left: String, right: String): Int {
+    data class Parts(val core: List<String>, val prerelease: List<String>?)
+
+    fun parse(value: String): Parts {
+        val withoutBuild = value.substringBefore('+')
+        val pieces = withoutBuild.split('-', limit = 2)
+        val core = Regex("[0-9]+|[A-Za-z]+").findAll(pieces[0]).map { it.value }.toList()
+        val prerelease = pieces.getOrNull(1)?.split('.')?.filter { it.isNotEmpty() }
+        return Parts(core, prerelease)
+    }
+
+    fun compareIdentifiers(a: String, b: String): Int {
+        val an = a.toLongOrNull()
+        val bn = b.toLongOrNull()
+        return when {
+            an != null && bn != null -> an.compareTo(bn)
+            an != null -> -1
+            bn != null -> 1
+            else -> a.compareTo(b, ignoreCase = true)
+        }
+    }
+
+    val a = parse(left)
+    val b = parse(right)
+    for (index in 0 until maxOf(a.core.size, b.core.size)) {
+        val x = a.core.getOrNull(index) ?: "0"
+        val y = b.core.getOrNull(index) ?: "0"
+        val xn = x.toLongOrNull()
+        val yn = y.toLongOrNull()
+        val cmp = when {
+            xn != null && yn != null -> xn.compareTo(yn)
+            xn != null -> 1
+            yn != null -> -1
+            else -> x.compareTo(y, ignoreCase = true)
+        }
+        if (cmp != 0) return cmp
+    }
+
+    if (a.prerelease == null && b.prerelease == null) return 0
+    if (a.prerelease == null) return 1
+    if (b.prerelease == null) return -1
+    for (index in 0 until maxOf(a.prerelease.size, b.prerelease.size)) {
+        val x = a.prerelease.getOrNull(index) ?: return -1
+        val y = b.prerelease.getOrNull(index) ?: return 1
+        val cmp = compareIdentifiers(x, y)
+        if (cmp != 0) return cmp
+    }
+    return 0
+}
+
+private fun packageRoot(id: String, version: String): File =
+    File(File(root, id), version).canonicalFile.also {
+        require(it.toPath().startsWith(root.canonicalFile.toPath())) { "Package path escapes library storage." }
+    }
+
+
 /**
  * Offline-first library manager.
  *
@@ -414,61 +471,8 @@ class LibraryManager(context: Context) {
     private fun supportsTarget(pkg: LibraryPackage, targetId: String): Boolean =
         pkg.targets.any { it == "*" || it.equals(targetId, true) }
 
-    /** Semantic version ordering: numeric core, prerelease identifiers, then build metadata ignored. */
-    private fun compareVersions(left: String, right: String): Int {
-        data class Parts(val core: List<String>, val prerelease: List<String>?)
-
-        fun parse(value: String): Parts {
-            val withoutBuild = value.substringBefore('+')
-            val pieces = withoutBuild.split('-', limit = 2)
-            val core = Regex("[0-9]+|[A-Za-z]+").findAll(pieces[0]).map { it.value }.toList()
-            val prerelease = pieces.getOrNull(1)?.split('.')?.filter { it.isNotEmpty() }
-            return Parts(core, prerelease)
-        }
-
-        fun compareIdentifiers(a: String, b: String): Int {
-            val an = a.toLongOrNull()
-            val bn = b.toLongOrNull()
-            return when {
-                an != null && bn != null -> an.compareTo(bn)
-                an != null -> -1
-                bn != null -> 1
-                else -> a.compareTo(b, ignoreCase = true)
-            }
-        }
-
-        val a = parse(left)
-        val b = parse(right)
-        for (index in 0 until maxOf(a.core.size, b.core.size)) {
-            val x = a.core.getOrNull(index) ?: "0"
-            val y = b.core.getOrNull(index) ?: "0"
-            val xn = x.toLongOrNull()
-            val yn = y.toLongOrNull()
-            val cmp = when {
-                xn != null && yn != null -> xn.compareTo(yn)
-                xn != null -> 1
-                yn != null -> -1
-                else -> x.compareTo(y, ignoreCase = true)
-            }
-            if (cmp != 0) return cmp
-        }
-
-        if (a.prerelease == null && b.prerelease == null) return 0
-        if (a.prerelease == null) return 1
-        if (b.prerelease == null) return -1
-        for (index in 0 until maxOf(a.prerelease.size, b.prerelease.size)) {
-            val x = a.prerelease.getOrNull(index) ?: return -1
-            val y = b.prerelease.getOrNull(index) ?: return 1
-            val cmp = compareIdentifiers(x, y)
-            if (cmp != 0) return cmp
-        }
-        return 0
-    }
-
-    private fun packageRoot(id: String, version: String): File =
-        File(File(root, id), version).canonicalFile.also {
-            require(it.toPath().startsWith(root.canonicalFile.toPath())) { "Package path escapes library storage." }
-        }
+    private fun compareVersions(left: String, right: String): Int =
+        compareLibraryVersions(left, right)
 
     private fun safePackagePath(base: File, relative: String): File {
         validateRelativePath(relative)
