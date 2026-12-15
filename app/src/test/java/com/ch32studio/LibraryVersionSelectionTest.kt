@@ -41,7 +41,7 @@ class LibraryVersionSelectionTest {
             versions, McuTargetProfiles.CH32V003F4P6, null, compareVersions, supportsTarget
         )
 
-        assertEquals("1.4.0", selected.version)
+        assertEquals("1.4.0", selected?.version)
     }
 
     @Test
@@ -55,7 +55,7 @@ class LibraryVersionSelectionTest {
             versions, McuTargetProfiles.CH32V003F4P6, "1.0.0", compareVersions, supportsTarget
         )
 
-        assertEquals("1.0.0", selected.version)
+        assertEquals("1.0.0", selected?.version)
     }
 
     @Test
