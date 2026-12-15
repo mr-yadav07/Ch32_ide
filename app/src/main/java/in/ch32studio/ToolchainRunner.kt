@@ -175,6 +175,7 @@ class ToolchainRunner(context: Context) {
                 return Result(false, null, "A selected library path is outside the installed library store.")
             }
             val staticArchives = buildConfig.staticArchives.map { relative ->
+                require(!relative.contains('\\')) { "Static archive paths must use forward slashes only: $relative" }
                 require(relative.endsWith(".a", ignoreCase = true)) { "Only project-local .a archives may be linked: $relative" }
                 val archive = File(projectRoot, relative).canonicalFile
                 require(archive.toPath().startsWith(projectRoot.toPath()) && archive.isFile &&
