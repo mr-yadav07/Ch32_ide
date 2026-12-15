@@ -73,6 +73,9 @@ assert "profile.programmerSupported" in main, "Flash path must check the selecte
 assert "ProjectBuildConfig" in workspace and "libraryVersions" in workspace
 assert "staticArchives" in workspace and "linkerFlags" in workspace
 assert "seenPaths.add(normalized)" in workspace, "Project ZIP duplicate paths must be rejected."
+assert "MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024" in workspace
+assert "contents.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES" in workspace
+assert "Project exceeds the 64 MiB portable archive limit" in workspace
 assert "Static archive paths must use forward slashes only" in workspace and runner
 assert "projectsPinningLibrary" in workspace, "Project version pins must be discoverable before uninstall."
 assert "installedLibraries().groupBy { it.id }" in libraries, "Only one package version should be resolved per library ID."
