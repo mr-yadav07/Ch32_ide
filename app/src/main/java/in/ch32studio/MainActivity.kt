@@ -417,15 +417,15 @@ private fun CH32StudioApp() {
                     runCatching {
                         val input = context.contentResolver.openInputStream(uri)
                             ?: error("Could not open the selected project ZIP.")
-                        input.use { store.importProject(it) }
-                    }.getOrNull()?.let { name ->
+                        val name = input.use { store.importProject(it) }
+                            ?: error("Project ZIP failed validation or could not be committed.")
                         ImportedProjectState(
                             name = name,
                             projects = store.listProjects(),
                             entries = store.listEntries(name),
                             mainSource = store.readMainSource(name)
                         )
-                    }
+                    }.getOrNull()
                 }
                 if (imported == null) {
                     report("Project ZIP import failed. Check that it is a valid CH32 Studio project archive containing main.c.", "ERROR")
