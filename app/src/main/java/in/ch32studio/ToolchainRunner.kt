@@ -150,6 +150,7 @@ class ToolchainRunner(context: Context) {
         if (!McuTargetProfiles.isBuildSupported(targetId)) {
             return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId. The only packaged target is ${McuTargetProfiles.DEFAULT_ID}.")
         }
+        val targetProfile = requireNotNull(McuTargetProfiles.find(targetId))
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -332,9 +333,9 @@ class ToolchainRunner(context: Context) {
             publish("[Build] Generating raw BIN...\n")
             val binResult = runStage("ELF to BIN", objcopy,
                 listOf("-O", "binary", elf.absolutePath, bin.absolutePath), timeoutSeconds = 30)
-            if (!binResult.success || !bin.isFile || bin.length() == 0L || bin.length() > 16L * 1024L) {
-                publish("\nBIN export failed or exceeded the CH32V003 16 KB Flash limit.\n")
-                return Result(false, binResult.exitCode, "BIN export failed or exceeded the CH32V003 16 KB Flash limit.\n$log")
+            if (!binResult.success || !bin.isFile || bin.length() == 0L || bin.length() > targetProfile.flashBytes) {
+                publish("\nBIN export failed or exceeded the ${targetProfile.flashBytes}-byte Flash limit.\n")
+                return Result(false, binResult.exitCode, "BIN export failed or exceeded the ${targetProfile.flashBytes}-byte Flash limit.\n$log")
             }
 
             val header = runStage("ELF header validation", readelf,
@@ -351,18 +352,26 @@ class ToolchainRunner(context: Context) {
                 return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
             }
 
+            if (cancelRequested.get()) {
+                val message = "BUILD CANCELLED before manifest creation."
+                publish("\n$message\n")
+                return Result(false, null, message)
+            }
+
             val projectDigest = digestTree(listOf(projectRoot))
             val libraryDigest = digestTree(safeLibraries)
             val sdkDigest = digestTree(listOf(sdkRoot))
             val runtimeRoot = File(toolchainRoot, "lib/clang-runtimes")
             val runtimeDigest = digestTree(listOf(runtimeRoot))
-            File(outputRoot, ".ch32-build-manifest").writeText(
-                "format=3\n" +
+            val manifest = File(outputRoot, ".ch32-build-manifest")
+            val manifestContents =
+                "format=4\n" +
                     "target=$targetId\n" +
-                    "flash_base=0x08000000\n" +
+                    "flash_base=0x${targetProfile.flashBase.toString(16).padStart(8, '0')}\n" +
                     "project_sha256=$projectDigest\n" +
                     "libraries_sha256=$libraryDigest\n" +
                     "build_config_sha256=${buildConfigDigest(buildConfig)}\n" +
+                    "backend_recipe_sha256=${backendRecipeDigest(targetId, buildConfig)}\n" +
                     "sdk_sha256=$sdkDigest\n" +
                     "runtime_sha256=$runtimeDigest\n" +
                     "compiler_sha256=${sha256(clang)}\n" +
@@ -370,7 +379,13 @@ class ToolchainRunner(context: Context) {
                     "elf_sha256=${sha256(elf)}\n" +
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
-            )
+            atomicWrite(manifest, manifestContents)
+            if (cancelRequested.get()) {
+                manifest.delete()
+                val message = "BUILD CANCELLED before build finalization."
+                publish("\n$message\n")
+                return Result(false, null, message)
+            }
 
             val summary = "BUILD SUCCESS\n" +
                 "Target: $targetId / RV32EC / ILP32E\n" +
@@ -410,6 +425,7 @@ class ToolchainRunner(context: Context) {
         if (!McuTargetProfiles.isBuildSupported(targetId)) {
             return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId.")
         }
+        val targetProfile = requireNotNull(McuTargetProfiles.find(targetId))
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -433,8 +449,8 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "3" || fields["target"] != targetId ||
-                fields["flash_base"] != "0x08000000") {
+            if (fields["format"] != "4" || fields["target"] != targetId ||
+                fields["flash_base"] != "0x${targetProfile.flashBase.toString(16).padStart(8, '0')}") {
                 return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
             }
             if (fields["project_sha256"] != digestTree(listOf(projectRoot))) {
@@ -445,6 +461,9 @@ class ToolchainRunner(context: Context) {
             }
             if (fields["build_config_sha256"] != buildConfigDigest(buildConfig)) {
                 return Result(false, null, "Project build settings changed after the last build. Build again before flashing.")
+            }
+            if (fields["backend_recipe_sha256"] != backendRecipeDigest(targetId, buildConfig)) {
+                return Result(false, null, "Compiler/linker backend recipe changed after the last build. Build again before flashing.")
             }
             if (fields["sdk_sha256"] != digestTree(listOf(sdkRoot)) ||
                 fields["runtime_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))) ||
@@ -460,7 +479,7 @@ class ToolchainRunner(context: Context) {
                     return Result(false, null, "Firmware output integrity check failed: ${file.name}. Rebuild before flashing.")
                 }
             }
-            if (bin.length() > 16L * 1024L) return Result(false, null, "Firmware exceeds the 16 KB Flash limit.")
+            if (bin.length() > targetProfile.flashBytes) return Result(false, null, "Firmware exceeds the ${targetProfile.flashBytes}-byte Flash limit.")
             Result(true, 0, "PASS: project, installed libraries and ELF/HEX/BIN match the successful build manifest.")
         } catch (error: Exception) {
             Result(false, null, "Firmware verification failed: ${error.message}")
@@ -472,6 +491,41 @@ class ToolchainRunner(context: Context) {
             config.libraryVersions.toSortedMap().forEach { (id, version) -> append("pin:$id=$version\n") }
             config.staticArchives.forEach { append("archive:$it\n") }
             config.linkerFlags.forEach { append("flag:$it\n") }
+        }
+        return sha256(canonical.toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * Fingerprint the effective target/compiler/linker/output policy, not only
+     * its input files. Bump BACKEND_RECIPE_VERSION when a build-stage policy
+     * changes in a way not represented by the arguments below.
+     */
+    private fun backendRecipeDigest(targetId: String, config: ProjectBuildConfig): String {
+        val profile = requireNotNull(McuTargetProfiles.find(targetId))
+        val canonical = buildString {
+            append("recipe-version=$BACKEND_RECIPE_VERSION\\n")
+            append("target=${profile.id}\\n")
+            append("architecture=${profile.architecture}\\n")
+            append("abi=${profile.abi}\\n")
+            append("device-header=${profile.deviceHeader}\\n")
+            append("flash-base=${profile.flashBase}\\n")
+            append("flash-bytes=${profile.flashBytes}\\n")
+            append("ram-bytes=${profile.ramBytes}\\n")
+            append("compiler-arguments\\n")
+            compilerBaseArgs().forEach { append(it).append('\\n') }
+            append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\\n")
+            append("startup=sdk/ch32v003/startup/startup_ch32v00x.S\\n")
+            append("system=sdk/ch32v003/system/system_ch32v00x.c\\n")
+            append("peripheral=sdk/ch32v003/peripheral/ch32v00x_rcc.c\\n")
+            append("linker-script=sdk/ch32v003/linker/ch32v003f4p6.ld\\n")
+            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\\n")
+            append("linker-flag-policy=wrap-or-undefined-symbol-v1\\n")
+            config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\\n') }
+            config.staticArchives.forEach { append("static-archive=").append(it).append('\\n') }
+            append("objcopy-hex=-O ihex\\n")
+            append("objcopy-bin=-O binary\\n")
+            append("elf-validation=ELF32;RISC-V;RVE\\n")
+            append("memory-validation=${profile.flashBytes};${profile.ramBytes}\\n")
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
     }
@@ -776,5 +830,6 @@ class ToolchainRunner(context: Context) {
         private const val OBJCOPY_NAME = "libch32objcopy.so"
         private const val SIZE_NAME = "libch32size.so"
         private const val READELF_NAME = "libch32readelf.so"
+        private const val BACKEND_RECIPE_VERSION = 1
     }
 }
