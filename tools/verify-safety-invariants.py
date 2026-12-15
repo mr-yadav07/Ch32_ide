@@ -112,7 +112,10 @@ assert "projectsPinningLibrary" in workspace, "Project version pins must be disc
 assert "installedLibraries().groupBy { it.id }" in libraries, "Only one package version should be resolved per library ID."
 assert "pinnedVersions" in libraries, "Exact per-project library pins must be honoured."
 assert "dependents.isEmpty()" in libraries, "Libraries with installed dependents must not be uninstalled."
-assert "seenPaths.add(entry.name)" in libraries, "Duplicate library ZIP paths must be rejected."
+assert "seenPaths.add(relativePath)" in libraries, "Duplicate library ZIP file/directory paths must be rejected."
+assert "MAX_PACKAGE_ARCHIVE_ENTRIES = 1024" in libraries, "Library ZIP directory entries must be bounded."
+assert "totalEntryCount <= MAX_PACKAGE_ARCHIVE_ENTRIES" in libraries, "Library ZIP total entry limit must be enforced."
+assert "!path.contains('\\\\')" in libraries and "!path.contains('\\u0000')" in libraries, "Library ZIP paths must reject backslashes and NUL."
 assert "SHA_PATTERN.matches(file.sha256)" in libraries, "Package SHA-256 verification must remain enabled."
 assert "HttpsURLConnection" in libraries, "Online package downloads must remain HTTPS-only."
 assert "MAX_REDIRECTS = 5" in libraries
