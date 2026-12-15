@@ -2,6 +2,7 @@ package com.ch32studio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryVersionSelectionTest {
@@ -20,15 +21,7 @@ class LibraryVersionSelectionTest {
         pkg.targets.any { it == "*" || it.equals(target, ignoreCase = true) }
     }
 
-    private val compareVersions: (String, String) -> Int = { left, right ->
-        val a = left.split(".").map { it.toInt() }
-        val b = right.split(".").map { it.toInt() }
-        (0 until maxOf(a.size, b.size)).firstNotNullOfOrNull { index ->
-            val x = a.getOrElse(index) { 0 }
-            val y = b.getOrElse(index) { 0 }
-            x.compareTo(y).takeIf { it != 0 }
-        } ?: 0
-    }
+    private val compareVersions: (String, String) -> Int = ::compareLibraryVersions
 
     @Test
     fun newestIncompatibleVersionDoesNotHideOlderCompatibleVersion() {
@@ -90,4 +83,23 @@ class LibraryVersionSelectionTest {
             )
         }
     }
+
+    @Test
+    fun semanticVersionsCompareNumericCoreComponents() {
+        assertTrue(compareLibraryVersions("1.10.0", "1.9.9") > 0)
+        assertTrue(compareLibraryVersions("2.0", "1.99.99") > 0)
+    }
+
+    @Test
+    fun prereleaseVersionsSortBeforeTheirRelease() {
+        assertTrue(compareLibraryVersions("1.0.0", "1.0.0-rc.9") > 0)
+        assertTrue(compareLibraryVersions("1.0.0-rc.2", "1.0.0-rc.10") < 0)
+        assertTrue(compareLibraryVersions("1.0.0-beta", "1.0.0-alpha") > 0)
+    }
+
+    @Test
+    fun buildMetadataDoesNotChangeSemanticPrecedence() {
+        assertEquals(0, compareLibraryVersions("1.2.3+build.1", "1.2.3+build.9"))
+    }
+
 }
