@@ -1473,25 +1473,44 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val path = newEntryPath.trim()
-                        val template = when (path.substringAfterLast('.', "").lowercase()) {
-                            "c" -> "#include <ch32v00x.h>\n\n"
-                            "h" -> "#ifndef PROJECT_HEADER_H\n#define PROJECT_HEADER_H\n\n#endif\n"
-                            else -> ""
+                        if (!saving && !building && !flashing) {
+                            val projectSnapshot = projectName
+                            val path = newEntryPath.trim()
+                            val template = when (path.substringAfterLast('.', "").lowercase()) {
+                                "c" -> "#include <ch32v00x.h>\n\n"
+                                "h" -> "#ifndef PROJECT_HEADER_H\n#define PROJECT_HEADER_H\n\n#endif\n"
+                                else -> ""
+                            }
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val created = withContext(Dispatchers.IO) {
+                                        val ok = runCatching { store.createFile(projectSnapshot, path, template) }.getOrDefault(false)
+                                        if (ok) store.listEntries(projectSnapshot) to store.readFile(projectSnapshot, path) else null
+                                    }
+                                    if (created == null) {
+                                        report("Could not create file. Check the path and parent folder.", "ERROR")
+                                    } else if (projectName == projectSnapshot) {
+                                        projectEntries = created.first
+                                        activeFilePath = path
+                                        selectedEntryPath = path
+                                        source = created.second
+                                        sourceLoadValid = true
+                                        saveStatus = "Saved"
+                                        firmwareReady = false
+                                        lastBuiltProject = null
+                                        report("Created $path.", "PASS")
+                                        createFileDialog = false
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    report("Could not create $path: ${error.message}", "ERROR")
+                                } finally {
+                                    saving = false
+                                }
+                            }
                         }
-                        val created = runCatching { store.createFile(projectName, path, template) }.getOrDefault(false)
-                        if (created) {
-                            projectEntries = store.listEntries(projectName)
-                            activeFilePath = path
-                            selectedEntryPath = path
-                            source = store.readFile(projectName, path)
-                            sourceLoadValid = true
-                            saveStatus = "Saved"
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            report("Created $path.", "PASS")
-                        } else report("Could not create file. Check the path and parent folder.", "ERROR")
-                        createFileDialog = false
                     }) { Text("Create") }
                 },
                 dismissButton = { TextButton(onClick = { createFileDialog = false }) { Text("Cancel") } }
@@ -1507,16 +1526,33 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val created = runCatching { store.createFolder(projectName, newEntryPath.trim()) }.getOrDefault(false)
-                        projectEntries = store.listEntries(projectName)
-                        if (created) {
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            buildArtifacts = emptyList()
+                        if (!saving && !building && !flashing) {
+                            val projectSnapshot = projectName
+                            val path = newEntryPath.trim()
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val created = runCatching { store.createFolder(projectSnapshot, path) }.getOrDefault(false)
+                                        created to runCatching { store.listEntries(projectSnapshot) }.getOrDefault(emptyList())
+                                    }
+                                    if (projectName == projectSnapshot) projectEntries = result.second
+                                    if (result.first) {
+                                        firmwareReady = false
+                                        lastBuiltProject = null
+                                        buildArtifacts = emptyList()
+                                        report("Created folder $path.", "PASS")
+                                        createFolderDialog = false
+                                    } else report("Could not create folder. Check the path and parent folder.", "ERROR")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    report("Could not create folder: ${error.message}", "ERROR")
+                                } finally {
+                                    saving = false
+                                }
+                            }
                         }
-                        report(if (created) "Created folder ${newEntryPath.trim()}." else "Could not create folder. Check the path and parent folder.",
-                            if (created) "PASS" else "ERROR")
-                        createFolderDialog = false
                     }) { Text("Create") }
                 },
                 dismissButton = { TextButton(onClick = { createFolderDialog = false }) { Text("Cancel") } }
@@ -1532,27 +1568,54 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val oldPath = selectedEntryPath
-                        val newPath = newEntryPath.trim()
-                        val wasDirectory = projectEntries.firstOrNull { it.path == oldPath }?.isDirectory == true
-                        val renamed = runCatching { store.renameEntry(projectName, oldPath, newPath) }.getOrDefault(false)
-                        if (renamed) {
-                            if (wasDirectory && activeFilePath.startsWith("$oldPath/")) {
-                                activeFilePath = newPath + activeFilePath.removePrefix(oldPath)
-                            } else if (!wasDirectory && activeFilePath == oldPath) {
-                                activeFilePath = newPath
+                        if (!saving && !building && !flashing) {
+                            val projectSnapshot = projectName
+                            val oldPath = selectedEntryPath
+                            val newPath = newEntryPath.trim()
+                            val oldActivePath = activeFilePath
+                            val wasDirectory = projectEntries.firstOrNull { it.path == oldPath }?.isDirectory == true
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val renamed = withContext(Dispatchers.IO) {
+                                        val ok = runCatching { store.renameEntry(projectSnapshot, oldPath, newPath) }.getOrDefault(false)
+                                        if (!ok) null else {
+                                            val newActivePath = when {
+                                                wasDirectory && oldActivePath.startsWith("$oldPath/") ->
+                                                    newPath + oldActivePath.removePrefix(oldPath)
+                                                !wasDirectory && oldActivePath == oldPath -> newPath
+                                                else -> oldActivePath
+                                            }
+                                            Triple(store.listEntries(projectSnapshot), newActivePath,
+                                                if (newActivePath != oldActivePath) runCatching {
+                                                    store.readFile(projectSnapshot, newActivePath)
+                                                }.getOrNull() else null)
+                                        }
+                                    }
+                                    if (renamed == null) {
+                                        report("Could not rename entry. main.c is protected and destination must not exist.", "ERROR")
+                                    } else if (projectName == projectSnapshot) {
+                                        projectEntries = renamed.first
+                                        activeFilePath = renamed.second
+                                        selectedEntryPath = newPath
+                                        if (renamed.third != null) {
+                                            source = renamed.third!!
+                                            sourceLoadValid = true
+                                        }
+                                        firmwareReady = false
+                                        lastBuiltProject = null
+                                        report("Renamed project entry to $newPath.", "PASS")
+                                        renameFileDialog = false
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    report("Could not rename entry: ${error.message}", "ERROR")
+                                } finally {
+                                    saving = false
+                                }
                             }
-                            selectedEntryPath = newPath
-                            projectEntries = store.listEntries(projectName)
-                            if ((!wasDirectory && activeFilePath == newPath) ||
-                                (wasDirectory && activeFilePath.startsWith("$newPath/"))) {
-                                source = store.readFile(projectName, activeFilePath)
-                            }
-                            firmwareReady = false
-                            lastBuiltProject = null
-                            report("Renamed project entry to $newPath.", "PASS")
-                        } else report("Could not rename entry. main.c is protected and destination must not exist.", "ERROR")
-                        renameFileDialog = false
+                        }
                     }) { Text("Rename") }
                 },
                 dismissButton = { TextButton(onClick = { renameFileDialog = false }) { Text("Cancel") } }
@@ -1565,30 +1628,57 @@ private fun CH32StudioApp() {
                 text = { Text("Delete $selectedEntryPath from this project? This cannot be undone.") },
                 confirmButton = {
                     TextButton(onClick = {
-                        val pathToDelete = selectedEntryPath
-                        val removedActiveFile = activeFilePath == pathToDelete || activeFilePath.startsWith("$pathToDelete/")
-                        val sourceSaved = !sourceLoadValid || persistEditorFile(projectName, activeFilePath, source)
-                        if (!sourceSaved) {
-                            report("Could not save the active file. Delete cancelled to protect your edits.", "ERROR")
-                        } else {
-                            val deleted = runCatching { store.deleteEntry(projectName, pathToDelete) }.getOrDefault(false)
-                            if (deleted) {
-                                if (removedActiveFile) {
-                                    activeFilePath = "main.c"
-                                    val loadedSource = store.readMainSource(projectName)
-                                    source = loadedSource.getOrDefault("")
-                                    sourceLoadValid = loadedSource.isSuccess
-                                    saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
+                        if (!saving && !building && !flashing) {
+                            val projectSnapshot = projectName
+                            val pathToDelete = selectedEntryPath
+                            val activePathSnapshot = activeFilePath
+                            val sourceSnapshot = source
+                            val sourceValidSnapshot = sourceLoadValid
+                            val removedActiveFile = activePathSnapshot == pathToDelete ||
+                                activePathSnapshot.startsWith("$pathToDelete/")
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val saved = !sourceValidSnapshot ||
+                                            runCatching { persistEditorFile(projectSnapshot, activePathSnapshot, sourceSnapshot) }.getOrDefault(false)
+                                        if (!saved) null else {
+                                            val deleted = runCatching { store.deleteEntry(projectSnapshot, pathToDelete) }.getOrDefault(false)
+                                            if (!deleted) false to null else {
+                                                val loaded = if (removedActiveFile) store.readMainSource(projectSnapshot) else null
+                                                true to (store.listEntries(projectSnapshot) to loaded)
+                                            }
+                                        }
+                                    }
+                                    if (result == null) {
+                                        report("Could not save the active file. Delete cancelled to protect your edits.", "ERROR")
+                                    } else if (!result.first) {
+                                        report("Could not delete this entry. main.c is protected.", "ERROR")
+                                    } else if (projectName == projectSnapshot) {
+                                        if (removedActiveFile) {
+                                            activeFilePath = "main.c"
+                                            val loadedSource = requireNotNull(result.second).second
+                                            source = loadedSource?.getOrDefault("") ?: ""
+                                            sourceLoadValid = loadedSource?.isSuccess == true
+                                            saveStatus = if (sourceLoadValid) "Saved" else "Source unavailable; autosave disabled"
+                                        }
+                                        selectedEntryPath = "main.c"
+                                        projectEntries = requireNotNull(result.second).first
+                                        firmwareReady = false
+                                        lastBuiltProject = null
+                                        buildArtifacts = emptyList()
+                                        report("Deleted project entry.", "PASS")
+                                        deleteFileDialog = false
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    report("Could not delete project entry: ${error.message}", "ERROR")
+                                } finally {
+                                    saving = false
                                 }
-                                selectedEntryPath = "main.c"
-                                projectEntries = store.listEntries(projectName)
-                                firmwareReady = false
-                                lastBuiltProject = null
-                                buildArtifacts = emptyList()
-                                report("Deleted project entry.", "PASS")
-                            } else report("Could not delete this entry. main.c is protected.", "ERROR")
+                            }
                         }
-                        deleteFileDialog = false
                     }) { Text("Delete") }
                 },
                 dismissButton = { TextButton(onClick = { deleteFileDialog = false }) { Text("Cancel") } }
