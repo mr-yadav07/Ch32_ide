@@ -19,21 +19,21 @@ A class, selector item, static guard, successful Kotlin compile or APK artifact 
 - Repository: `mr-yadav07/Ch32_ide`
 - PR: [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6), open draft.
 - Branch: `audit/deep-completion`
-- Current branch head at this documentation update: `2dfb53545aa4c6ff7c51ac1c40b01e17b073cf50` (documentation-only commits after the code checkpoint below).
-- Latest code-bearing checkpoint validated by Android CI: `4597197ffc197257a593eb82f19d1c7e21aad66f`.
-- Base: `feature/global-libraries-mcu-ui` @ `71395501eba1072193182a196d49cdf7ec724c9c`
+- Current branch head at this documentation update: `37d0ae83522080d336bb695ddf515604c705ed9e` (documentation-only after the code checkpoint).
+- Latest code-bearing checkpoint: `6348dd98e508e46168190aab37e6c581744513f8`.
+- Base: `feature/global-libraries-mcu-ui` @ `71395501eba1072193182a196d49cdf7ec724c9c`.
 - Only build- and flash-enabled target: **CH32V003F4P6**.
 - Project languages currently wired into build: C and assembly (.c/.s); do not claim C++ support.
 
-## Evidence on the checkpoint SHA
+## CI evidence
 
-- **Static safety guard:** passed.
-- **JVM unit tests:** passed.
-- **Android debug build:** passed on exact SHA above.
-- **Debug APK:** 16,187,631 bytes; SHA-256 `0819af8a611a1f3d379ccfdbc052b85552d89b2a6c09742812c42693a32d1058`; artifact [16885749691](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49553811150).
-- **Compiler-enabled APK:** workflow [49553811137](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49553811137) was still building the Android Bionic CH32-aware compiler at last check. It is not passed until the compiler, APK packaging, runtime inspection and upload steps all succeed.
-- Earlier run [49553589828](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49553589828) failed because the static guard still required the audit branch name in the compiler workflow after its trigger was moved to pull requests. The guard was corrected and passed in the newer runs.
-- The exact APK above is an artifact, not a current-phone test. Do not call it device-tested.
+- Earlier code checkpoint `32b37856ad8a2ef891f480720a358dbf61aa2a57`: static guard, JVM tests, Android ARM64 host-probe build and debug APK passed. Artifact [16887576706](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49555783395), 16,203,362 bytes, SHA-256 `175b2de6d319f48071a8cda962bfbd49d22a4fca95483950d1519a2df2771b35`. This artifact predates the bounded raw ZIP-input stream and its new tests; do not call it the latest APK.
+- Latest code checkpoint `6348dd98e508e46168190aab37e6c581744513f8`:
+  - Static safety guard passed at workflow start.
+  - Android debug workflow [49556448499](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49556448499) was running NDK setup at last check.
+  - PR Android workflow [49556459288](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49556459288) was in progress.
+  - Compiler-enabled APK workflow [49556459252](https://github.com/mr-yadav07/Ch32_ide/actions/runs/49556459252) was in progress.
+- Re-fetch these runs and confirm all unit-test, APK build, compiler/runtime inspection and artifact steps before marking this checkpoint CI-verified.
 
 ## Evidence labels
 
@@ -65,26 +65,29 @@ Historical details belong in Git history/PRs, not in the active plan.
 
 ### P0 — Finish source audit and automated validation
 
-**Reviewed in this pass:** `MainActivity.kt`, `ToolchainRunner.kt`, `ProjectWorkspace.kt`, `LibraryManager.kt`, `LibraryManagerScreen.kt`, `McuTargetProfiles.kt`, `UsbProbeRepository.kt`, `WchLinkEProgrammer.kt`, `WchLinkSerialTransport.kt`, app manifest/Gradle configuration, build workflows, compiler packaging scripts, target SDK files and static guards.
+**Reviewed:** `MainActivity.kt`, `ToolchainRunner.kt`, `ProjectWorkspace.kt`, `LibraryManager.kt`, `LibraryManagerScreen.kt`, `McuTargetProfiles.kt`, `UsbProbeRepository.kt`, `WchLinkEProgrammer.kt`, `WchLinkSerialTransport.kt`, app manifest/Gradle configuration, build workflows, compiler packaging scripts, target SDK files and static guards.
 
 **Implemented fixes in this audit series:**
-- USB UI state now uses the repository's `DeviceInfo` model.
-- Editor save/import, USB scan/identify, serial connect and library actions clean up busy state on failures/cancellation.
+- USB UI state uses the repository's `DeviceInfo` model.
+- Editor save/import, USB scan/identify, serial connect and library actions clean up busy state after errors/cancellation.
+- Project switch, file open/create/rename/delete, project create/import/export and library pin scans are moved off the UI thread where touched.
+- Autosave pauses while explicit workspace operations are active.
 - Project import result preparation fails safely if metadata/tree/source loading fails.
-- Library ZIP extraction bounds total entries, normalizes directory paths and rejects duplicate/unsafe paths; JVM path tests exist.
+- Project and library ZIP imports cap raw compressed input as well as expanded entries; total entry count includes directories; paths are normalized and duplicate/unsafe paths rejected.
+- JVM tests cover project archive paths, library archive paths and bounded raw input streams.
 - Library search includes catalogue version.
-- Compiler self-check and project build are mutually exclusive to prevent a shared toolchain installation/process race.
-- Compiler-enabled workflow now validates PRs targeting the integration branch; its static guard checks the actual trigger model.
-- Workspace/library guide was rewritten from current source instead of retaining conflicting limits.
+- Compiler self-check and project build are mutually exclusive to prevent shared compiler/runtime installation/process races.
+- Compiler-enabled workflow validates PRs targeting the integration branch; static guards verify the trigger contract.
+- Workspace/library guide is reconciled with current limits and implementation.
 
 **Still required for P0:**
-- Finish the remaining MainActivity dialogs, document-picker, project switching, lifecycle and accessibility sweep.
-- Add adversarial JVM tests for project path/ZIP import-export and library dependency/rollback/corrupt-package behaviour.
-- Extract/test build-manifest freshness, cancellation and input-mutation logic where feasible.
-- Finish compiler-enabled APK workflow on this exact SHA and verify its packaged compiler/runtime.
+- Finish remaining MainActivity dialog dismissal, document-picker, startup/lifecycle and accessibility sweep.
+- Add adversarial end-to-end project ZIP import/export tests and library dependency/rollback/corrupt-package tests.
+- Add build-manifest freshness, cancellation and input-mutation tests where logic can be extracted from Android services.
+- Finish compiler-enabled APK workflow on the latest code SHA and inspect compiler/runtime packaging.
 - Decide/add Gradle wrapper; CI currently installs Gradle 8.9 globally, and repository tree has no wrapper.
 - Run an unsigned release-variant build and complete release/signing/licence review.
-- Reconcile remaining focused docs against source and remove stale claims.
+- Reconcile any remaining focused guide against current source and remove stale claims.
 
 **P0 acceptance:** source audit matrix, automated checks on the exact final SHA, docs consistent with implementation, and hardware-only checks separated. Do not mark P0 complete until every item is fixed, tested or explicitly deferred with reason.
 
