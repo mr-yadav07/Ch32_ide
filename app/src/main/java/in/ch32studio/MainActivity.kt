@@ -98,6 +98,8 @@ private fun CH32StudioApp() {
     var buildSettingsFlagsText by remember { mutableStateOf("") }
     var activeFilePath by remember { mutableStateOf("main.c") }
     var selectedEntryPath by remember { mutableStateOf("main.c") }
+    var saveStatus by remember { mutableStateOf("Saved") }
+    val autosaveLock = remember { Any() }
     var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
     var source by remember { mutableStateOf(store.loadSource(projectName)) }
     var createFileDialog by remember { mutableStateOf(false) }
@@ -134,6 +136,28 @@ private fun CH32StudioApp() {
     var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
     var buildArtifacts by remember { mutableStateOf(emptyList<BuildArtifact>()) }
     val buildErrorOutput = remember(output) { extractBuildErrors(output) }
+
+    // Persist editor changes automatically after a short idle window. Writes are
+    // serialized so an older cancelled debounce cannot overwrite newer edits.
+    LaunchedEffect(projectName, activeFilePath, source, building, flashing) {
+        if (building || flashing) return@LaunchedEffect
+        val saveProject = projectName
+        val savePath = activeFilePath
+        val saveContents = source
+        delay(650)
+        if (projectName != saveProject || activeFilePath != savePath || source != saveContents || building || flashing) {
+            return@LaunchedEffect
+        }
+        val saved = withContext(Dispatchers.IO) {
+            synchronized(autosaveLock) {
+                runCatching { store.writeFile(saveProject, savePath, saveContents) }.getOrDefault(false)
+            }
+        }
+        if (projectName == saveProject && activeFilePath == savePath && source == saveContents) {
+            saveStatus = if (saved) "Auto-saved" else "Save failed"
+            if (saved) projectEntries = store.listEntries(saveProject)
+        }
+    }
 
     LaunchedEffect(serialSession) {
         val activeSession = serialSession ?: return@LaunchedEffect
@@ -457,24 +481,28 @@ private fun CH32StudioApp() {
                     NavigationBarItem(
                         selected = tab == StudioTab.EDITOR,
                         onClick = { tab = StudioTab.EDITOR },
+                        enabled = !building && !flashing,
                         icon = { Icon(Icons.Default.Code, contentDescription = "Editor") },
                         label = { Text("Editor") }
                     )
                     NavigationBarItem(
                         selected = tab == StudioTab.HARDWARE,
                         onClick = { tab = StudioTab.HARDWARE },
+                        enabled = !building && !flashing,
                         icon = { Icon(Icons.Default.DeveloperBoard, contentDescription = "Hardware") },
                         label = { Text("Hardware") }
                     )
                     NavigationBarItem(
                         selected = tab == StudioTab.LIBRARIES,
                         onClick = { tab = StudioTab.LIBRARIES },
+                        enabled = !building && !flashing,
                         icon = { Icon(Icons.Default.Build, contentDescription = "Libraries") },
                         label = { Text("Libraries") }
                     )
                     NavigationBarItem(
                         selected = tab == StudioTab.TOOLS,
                         onClick = { tab = StudioTab.TOOLS },
+                        enabled = !building && !flashing,
                         icon = { Icon(Icons.Default.Terminal, contentDescription = "Tools") },
                         label = { Text("Tools") }
                     )
@@ -530,7 +558,14 @@ private fun CH32StudioApp() {
                     onRenameFile = { newEntryPath = selectedEntryPath; renameFileDialog = true },
                     onDeleteFile = { deleteFileDialog = true },
                     source = source,
-                    onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
+                    onSourceChange = {
+                        source = it
+                        saveStatus = "Unsaved"
+                        firmwareReady = false
+                        lastBuiltProject = null
+                    },
+                    saveStatus = saveStatus,
+                    libraryBusy = libraryBusy,
                     output = output,
                     outputStatus = outputStatus,
                     errorOutput = buildErrorOutput,
@@ -590,8 +625,14 @@ private fun CH32StudioApp() {
                     onSave = {
                         saving = true
                         scope.launch {
-                            val saved = withContext(Dispatchers.IO) { store.writeFile(projectName, activeFilePath, source) }
-                            projectEntries = store.listEntries(projectName)
+                            val saveProject = projectName
+                            val savePath = activeFilePath
+                            val saveContents = source
+                            val saved = withContext(Dispatchers.IO) {
+                                synchronized(autosaveLock) { store.writeFile(saveProject, savePath, saveContents) }
+                            }
+                            if (projectName == saveProject) projectEntries = store.listEntries(saveProject)
+                            saveStatus = if (saved) "Saved" else "Save failed"
                             saving = false
                             report(
                                 if (saved) "Saved $projectName/$activeFilePath."
@@ -857,7 +898,7 @@ private fun CH32StudioApp() {
                     offlineCatalog = offlineCatalog,
                     onlineCatalog = onlineCatalog,
                     installed = installedLibraries,
-                    busy = libraryBusy,
+                    busy = libraryBusy || building || flashing,
                     status = libraryStatus,
                     onRefresh = {
                         libraryBusy = true
