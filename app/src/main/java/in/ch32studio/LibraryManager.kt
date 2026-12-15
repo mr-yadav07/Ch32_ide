@@ -239,7 +239,7 @@ class LibraryManager(context: Context) {
             var entryCount = 0
             var totalEntryCount = 0
             val seenPaths = mutableSetOf<String>()
-            ZipInputStream(input.buffered()).use { zip ->
+            ZipInputStream(BoundedInputStream(input, MAX_PACKAGE_ARCHIVE_BYTES).buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     totalEntryCount++
@@ -602,6 +602,7 @@ class LibraryManager(context: Context) {
         private const val MAX_CATALOG_BYTES = 1024 * 1024
         private const val MAX_PACKAGE_FILE_BYTES = 8 * 1024 * 1024
         private const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
+        private const val MAX_PACKAGE_ARCHIVE_BYTES = 40L * 1024L * 1024L
         private const val MAX_PACKAGE_FILES = 256
         private const val MAX_PACKAGE_ARCHIVE_ENTRIES = 1024
         private const val CONNECT_TIMEOUT_MS = 15000
