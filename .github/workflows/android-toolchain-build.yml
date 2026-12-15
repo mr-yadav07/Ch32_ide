@@ -20,6 +20,22 @@ on:
       - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
       - 'library-registry/**'
+  pull_request:
+    branches: [ feature/global-libraries-mcu-ui ]
+    paths:
+      - 'tools/build-android-ch32-toolchain.sh'
+      - 'tools/build-android-host-probe.sh'
+      - 'tools/verify-safety-invariants.py'
+      - 'app/src/main/cpp/ld_lld_wrapper.c'
+      - '.github/workflows/android-toolchain-build.yml'
+      - 'toolchain/ch32v003/**'
+      - 'toolchain/probe/**'
+      - 'app/src/main/java/in/ch32studio/**'
+      - 'app/src/test/**'
+      - 'app/src/main/assets/offline-libraries/**'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/build.gradle.kts'
+      - 'library-registry/**'
   workflow_dispatch:
 
 concurrency:
