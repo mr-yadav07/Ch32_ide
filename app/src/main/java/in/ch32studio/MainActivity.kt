@@ -483,14 +483,20 @@ private fun CH32StudioApp() {
                     selectedEntryPath = selectedEntryPath,
                     projectEntries = projectEntries,
                     onSelectEntry = { entry ->
-                        selectedEntryPath = entry.path
-                        if (!entry.isDirectory) {
+                        if (entry.isDirectory) {
+                            selectedEntryPath = entry.path
+                        } else {
                             val saved = runCatching { store.writeFile(projectName, activeFilePath, source) }.getOrDefault(false)
                             if (!saved) {
                                 report("Could not save the current file before switching.", "ERROR")
                             } else {
                                 runCatching { store.readFile(projectName, entry.path) }
-                                    .onSuccess { activeFilePath = entry.path; source = it; report("Opened ${entry.path}.", "INFO") }
+                                    .onSuccess {
+                                        selectedEntryPath = entry.path
+                                        activeFilePath = entry.path
+                                        source = it
+                                        report("Opened ${entry.path}.", "INFO")
+                                    }
                                     .onFailure { report("Could not open ${entry.path}: ${it.message}", "ERROR") }
                             }
                         }
