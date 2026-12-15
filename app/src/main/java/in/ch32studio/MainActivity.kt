@@ -118,9 +118,14 @@ private fun CH32StudioApp() {
     var serialLog by remember { mutableStateOf("") }
 
     var tab by remember { mutableStateOf(StudioTab.EDITOR) }
-    var projectNames by remember { mutableStateOf(store.listProjects()) }
-    var projectName by remember { mutableStateOf(store.ensureDefaultProject()) }
-    val initialMainSource = remember { store.readMainSource(projectName) }
+    val initialProject = remember { runCatching { store.ensureDefaultProject() } }
+    var projectName by remember { mutableStateOf(initialProject.getOrDefault("CH32V003_Project")) }
+    var projectNames by remember { mutableStateOf(runCatching { store.listProjects() }.getOrDefault(emptyList())) }
+    val initialMainSource = remember {
+        if (initialProject.isSuccess) store.readMainSource(projectName)
+        else Result.failure(initialProject.exceptionOrNull() ?: IllegalStateException("Project workspace is unavailable."))
+    }
+    val selectedTargetId = runCatching { store.targetId(projectName) }.getOrDefault(McuTargetProfiles.DEFAULT_ID)
     var sourceLoadValid by remember { mutableStateOf(initialMainSource.isSuccess) }
     var projectMenu by remember { mutableStateOf(false) }
     var newProjectDialog by remember { mutableStateOf(false) }
@@ -134,13 +139,19 @@ private fun CH32StudioApp() {
     var activeFilePath by remember { mutableStateOf("main.c") }
     var selectedEntryPath by remember { mutableStateOf("main.c") }
     var saveStatus by remember {
-        mutableStateOf(if (initialMainSource.isSuccess) "Saved" else "Source unavailable; autosave disabled")
+        mutableStateOf(
+            if (initialMainSource.isSuccess) "Saved"
+            else initialProject.exceptionOrNull()?.let { "Project unavailable: ${it.message}" }
+                ?: "Source unavailable; autosave disabled"
+        )
     }
     val autosaveLock = remember { Any() }
 
     fun persistEditorFile(project: String, path: String, contents: String): Boolean =
         synchronized(autosaveLock) { store.writeFile(project, path, contents) }
-    var projectEntries by remember { mutableStateOf(store.listEntries(projectName)) }
+    var projectEntries by remember {
+        mutableStateOf(runCatching { store.listEntries(projectName) }.getOrDefault(emptyList()))
+    }
     var source by remember { mutableStateOf(initialMainSource.getOrDefault("")) }
     var createFileDialog by remember { mutableStateOf(false) }
     var createFolderDialog by remember { mutableStateOf(false) }
@@ -153,8 +164,13 @@ private fun CH32StudioApp() {
     var libraryBusy by remember { mutableStateOf(false) }
     var startupLoading by remember { mutableStateOf(true) }
     var libraryStatus by remember { mutableStateOf("Offline packages are ready. Refresh the online catalogue to discover more.") }
-    var output by remember { mutableStateOf("CH32 Studio ready. Create or open a project to start.") }
-    var outputStatus by remember { mutableStateOf("READY") }
+    var output by remember {
+        mutableStateOf(
+            initialProject.exceptionOrNull()?.let { "Project initialization failed: ${it.message}" }
+                ?: "CH32 Studio ready. Create or open a project to start."
+        )
+    }
+    var outputStatus by remember { mutableStateOf(if (initialProject.isSuccess) "READY" else "ERROR") }
     var devices by remember { mutableStateOf(emptyList<UsbProbeRepository.DeviceInfo>()) }
     var toolchainStatus by remember { mutableStateOf("Checking Android compiler and CH32 SDK…") }
     var probeRunning by remember { mutableStateOf(false) }
@@ -610,7 +626,7 @@ private fun CH32StudioApp() {
                         Column {
                             Text("CH32 Studio", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "${store.targetId(projectName)}  •  $projectName",
+                                "${selectedTargetId}  •  $projectName",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -664,7 +680,7 @@ private fun CH32StudioApp() {
                 StudioTab.EDITOR -> EditorScreen(
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
-                    targetId = store.targetId(projectName),
+                    targetId = selectedTargetId,
                     targetOptions = McuTargetProfiles.supported,
                     onTargetChange = { targetId ->
                         val changed = store.setTarget(projectName, targetId)
@@ -728,7 +744,7 @@ private fun CH32StudioApp() {
                     building = building,
                     flashConfirmation = flashConfirmation,
                     firmwareReady = firmwareReady,
-                    targetIdentified = McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported == true && identifiedTarget != null,
+                    targetIdentified = McuTargetProfiles.find(selectedTargetId)?.programmerSupported == true && identifiedTarget != null,
                     flashing = flashing,
                     onSelectProject = { name ->
                         val currentSaved = !sourceLoadValid || runCatching {
@@ -770,7 +786,7 @@ private fun CH32StudioApp() {
                     onCancelBuild = { toolchain.cancelBuild() },
                     onNewProject = {
                         newProjectName = "CH32_Project"
-                        newProjectTarget = store.targetId(projectName).takeIf { McuTargetProfiles.isBuildSupported(it) }
+                        newProjectTarget = selectedTargetId.takeIf { McuTargetProfiles.isBuildSupported(it) }
                             ?: McuTargetProfiles.DEFAULT_ID
                         newProjectDialog = true
                     },
@@ -916,7 +932,7 @@ private fun CH32StudioApp() {
                         }
                     },
                     onFlash = {
-                        if (McuTargetProfiles.find(store.targetId(projectName))?.programmerSupported != true) {
+                        if (McuTargetProfiles.find(selectedTargetId)?.programmerSupported != true) {
                             report("Flashing is not validated for this MCU. Build and export firmware only; do not attempt programming.", "ERROR")
                         } else if (!firmwareReady || lastBuiltProject != projectName) {
                             report("Build the current project before flashing.", "ERROR")
