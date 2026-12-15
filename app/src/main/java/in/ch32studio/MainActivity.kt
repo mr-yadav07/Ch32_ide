@@ -250,7 +250,7 @@ private fun CH32StudioApp() {
                 .mapNotNull { name -> File(folder, name).takeIf { it.isFile && it.length() > 0L }
                     ?.let { BuildArtifact(name, it.length()) } }
         } else emptyList()
-        if (projectName == snapshot && !building && !flashing) {
+        if (projectName == snapshot && !building && !flashing && lastBuiltProject != snapshot) {
             firmwareReady = checked
             lastBuiltProject = snapshot.takeIf { checked }
             buildArtifacts = artifacts
