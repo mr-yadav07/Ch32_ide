@@ -1,87 +1,69 @@
-# CH32 Studio — Evidence-based engineering plan
+# CH32 Studio — Active engineering plan
 
-**Baseline:** 2026-12-15  |  **Phone:** Realme C55 / Android 15 / arm64  |  **MCU:** CH32V003F4P6  |  **Probe:** WCH-LinkE
+**Current phase:** finish source audit and validate the CH32V003 workstation on the current audit branch.  
+**Only supported target:** CH32V003F4P6 / RV32EC / ILP32E / 16 KiB Flash / 2 KiB SRAM.  
+**Target device used for prior validation:** Realme C55 / Android 15 / WCH-LinkE.
 
-## Goal
-Deliver a safe vertical slice: edit C → offline compile → ELF/HEX/BIN → WCH-LinkE RV-mode detection → exact MCU identification → explicitly confirmed programming → byte-for-byte readback → reset/run.
+## Evidence baseline
 
-## M1 — Android-native compiler — device-tested
+### Previously confirmed by the user on the phone
+- Android ARM64 compiler launched from the installed APK's `nativeLibraryDir` with internet disabled.
+- Clang compiled/linked CH32V003 startup, SystemInit, RCC and project C source.
+- ELF32/RISC-V/RVE, HEX and BIN were produced; one supplied build reported ELF 9,144 bytes, HEX 1,429 bytes and BIN 500 bytes.
+- One earlier WCH-LinkE flash run identified CH32V003F4P6 (ID `0x00300500`), programmed 804 bytes, matched readback byte-for-byte, reset the target and ran an RGB GPIO test.
 
-The Android APK bundles Bionic/AArch64 compiler tools under `nativeLibraryDir`; target-side runtime and WCH SDK data are installed into app-private storage and SHA-256 verified.
+These are historical device results. They do not validate the latest audit-branch APK or the USB/serial changes made after that test.
 
-The user ran the compiler with internet disabled on the Realme C55 and supplied this output:
-- Android ARM64 executable launched.
-- Clang accepted RV32EC / ILP32E and emitted an object file.
-- WCH startup, SystemInit, RCC and project `main.c` compiled and linked.
-- ELF32 RISC-V with RVE/RVC flags generated.
-- ELF: 9,144 bytes; HEX: 1,429 bytes; BIN: 500 bytes.
-- Memory report: 500 bytes text, 0 data, 256 bytes BSS.
-- Linker assertions for 16 KB Flash and 2 KB SRAM passed.
+### Current source implementation — automated verification pending
+- Project editor/filesystem, bounded ZIP import/export, build settings, app-wide offline/online libraries and per-project pins.
+- CH32V003 C/assembly build producing ELF/HEX/BIN/MAP, with target memory and ELF checks.
+- WCH-LinkE target/protection preflight, program/readback flow and fail-closed output freshness checks.
+- CDC-ACM serial console/command sender, device permission handling and USB detach cleanup.
+- Format-5 firmware manifest with app/toolchain/resource fingerprints and pre/post input snapshot verification.
+- Source auto-save and safeguards against overwriting an unreadable project entry.
 
-Compiler `-L` warning cleanup moved the runtime library search path to the link step only. Each successful build now records SHA-256 digests for source, ELF, HEX and BIN. The app only enables export/flash when the current editor source and all build outputs match that manifest.
+No additional MCU is build-enabled or flash-enabled.
 
-## M2 — CH32V003 target package — CI-tested
+## P0 — Complete the source audit
 
-- [x] RV32EC / Zicsr / ILP32E compiler target.
-- [x] Pinned WCH startup, SystemInit, RCC source, headers and linker script.
-- [x] Flash/RAM linker assertions and ELF architecture checks.
-- [x] ELF, Intel HEX and BIN generation on the phone.
-- [ ] GPIO blink / timer / UART application examples and on-target runtime proof.
+Inspect and trace the actual current source for each area. Documentation is not proof.
 
-## M3 — WCH-LinkE programmer — implemented; one physical CH32V003 cycle confirmed
+| Area | Status |
+|---|---|
+| MainActivity editor/build/flash/serial UI flows | Core paths inspected; further dialog/lifecycle review pending |
+| ToolchainRunner, build cancellation and manifest verification | Core paths inspected; current CI and race tests pending |
+| USB permission, detach and CDC session | Core paths inspected; physical reconnect/loopback pending |
+| WCH-LinkE programmer | Core paths inspected; hardware regression pending |
+| ProjectWorkspace filesystem and ZIP workflows | Partial review; complete boundary/error-path audit pending |
+| LibraryManager registry/download/install/dependency paths | Partial review; complete adversarial/rollback audit pending |
+| LibraryManagerScreen and all remaining UI controls | Pending complete review |
+| Android manifest, Gradle variants, packaging scripts and all CI workflows | Partial review; complete release audit pending |
+| Instrumentation/device tests and signed release | Not complete |
 
-Observed from the user's WCH-LinkE screenshot:
-- RV-mode VID:PID `1A86:8010`.
-- Interface 0: class 255, subclass 128, protocol 85.
-- Programming endpoints: command OUT `0x01`, command IN `0x81`, data OUT `0x02`, data IN `0x82`, all bulk with 64-byte max packets.
-- The device also exposes separate serial and additional interfaces; the flash transport claims interface 0 only.
+**Acceptance:** every module has source-path evidence, automated test results, defects fixed or explicitly deferred, and separate device-only acceptance gates.
 
-Android transport is implemented with `UsbDeviceConnection.bulkTransfer`. Protocol and CH32V003 flash-loader data are pinned to `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`, and the upstream MIT/Apache license texts are bundled.
+## P1 — Release-quality CH32V003 workstation
 
-The app:
-1. Accepts only WCH RV mode `1A86:8010`, WCH-LinkE firmware variant 2 / 0x12, and the expected vendor-specific interface/endpoints.
-2. Sets CH32V003 debug speed and identifies the target.
-3. Requires family `0x09` and CH32V003F4P6 chip-ID mask `0x00300500`.
-4. Rechecks the same USB device and target before flashing.
-5. Requires read protection and write protection to both report unprotected. It never invokes auto-unprotect.
-6. Writes the verified raw BIN to code Flash base `0x08000000), runs the CH32V003 1024-byte write-pack / 64-byte USB packet loader flow, reads back and compares every firmware byte, then sends soft reset.
-7. Reports failure on command, block acknowledgement, target, protection or readback mismatch.
+1. Fix P0 defects without weakening wrong-target, Flash-protection or readback checks.
+2. Pass Android debug build, JVM tests, static source invariants and compiler-enabled APK packaging on the exact current commit.
+3. Install the exact APK on the Realme C55 and repeat normal offline compile/build, project import/export, library offline/online install, settings/pins/static archive linking and build cancellation.
+4. With WCH-LinkE and the MCU, repeat identify, protected/wrong-target refusal, flash/readback/reset, unplug/reconnect recovery and CDC UART loopback at multiple baud rates.
+5. Complete clean-install, permissions/lifecycle, signing, licence review and release checksum publication.
 
-The user has physically confirmed one CH32V003F4P6 cycle on 2026-12-13: chip ID `0x00300500`, 804-byte firmware programmed, byte-for-byte readback matched, reset sent and RGB GPIO behaviour executed.
+**Acceptance:** only features with their relevant evidence are marked complete. A passed Gradle build is not a device test; one successful flash is not a complete hardware regression suite.
 
-Still pending on hardware:
-- [ ] Re-run protection-query and protected-target abort tests.
-- [ ] Re-run wrong-target / wrong-ID refusal tests.
-- [ ] Repeat disconnect/reconnect and failure recovery tests.
-- [ ] Verify CDC serial loopback and UART command flow.
+## P2 — Multi-MCU capability
 
-CI validates Android compilation and packaging. It does not validate the USB protocol against every probe firmware revision or MCU.
+Create a shared, data-driven target registry while keeping hardware-specific backend data isolated. Each additional ordering code requires:
 
-## M4 — IDE and release readiness
+- Exact official SDK, startup/vector code, headers, peripheral source and redistribution terms.
+- Correct compiler `-march` / `-mabi`, runtime and ELF attribute validation.
+- Target-specific linker script, Flash/RAM/reserved memory and boundary tests.
+- Dedicated device-ID, flash geometry/loader, protection and reset profile.
+- Minimal compile/link tests, wrong-target/protection refusal tests and physical program/readback/reset validation.
 
-- [x] Project/editor, import/export, output console and build action.
-- [x] Source-bound firmware manifest and stale-output protection.
-- [x] Flash action requires a target identity and explicit destructive-operation confirmation.
-- [x] CI builds Android APK and validates target toolchain.
-- [x] User tested the programmer-enabled APK and confirmed CH32V003F4P6 flash/readback plus GPIO execution.
-- [ ] Physical CDC serial monitor / UART command loopback test.
-- [ ] Repeated runtime/device tests, signed release build and size optimization (deferred until functionality is stable).
+Implement and release one additional MCU at a time. Keep `buildSupported` and `programmerSupported` independently false until each respective gate passes.
 
-## M5 — Project workspace and library manager
+## Session rule
 
-- [x] App-private project workspace with nested directories and files.
-- [x] Create, open, save, rename and delete project entries with canonical-path checks; protect `main.c` and project metadata.
-- [x] Project ZIP import/export with file-count, per-file and total expanded-size limits.
-- [x] Bundled offline library catalogue and package install.
-- [x] User-provided offline library ZIP import with manifest and computed SHA-256 digests.
-- [x] HTTPS online library catalogue, package downloads and per-file SHA-256 verification.
-- [x] Dependency and target-compatibility checks, staging install and uninstall.
-- [x] Build project C/assembly sources plus compatible installed-library C sources and include directories.
-- [x] Fingerprint all project/library inputs and firmware outputs before flashing.
-- [x] Per-project library version pins persisted in project metadata and ZIP export/import.
-- [x] One installed version per package ID selected at build time; pinned versions are enforced.
-- [x] Project-local static `.a` archives and restricted LLD symbol-wrap/undefined flags linked into the build.
-- [x] Build manifests now include project configuration, SDK, runtime and bundled native tool hashes.
-- [x] Library uninstall is blocked when installed dependents or project version pins refer to the package.
-- [x] Project/library ZIP import rejects duplicate file paths.
-- [ ] Multi-target compiler, SDK and programmer profiles remain a separate milestone.
+Before starting a substantial change: inspect current source, write the shortest active plan with acceptance criteria and implications, implement, reconsider implications, then rewrite this plan so it contains only the current state and unfinished gates. See [Project control and recovery notes](PROJECT_CONTROL.md).
