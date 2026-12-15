@@ -501,22 +501,24 @@ int main(void) {
         return candidate
     }
 
-    private fun writeAtomic(target: File, value: String): Boolean = try {
+    private fun writeAtomic(target: File, value: String): Boolean {
         val temp = File(target.parentFile, ".ch32-tmp-${target.name}-${System.nanoTime()}")
-        FileOutputStream(temp).use { stream ->
-            stream.write(value.toByteArray(Charsets.UTF_8))
-            stream.fd.sync()
+        return try {
+            FileOutputStream(temp).use { stream ->
+                stream.write(value.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            if (temp.exists()) runCatching { temp.delete() }
         }
-        try {
-            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        true
-    } catch (_: Exception) {
-        false
-    } finally {
-        runCatching { File(target.parentFile, ".ch32-tmp-${target.name}-*") }
     }
 
     companion object {
