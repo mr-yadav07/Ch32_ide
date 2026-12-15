@@ -224,31 +224,40 @@ class LibraryManager(context: Context) {
             var manifestBytes: ByteArray? = null
             var totalBytes = 0
             var entryCount = 0
+            var totalEntryCount = 0
             val seenPaths = mutableSetOf<String>()
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
+                    totalEntryCount++
+                    require(totalEntryCount <= MAX_PACKAGE_ARCHIVE_ENTRIES) {
+                        "ZIP contains too many files and folders."
+                    }
+                    val relativePath = if (entry.isDirectory) entry.name.removeSuffix("/") else entry.name
+                    validateRelativePath(relativePath)
+                    require(seenPaths.add(relativePath)) { "ZIP contains a duplicate path: $relativePath" }
+                    if (entry.isDirectory) {
+                        zip.closeEntry()
+                        continue
+                    }
                     entryCount++
                     require(entryCount <= MAX_PACKAGE_FILES + 1) { "ZIP contains too many files." }
-                    validateRelativePath(entry.name)
-                    require(seenPaths.add(entry.name)) { "ZIP contains a duplicate path: ${entry.name}" }
                     val bytes = readLimited(zip, MAX_PACKAGE_FILE_BYTES)
                     totalBytes += bytes.size
                     require(totalBytes <= MAX_IMPORT_BYTES) { "ZIP expands beyond the offline import limit." }
-                    if (entry.name == "library.json") {
+                    if (relativePath == "library.json") {
                         require(manifestBytes == null) { "ZIP contains more than one library.json." }
                         manifestBytes = bytes
                     } else {
-                        require(entry.name != PACKAGE_METADATA) { "ZIP cannot supply internal package metadata." }
-                        val output = safePackagePath(extraction, entry.name)
+                        require(relativePath != PACKAGE_METADATA) { "ZIP cannot supply internal package metadata." }
+                        val output = safePackagePath(extraction, relativePath)
                         val parent = output.parentFile ?: error("Invalid ZIP output path.")
-                        require(parent.mkdirs() || parent.isDirectory) { "Could not create folder for ${entry.name}." }
+                        require(parent.mkdirs() || parent.isDirectory) { "Could not create folder for $relativePath." }
                         FileOutputStream(output).use { stream ->
                             stream.write(bytes)
                             stream.fd.sync()
                         }
-                        extractedFiles += LibraryFile(entry.name, sha256(bytes))
+                        extractedFiles += LibraryFile(relativePath, sha256(bytes))
                     }
                     zip.closeEntry()
                 }
@@ -481,7 +490,9 @@ class LibraryManager(context: Context) {
     }
 
     private fun validateRelativePath(path: String) {
-        require(path.isNotBlank() && !path.startsWith("/") && !path.contains('\\')) { "Invalid package path." }
+        require(path.isNotBlank() && !path.startsWith("/") && !path.contains('\\') && !path.contains('\u0000')) {
+            "Invalid package path."
+        }
         val pieces = path.split('/')
         require(pieces.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
             "Unsafe package path: $path"
@@ -581,6 +592,7 @@ class LibraryManager(context: Context) {
         private const val MAX_PACKAGE_FILE_BYTES = 8 * 1024 * 1024
         private const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
         private const val MAX_PACKAGE_FILES = 256
+        private const val MAX_PACKAGE_ARCHIVE_ENTRIES = 1024
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 30000
         private const val MAX_REDIRECTS = 5
