@@ -17,6 +17,7 @@ The Files panel supports nested folders/files, open/edit/save, rename and delete
 | Text editor read/write | 2 MiB per file |
 | Project ZIP files | 512 files |
 | Project ZIP total entries (files + folders) | 1,024 |
+| Project ZIP compressed input | 80 MiB |
 | Project ZIP individual file | 16 MiB |
 | Project ZIP expanded/export total | 64 MiB |
 | Project metadata | 64 KiB |
@@ -69,10 +70,11 @@ The importer computes SHA-256 for every payload file and installs only after val
 |---|---:|
 | Payload files plus manifest | 257 files maximum |
 | Total ZIP entries, including folders | 1,024 |
+| Compressed ZIP input | 40 MiB |
 | Individual file | 8 MiB |
 | Expanded total | 32 MiB |
 
-The importer rejects duplicate paths, unsafe relative paths, duplicate manifests, internal package metadata and checksum/path validation failures.
+The importer rejects duplicate paths, unsafe relative paths, duplicate manifests, internal package metadata and checksum/path validation failures. Raw compressed ZIP input is also capped separately from expanded entry bytes.
 
 ## Online library catalogue
 
