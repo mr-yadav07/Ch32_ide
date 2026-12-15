@@ -29,6 +29,7 @@ import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
@@ -194,6 +195,32 @@ private fun CH32StudioApp() {
     var lastBuiltProject by remember { mutableStateOf<String?>(null) }
     var buildArtifacts by remember { mutableStateOf(emptyList<BuildArtifact>()) }
     val buildErrorOutput = remember(output) { extractBuildErrors(output) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestProjectName by rememberUpdatedState(projectName)
+    val latestActiveFilePath by rememberUpdatedState(activeFilePath)
+    val latestSource by rememberUpdatedState(source)
+    val latestSourceLoadValid by rememberUpdatedState(sourceLoadValid)
+    val latestBuilding by rememberUpdatedState(building)
+    val latestFlashing by rememberUpdatedState(flashing)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP &&
+                latestSourceLoadValid && !latestBuilding && !latestFlashing
+            ) {
+                val project = latestProjectName
+                val path = latestActiveFilePath
+                val contents = latestSource
+                lifecycleOwner.lifecycleScope.launch {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { persistEditorFile(project, path, contents) }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Toolchain checks hash the compiler/SDK bundle; avoid filesystem and USB
     // scans in composition so startup does not block the Android UI thread.
