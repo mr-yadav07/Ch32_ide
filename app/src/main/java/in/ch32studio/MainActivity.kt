@@ -1279,25 +1279,32 @@ private fun CH32StudioApp() {
                         }
                     },
                     onUninstall = { id ->
-                        val pinnedProjects = store.projectsPinningLibrary(id)
-                        if (pinnedProjects.isNotEmpty()) {
-                            val message = "Cannot uninstall $id: pinned by ${pinnedProjects.joinToString()}."
-                            libraryStatus = message
-                            report(message, "ERROR")
-                        } else {
+                        if (!libraryBusy && !building && !flashing) {
                             libraryBusy = true
                             scope.launch {
                                 try {
-                                    val (result, installed) = withContext(Dispatchers.IO) {
-                                        libraryManager.uninstall(id) to libraryManager.installedLibraries()
+                                    val outcome = withContext(Dispatchers.IO) {
+                                        val pinnedProjects = store.projectsPinningLibrary(id)
+                                        if (pinnedProjects.isNotEmpty()) {
+                                            Triple(pinnedProjects, null, libraryManager.installedLibraries())
+                                        } else {
+                                            Triple(emptyList(), libraryManager.uninstall(id), libraryManager.installedLibraries())
+                                        }
                                     }
-                                    installedLibraries = installed
-                                    libraryStatus = result.message
-                                    if (result.success) {
-                                        firmwareReady = false
-                                        lastBuiltProject = null
+                                    installedLibraries = outcome.third
+                                    if (outcome.first.isNotEmpty()) {
+                                        val message = "Cannot uninstall $id: pinned by ${outcome.first.joinToString()}."
+                                        libraryStatus = message
+                                        report(message, "ERROR")
+                                    } else {
+                                        val result = requireNotNull(outcome.second)
+                                        libraryStatus = result.message
+                                        if (result.success) {
+                                            firmwareReady = false
+                                            lastBuiltProject = null
+                                        }
+                                        report(result.message, if (result.success) "PASS" else "ERROR")
                                     }
-                                    report(result.message, if (result.success) "PASS" else "ERROR")
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
