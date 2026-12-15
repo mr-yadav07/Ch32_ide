@@ -116,6 +116,7 @@ int main(void) {
     }
 
     fun writeFile(project: String, relativePath: String, contents: String): Boolean {
+        validateUserEntryPath(relativePath)
         val file = resolve(project, relativePath, mustExist = false)
         require(file.name != ".ch32project.json" && !file.name.startsWith(".ch32-")) {
             "This is a reserved CH32 Studio metadata file."
@@ -138,6 +139,7 @@ int main(void) {
         readMainSource(project).getOrDefault("")
 
     fun createFolder(project: String, relativePath: String): Boolean {
+        validateUserEntryPath(relativePath)
         val folder = resolve(project, relativePath, mustExist = false)
         require(!folder.exists()) { "An entry with this name already exists." }
         require(folder.parentFile?.isDirectory == true) { "Parent folder does not exist." }
@@ -145,6 +147,10 @@ int main(void) {
     }
 
     fun createFile(project: String, relativePath: String, template: String = ""): Boolean {
+        validateUserEntryPath(relativePath)
+        require(template.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES) {
+            "New file template exceeds the 2 MiB text editor limit."
+        }
         val file = resolve(project, relativePath, mustExist = false)
         require(!file.exists()) { "An entry with this name already exists." }
         require(file.parentFile?.isDirectory == true) { "Parent folder does not exist." }
@@ -155,6 +161,7 @@ int main(void) {
         require(oldRelativePath != "main.c" && oldRelativePath != ".ch32project.json") {
             "The main source and project metadata cannot be renamed."
         }
+        validateUserEntryPath(newRelativePath)
         val source = resolve(project, oldRelativePath, mustExist = true)
         val target = resolve(project, newRelativePath, mustExist = false)
         require(!target.exists()) { "Destination already exists." }
@@ -163,6 +170,7 @@ int main(void) {
     }
 
     fun deleteEntry(project: String, relativePath: String): Boolean {
+        validateUserEntryPath(relativePath)
         require(relativePath != "main.c" && relativePath != ".ch32project.json") {
             "The main source and project metadata cannot be deleted."
         }
@@ -174,10 +182,13 @@ int main(void) {
     /** Export the complete project folder into a portable ZIP archive. */
     fun exportProject(project: String, output: OutputStream) {
         val base = projectDirectory(project)
-        val children = base.walkTopDown().toList()
-        val exportFiles = children.filter { entry ->
-            entry.isFile && !entry.name.endsWith(".tmp") && !entry.name.startsWith(".staging-")
-        }
+        val children = base.walkTopDown().filter { entry ->
+            if (entry == base) true else {
+                val relative = entry.relativeTo(base).path.replace(File.separatorChar, '/')
+                !isInternalWorkspacePath(relative)
+            }
+        }.toList()
+        val exportFiles = children.filter { it.isFile }
         require(exportFiles.size <= MAX_PROJECT_IMPORT_FILES) {
             "Project has too many files to export as a portable CH32 Studio archive."
         }
@@ -194,7 +205,6 @@ int main(void) {
         ZipOutputStream(output.buffered()).use { zip ->
             for (entry in children) {
                 if (entry == base) continue
-                if (entry.isFile && (entry.name.endsWith(".tmp") || entry.name.startsWith(".staging-"))) continue
                 val relative = entry.relativeTo(base).path.replace(File.separatorChar, '/')
                 val archivePath = "$project/$relative" + if (entry.isDirectory) "/" else ""
                 zip.putNextEntry(ZipEntry(archivePath))
@@ -228,6 +238,9 @@ int main(void) {
                         continue
                     }
                     validateProjectRelativePath(normalized)
+                    require(!entry.isDirectory || !isProjectMetadataPath(normalized)) {
+                        "Project metadata path must be a file, not a directory."
+                    }
                     require(seenPaths.add(normalized)) { "Project ZIP contains a duplicate path: $normalized" }
                     val destination = safeProjectPath(staging, normalized)
                     if (entry.isDirectory) {
@@ -335,6 +348,33 @@ int main(void) {
         val segments = path.split('/')
         require(segments.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
             "Unsafe project path: $path"
+        }
+        require(segments.none { it.startsWith(".import-staging-") || it.startsWith(".staging-") || it.startsWith(".ch32-tmp-") }) {
+            "Project ZIP contains an internal CH32 Studio staging path."
+        }
+        require(segments.none { it.startsWith(".ch32-") } || isProjectMetadataPath(path)) {
+            "Project ZIP cannot create reserved CH32 Studio metadata paths."
+        }
+    }
+
+    private fun validateUserEntryPath(path: String) {
+        validateProjectRelativePath(path)
+        require(!isProjectMetadataPath(path) && path.split('/').none { it.startsWith(".ch32-") }) {
+            "Project path uses a reserved CH32 Studio metadata name."
+        }
+    }
+
+    private fun isProjectMetadataPath(path: String): Boolean {
+        val segments = path.split('/')
+        return segments.size in 1..2 && segments.last() == ".ch32project.json"
+    }
+
+    private fun isInternalWorkspacePath(path: String): Boolean {
+        if (isProjectMetadataPath(path)) return false
+        return path.split('/').any { segment ->
+            segment.startsWith(".import-staging-") ||
+                segment.startsWith(".staging-") ||
+                segment.startsWith(".ch32-")
         }
     }
 
@@ -462,7 +502,7 @@ int main(void) {
     }
 
     private fun writeAtomic(target: File, value: String): Boolean = try {
-        val temp = File(target.parentFile, target.name + ".tmp")
+        val temp = File(target.parentFile, ".ch32-tmp-${target.name}-${System.nanoTime()}")
         FileOutputStream(temp).use { stream ->
             stream.write(value.toByteArray(Charsets.UTF_8))
             stream.fd.sync()
@@ -475,6 +515,8 @@ int main(void) {
         true
     } catch (_: Exception) {
         false
+    } finally {
+        runCatching { File(target.parentFile, ".ch32-tmp-${target.name}-*") }
     }
 
     companion object {
