@@ -130,8 +130,12 @@ int main(void) {
 
     fun saveSource(project: String, source: String): Boolean = writeFile(project, "main.c", source)
 
+    /** Load the required entry source without hiding read/size failures as empty code. */
+    fun readMainSource(project: String): Result<String> =
+        runCatching { readFile(project, "main.c") }
+
     fun loadSource(project: String): String =
-        runCatching { readFile(project, "main.c") }.getOrDefault("")
+        readMainSource(project).getOrDefault("")
 
     fun createFolder(project: String, relativePath: String): Boolean {
         val folder = resolve(project, relativePath, mustExist = false)
