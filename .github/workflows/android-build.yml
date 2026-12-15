@@ -6,6 +6,7 @@ on:
     paths:
       - 'app/**'
       - 'tools/build-android-host-probe.sh'
+      - 'tools/verify-safety-invariants.py'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
