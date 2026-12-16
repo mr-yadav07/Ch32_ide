@@ -49,14 +49,14 @@ class McuResourceInstallerTest {
     fun bundledLinkerTemplateIsInstalledIntoTargetSdkRoot() {
         val root = Files.createTempDirectory("ch32-linker-resource-test").toFile()
         try {
-            val source = File(root, "ch32v004/linker")
+            val source = File(root, "sdk/ch32v004/linker")
             source.mkdirs()
             File(source, "ch32v004f6p1.ld").writeText("MEMORY {}")
             val resource = McuResourcePackage(
                 id = "wch-ch32v004-linker",
                 kind = McuResourceKind.LINKER_SCRIPT,
                 installPath = "sdk/ch32v004/linker",
-                sourcePath = "ch32v004/linker",
+                sourcePath = "sdk/ch32v004/linker",
                 integrityManifest = "toolchain/SHA256SUMS",
                 requiredForBuild = true
             )
