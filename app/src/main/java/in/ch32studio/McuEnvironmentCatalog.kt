@@ -43,6 +43,7 @@ data class McuEnvironmentDescriptor(
     val architecture: String,
     val march: String,
     val mabi: String,
+    val compilerDefines: List<String>,
     val expectedElfFlags: String,
     val runtimeMultilib: String,
     val sdkRoot: String,
@@ -103,6 +104,38 @@ object McuEnvironmentCatalog {
             requiredForBuild = true
         ),
         McuResourcePackage(
+            id = "wch-ch32v004-sdk",
+            kind = McuResourceKind.DEVICE_SDK,
+            installPath = "sdk/ch32v004",
+            sourcePath = "toolchain/sdk/ch32v004",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v004-startup",
+            kind = McuResourceKind.STARTUP,
+            installPath = "sdk/ch32v004/startup",
+            sourcePath = "toolchain/sdk/ch32v004/startup",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v004-system",
+            kind = McuResourceKind.SYSTEM,
+            installPath = "sdk/ch32v004/system",
+            sourcePath = "toolchain/sdk/ch32v004/system",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v004-linker",
+            kind = McuResourceKind.LINKER_SCRIPT,
+            installPath = "sdk/ch32v004/linker",
+            sourcePath = "toolchain/sdk/ch32v004/linker",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
             id = "wch-ch32v003-sdk",
             kind = McuResourceKind.DEVICE_SDK,
             installPath = "sdk/ch32v003",
@@ -136,6 +169,7 @@ object McuEnvironmentCatalog {
             architecture = "RV32EC",
             march = "rv32ec_zicsr",
             mabi = "ilp32e",
+            compilerDefines = emptyList(),
             expectedElfFlags = "RVE",
             runtimeMultilib = "rv32ec/ilp32e",
             sdkRoot = "sdk/ch32v003",
@@ -155,6 +189,36 @@ object McuEnvironmentCatalog {
                 "wch-ch32v003-sdk",
                 "wch-ch32v003-startup",
                 "wch-ch32v003-linker"
+            )
+        ),
+        McuEnvironmentDescriptor(
+            targetId = "CH32V004F6P1",
+            displayName = "CH32V004F6P1",
+            compilerTarget = "riscv32-unknown-elf",
+            architecture = "RV32EC",
+            march = "rv32ec_zicsr",
+            mabi = "ilp32e",
+            compilerDefines = listOf("CH32V004"),
+            expectedElfFlags = "RVE",
+            runtimeMultilib = "rv32ec/ilp32e",
+            sdkRoot = "sdk/ch32v004",
+            deviceHeader = "ch32v00X.h",
+            startupSource = "startup/startup_ch32v00X.S",
+            systemSources = listOf("system/system_ch32v00X.c"),
+            peripheralSources = emptyList(),
+            linkerScript = "linker/ch32v004f6p1.ld",
+            flashBase = 0x08000000L,
+            flashBytes = 32L * 1024L,
+            ramBase = 0x20000000L,
+            ramBytes = 6L * 1024L,
+            buildEnabled = false,
+            programmingEnabled = false,
+            resourcePackageIds = listOf(
+                "rv32ec-ilp32e-runtime",
+                "wch-ch32v004-sdk",
+                "wch-ch32v004-startup",
+                "wch-ch32v004-system",
+                "wch-ch32v004-linker"
             )
         )
     )
