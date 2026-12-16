@@ -165,7 +165,7 @@ class ToolchainRunner(context: Context) {
             return Result(false, null, "Invalid project name.")
         }
         if (cancelRequested.get()) return Result(false, null, "BUILD CANCELLED before compilation started.")
-        onOutput("[Build] Checking Android compiler and CH32V003 SDK...\n")
+        onOutput("[Build] Checking Android compiler and $targetId environment...\n")
         val installed = ensureToolchainAssets(environment)
         if (!installed.success) {
             onOutput(installed.output + "\n")
@@ -565,7 +565,7 @@ class ToolchainRunner(context: Context) {
             append("flash-bytes=${profile.flashBytes}\n")
             append("ram-bytes=${profile.ramBytes}\n")
             append("compiler-arguments\n")
-            compilerBaseArgs().forEach { append(it).append('\n') }
+            compilerBaseArgs(environment).forEach { append(it).append('\n') }
             append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\n")
             append("startup=${environment.sdkRoot}/${environment.startupSource}\n")
             environment.systemSources.forEach { append("system=${environment.sdkRoot}/$it\n") }
@@ -630,7 +630,7 @@ class ToolchainRunner(context: Context) {
         // The Android-hosted clang executable lives in nativeLibraryDir, while
         // target runtimes are verified data in app-private storage. Do not pass
         // this directory as --sysroot: it is a Clang multilib bundle, not a
-        // conventional sysroot. Resolve the selected CH32V003 multilib explicitly.
+        // conventional sysroot. Resolve the selected MCU's ABI multilib explicitly.
         "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
         "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
     )
