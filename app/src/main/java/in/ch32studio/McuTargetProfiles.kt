@@ -34,7 +34,7 @@ object McuTargetProfiles {
                 ramBytes = target.ramBytes,
                 flashBase = target.flashBase,
                 buildSupported = target.buildEnabled,
-                programmerSupported = target.programmingEnabled
+                programmerSupported = target.programmingEnabled && !target.programmerBackendId.isNullOrBlank()
             )
         }
     }
