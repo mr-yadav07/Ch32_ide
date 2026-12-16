@@ -91,7 +91,7 @@ class ToolchainRunner(context: Context) {
             return Result(false, probe.exitCode, "Native host probe failed.\n" + probe.output)
         }
 
-        val install = ensureToolchainAssets()
+        val install = ensureToolchainAssets(requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.DEFAULT_ID)))
         if (!install.success) return install
 
         val testDir = File(appContext.cacheDir, "ch32-abi-check").apply { mkdirs() }
@@ -159,7 +159,7 @@ class ToolchainRunner(context: Context) {
         }
         if (cancelRequested.get()) return Result(false, null, "BUILD CANCELLED before compilation started.")
         onOutput("[Build] Checking Android compiler and CH32V003 SDK...\n")
-        val installed = ensureToolchainAssets()
+        val installed = ensureToolchainAssets(environment)
         if (!installed.success) {
             onOutput(installed.output + "\n")
             return installed
@@ -628,19 +628,40 @@ class ToolchainRunner(context: Context) {
         "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
     )
 
-    private fun hasCompleteToolchainData(root: File): Boolean =
-        File(root, "SHA256SUMS").isFile &&
-            File(root, "sdk/ch32v003/include/ch32v00x.h").isFile &&
-            File(root, "lib/clang-runtimes/multilib.yaml").isFile &&
-            File(root, "lib/clang/23/include/stddef.h").isFile &&
-            verifyChecksums(root).success
+    private fun hasCompleteToolchainData(
+        root: File,
+        environment: ResolvedMcuEnvironment
+    ): Boolean {
+        if (!File(root, "SHA256SUMS").isFile ||
+            !File(root, "lib/clang-runtimes/multilib.yaml").isFile ||
+            !File(root, "lib/clang/23/include/stddef.h").isFile
+        ) return false
 
-    private fun ensureToolchainAssets(): Result {
+        val requiredPackages = environment.resources.filter { it.requiredForBuild }
+        if (requiredPackages.any { !File(root, it.installPath).exists() }) return false
+
+        val target = environment.target
+        val sdk = File(root, target.sdkRoot)
+        val targetFiles = listOf(
+            File(sdk, "include/${target.deviceHeader}"),
+            File(sdk, target.startupSource),
+            File(sdk, target.linkerScript)
+        ) + target.systemSources.map { File(sdk, it) } +
+            target.peripheralSources.map { File(sdk, it) }
+        return targetFiles.all { it.isFile } && verifyChecksums(root).success
+    }
+
+    /**
+     * Installs the shared toolchain plus the selected target's declared resource
+     * packages as one verified, rollback-safe environment. The package catalog
+     * determines what must exist; no MCU-specific path is hardcoded here.
+     */
+    private fun ensureToolchainAssets(environment: ResolvedMcuEnvironment): Result {
         return try {
-            if (hasCompleteToolchainData(toolchainRoot)) {
+            if (hasCompleteToolchainData(toolchainRoot, environment)) {
                 val abandonedBackup = File(appContext.filesDir, "toolchain-backup")
                 if (abandonedBackup.exists()) abandonedBackup.deleteRecursively()
-                return Result(true, 0, "PASS: previously installed toolchain data passed SHA-256 verification.")
+                return Result(true, 0, "PASS: common toolchain and ${environment.target.targetId} resources passed SHA-256 verification.")
             }
             val manifest = "toolchain/SHA256SUMS"
             assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close()
@@ -649,29 +670,24 @@ class ToolchainRunner(context: Context) {
             if (staging.exists()) staging.deleteRecursively()
             staging.mkdirs()
             copyAssetTree("toolchain", staging)
-            val verification = verifyChecksums(staging)
-            if (!verification.success) {
+            if (!hasCompleteToolchainData(staging, environment)) {
                 staging.deleteRecursively()
-                return verification
-            }
-            val sdkHeader = File(staging, "sdk/ch32v003/include/ch32v00x.h")
-            val runtimeManifest = File(staging, "lib/clang-runtimes/multilib.yaml")
-            val resourceHeader = File(staging, "lib/clang/23/include/stddef.h")
-            if (!sdkHeader.isFile || !runtimeManifest.isFile || !resourceHeader.isFile) {
-                staging.deleteRecursively()
-                return Result(false, null, "Toolchain package is incomplete: WCH SDK, RV32EC multilib or Clang resource headers are missing.")
+                val missing = environment.resources.filter { it.requiredForBuild && !File(staging, it.installPath).exists() }
+                return Result(false, null, if (missing.isNotEmpty()) {
+                    "Selected MCU environment is missing resources: " + missing.joinToString { it.id }
+                } else {
+                    "Toolchain package is incomplete or failed SHA-256 verification for ${environment.target.targetId}."
+                })
             }
 
-            // Keep the previous verified install recoverable until the staged package
-            // has been committed. A failed directory rename must not destroy the
-            // toolchain that the existing firmware build depends on.
+            // Preserve the last verified install until the staged environment commits.
             val backup = File(appContext.filesDir, "toolchain-backup")
-            val currentComplete = hasCompleteToolchainData(toolchainRoot)
-            val backupComplete = hasCompleteToolchainData(backup)
+            val currentComplete = hasCompleteToolchainData(toolchainRoot, environment)
+            val backupComplete = hasCompleteToolchainData(backup, environment)
             if (!currentComplete && backupComplete) {
                 if (toolchainRoot.exists() && !toolchainRoot.deleteRecursively()) {
                     staging.deleteRecursively()
-                    return Result(false, null, "Could not remove the incomplete toolchain before restoring its verified backup.")
+                    return Result(false, null, "Could not remove incomplete toolchain before restoring its verified backup.")
                 }
                 if (!backup.renameTo(toolchainRoot)) {
                     staging.deleteRecursively()
@@ -685,21 +701,21 @@ class ToolchainRunner(context: Context) {
             val hadPrevious = toolchainRoot.exists()
             if (hadPrevious && !toolchainRoot.renameTo(backup)) {
                 staging.deleteRecursively()
-                return Result(false, null, "Could not safely stage the previous toolchain; the installed copy was left untouched.")
+                return Result(false, null, "Could not safely stage the previous toolchain; installed resources were left untouched.")
             }
             if (!staging.renameTo(toolchainRoot)) {
                 val restored = !hadPrevious || backup.renameTo(toolchainRoot)
                 staging.deleteRecursively()
                 return Result(false, null, if (restored) {
-                    "Could not install the new toolchain. The previous verified copy was restored."
+                    "Could not install selected MCU resources. Previous verified environment restored."
                 } else {
-                    "Toolchain installation failed and automatic rollback failed. Previous data remains in toolchain-backup."
+                    "Environment installation and rollback failed. Previous data remains in toolchain-backup."
                 })
             }
             if (backup.exists()) backup.deleteRecursively()
-            Result(true, 0, "PASS: offline target SDK, Clang resource headers and runtime data installed and SHA-256 verified.")
+            Result(true, 0, "PASS: common compiler environment and ${environment.target.targetId} resource packages installed and SHA-256 verified.")
         } catch (error: Exception) {
-            Result(false, null, "Toolchain data installation failed: ${error.message}")
+            Result(false, null, "MCU environment installation failed: ${error.message}")
         }
     }
 
