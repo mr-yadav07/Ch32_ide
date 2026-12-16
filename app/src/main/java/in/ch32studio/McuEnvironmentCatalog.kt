@@ -170,6 +170,40 @@ object McuEnvironmentCatalog {
         "vendor/SRC/Peripheral/src/ch32v00X_wwdg.c"
     )
 
+    private fun v003VariantTarget(targetId: String) = McuEnvironmentDescriptor(
+        targetId = targetId,
+        displayName = targetId,
+        compilerTarget = "riscv32-unknown-elf",
+        architecture = "RV32EC",
+        elfMachine = "RISC-V",
+        march = "rv32ec_zicsr",
+        mabi = "ilp32e",
+        compilerDefines = emptyList(),
+        expectedElfFlags = "RVE",
+        runtimeMultilib = "rv32ec/ilp32e",
+        runtimeLibraries = listOf("c", "clang_rt.builtins"),
+        sdkRoot = "sdk/ch32v003",
+        includeDirectory = "include",
+        deviceHeader = "ch32v00x.h",
+        startupSource = "startup/startup_ch32v00x.S",
+        systemSources = listOf("system/system_ch32v00x.c"),
+        peripheralSources = listOf("peripheral/ch32v00x_rcc.c"),
+        linkerScript = "linker/${targetId.lowercase()}.ld",
+        flashBase = 0x08000000L,
+        flashBytes = 16L * 1024L,
+        ramBase = 0x20000000L,
+        ramBytes = 2L * 1024L,
+        buildEnabled = false,
+        programmingEnabled = false,
+        programmerBackendId = null,
+        resourcePackageIds = listOf(
+            "rv32ec-ilp32e-runtime",
+            "wch-ch32v003-sdk",
+            "wch-ch32v003-startup",
+            "wch-ch32v003-linker"
+        )
+    )
+
     private fun vm00xTarget(
         targetId: String,
         flashKiB: Long,
@@ -246,6 +280,9 @@ object McuEnvironmentCatalog {
             )
         ),
         // CH32V002 — 16 KiB Flash / 4 KiB SRAM
+        v003VariantTarget("CH32V003A4M6"),
+        v003VariantTarget("CH32V003F4U6"),
+        v003VariantTarget("CH32V003J4M6"),
         vm00xTarget("CH32V002A4M6", 16, 4, "CH32V002"),
         vm00xTarget("CH32V002D4U6", 16, 4, "CH32V002"),
         vm00xTarget("CH32V002F4P6", 16, 4, "CH32V002"),
