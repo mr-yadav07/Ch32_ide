@@ -11,7 +11,7 @@ class McuResourceInstallerTest {
     fun bundledVm00xSdkInstallsOfflineAndDetectsModifiedFiles() {
         val root = Files.createTempDirectory("ch32-mcu-resource-test").toFile()
         try {
-            val source = File(root, "ch32v004")
+            val source = File(root, "sdk/ch32v004")
             File(source, "include").mkdirs()
             File(source, "startup").mkdirs()
             File(source, "system").mkdirs()
@@ -85,7 +85,7 @@ class McuResourceInstallerTest {
         id = "wch-ch32v004-sdk",
         kind = McuResourceKind.DEVICE_SDK,
         installPath = "sdk/ch32v004/vendor",
-        sourcePath = "ch32v004",
+        sourcePath = "sdk/ch32v004",
         integrityManifest = "toolchain/SHA256SUMS",
         requiredForBuild = true,
         downloadUrl = "https://example.invalid/ch32vm00x.zip",
