@@ -260,7 +260,7 @@ class ToolchainRunner(context: Context) {
 
             publish("[Build] Preparing project sources and target SDK...\n")
             val common = compilerBaseArgs(environment.target)
-            val sdkInclude = File(sdkRoot, "include")
+            val sdkInclude = File(sdkRoot, environment.target.includeDirectory)
             val startup = File(sdkRoot, environment.target.startupSource)
             val systemSources = environment.target.systemSources.map { File(sdkRoot, it) }
             val peripheralSources = environment.target.peripheralSources.map { File(sdkRoot, it) }
@@ -655,7 +655,7 @@ class ToolchainRunner(context: Context) {
         val target = environment.target
         val sdk = File(root, target.sdkRoot)
         val targetFiles = listOf(
-            File(sdk, "include/${target.deviceHeader}"),
+            File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
             File(sdk, target.startupSource),
             File(sdk, target.linkerScript)
         ) + target.systemSources.map { File(sdk, it) } +
@@ -683,6 +683,33 @@ class ToolchainRunner(context: Context) {
             if (staging.exists()) staging.deleteRecursively()
             staging.mkdirs()
             copyAssetTree("toolchain", staging)
+            val remoteResources = environment.resources.filter { it.requiredForBuild && it.downloadUrl != null }
+            for (resource in remoteResources) {
+                val installedResource = McuResourceInstaller.install(
+                    resource,
+                    staging,
+                    File(appContext.cacheDir, "mcu-resources")
+                )
+                if (!installedResource.success) {
+                    staging.deleteRecursively()
+                    return Result(false, null, installedResource.message)
+                }
+            }
+            if (environment.target.targetId == "CH32V004F6P1") {
+                val template = File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
+                require(template.isFile) { "Shared RISC-V linker template is missing; cannot derive V004 memory layout." }
+                val v004Linker = File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                require(v004Linker.parentFile?.mkdirs() == true || v004Linker.parentFile?.isDirectory == true)
+                var script = template.readText()
+                script = script.replace("LENGTH = 16K", "LENGTH = 32K")
+                    .replace("LENGTH = 2K", "LENGTH = 6K")
+                    .replace("CH32V003F4P6", "CH32V004F6P1")
+                    .replace("CH32V003", "CH32V004")
+                require(script.contains("LENGTH = 32K") && script.contains("LENGTH = 6K")) {
+                    "V004 linker memory layout derivation failed validation."
+                }
+                v004Linker.writeText(script)
+            }
             if (!hasCompleteToolchainData(staging, environment)) {
                 val missing = environment.resources.filter { it.requiredForBuild && !File(staging, it.installPath).exists() }
                 staging.deleteRecursively()
