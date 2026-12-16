@@ -44,14 +44,34 @@ class McuEnvironmentCatalogTest {
     @Test
     fun vm00xFamilyUsesSharedSdkButUniqueDeviceAndMemoryProfiles() {
         val expected = mapOf(
+            "CH32V002A4M6" to (16L * 1024L to 4L * 1024L),
+            "CH32V002D4U6" to (16L * 1024L to 4L * 1024L),
             "CH32V002F4P6" to (16L * 1024L to 4L * 1024L),
+            "CH32V002F4U6" to (16L * 1024L to 4L * 1024L),
+            "CH32V002J4M6" to (16L * 1024L to 4L * 1024L),
             "CH32V004F6P1" to (32L * 1024L to 6L * 1024L),
             "CH32V004F6U1" to (32L * 1024L to 6L * 1024L),
+            "CH32V005D6U6" to (32L * 1024L to 6L * 1024L),
+            "CH32V005E6R6" to (32L * 1024L to 6L * 1024L),
             "CH32V005F6P6" to (32L * 1024L to 6L * 1024L),
+            "CH32V005F6U6" to (32L * 1024L to 6L * 1024L),
+            "CH32V006D8U7" to (62L * 1024L to 8L * 1024L),
+            "CH32V006E8R6" to (62L * 1024L to 8L * 1024L),
+            "CH32V006E8R7" to (62L * 1024L to 8L * 1024L),
             "CH32V006F4U6" to (16L * 1024L to 4L * 1024L),
+            "CH32V006F8P7" to (62L * 1024L to 8L * 1024L),
+            "CH32V006F8U6" to (62L * 1024L to 8L * 1024L),
+            "CH32V006F8U7" to (62L * 1024L to 8L * 1024L),
             "CH32V006K8U6" to (62L * 1024L to 8L * 1024L),
+            "CH32V006K8U7" to (62L * 1024L to 8L * 1024L),
+            "CH32V007E8R6" to (62L * 1024L to 8L * 1024L),
+            "CH32V007E8R7" to (62L * 1024L to 8L * 1024L),
             "CH32V007K8U6" to (62L * 1024L to 8L * 1024L),
-            "CH32M007G8R6" to (62L * 1024L to 8L * 1024L)
+            "CH32V007K8U7" to (62L * 1024L to 8L * 1024L),
+            "CH32M007E8R6" to (62L * 1024L to 8L * 1024L),
+            "CH32M007E8U7" to (62L * 1024L to 8L * 1024L),
+            "CH32M007G8R6" to (62L * 1024L to 8L * 1024L),
+            "CH32M007K8U7" to (62L * 1024L to 8L * 1024L)
         )
         expected.forEach { (id, memory) ->
             val target = requireNotNull(McuEnvironmentCatalog.resolve(id)).target
