@@ -49,11 +49,12 @@ assert v004 is not None, "CH32V004F6P1 must have a registered resource environme
 assert field(v004, "buildEnabled") == "false" and field(v004, "programmingEnabled") == "false", (
     "CH32V004 must remain gated until its Android build and physical programmer validation pass."
 )
+assert field(v004, "programmerBackendId") == "null", "V004 must not inherit the V003 flash backend."
 assert 'compilerDefines = listOf("CH32V004")' in environments, (
     "CH32V004 must explicitly override the WCH SDK's default CH32V006 device macro."
 )
 for block in buildable:
-    for required in ("architecture", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib"):
+    for required in ("architecture", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib", "programmerBackendId"):
         assert field(block, required) is not None, f"Buildable profile missing {required}."
 
 assert 'march = "rv32ec_zicsr"' in environments and 'mabi = "ilp32e"' in environments, (
