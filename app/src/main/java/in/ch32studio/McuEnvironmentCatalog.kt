@@ -108,7 +108,7 @@ object McuEnvironmentCatalog {
             id = "wch-ch32v004-sdk",
             kind = McuResourceKind.DEVICE_SDK,
             installPath = "sdk/ch32v004/vendor",
-            sourcePath = "system/CH32VM00X",
+            sourcePath = "sdk/ch32v004",
             integrityManifest = "pinned-archive-sha256",
             requiredForBuild = true,
             downloadUrl = "https://codeload.github.com/openwch/arduino_core_ch32/zip/refs/tags/1.0.5",
