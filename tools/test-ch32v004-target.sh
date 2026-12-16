@@ -45,6 +45,7 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
     -e "s/LENGTH = 32K/LENGTH = ${FLASH_KIB}K/g" \
     -e "s/LENGTH = 6K/LENGTH = ${RAM_KIB}K/g" \
     -e "s/CH32V004F6P1/${TARGET}/g" \
+    -e "s/CH32V004/${DEFINE}/g" \
     "$TEMPLATE" > "$LINKER_SCRIPT"
 
   COMMON=(
