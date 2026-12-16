@@ -48,12 +48,18 @@ COMMON=(
 "$BIN/clang" "${COMMON[@]}" -c "$ROOT/toolchain/ch32v004/startup/startup_ch32v00X.S" -o "$WORK/startup.o"
 "$BIN/clang" "${COMMON[@]}" -c "$WORK/main.c" -o "$WORK/main.o"
 "$BIN/clang" "${COMMON[@]}" -c "$ROOT/toolchain/ch32v004/system/system_ch32v00X.c" -o "$WORK/system.o"
+OBJECTS=("$WORK/startup.o" "$WORK/main.o" "$WORK/system.o")
+for source in "$ROOT"/toolchain/ch32v004/peripheral/*.c; do
+  [[ -f "$source" ]] || continue
+  object="$WORK/$(basename "${source%.c}").o"
+  "$BIN/clang" "${COMMON[@]}" -c "$source" -o "$object"
+  OBJECTS+=("$object")
+done
 "$BIN/clang" "${COMMON[@]}" -nostdlib -fuse-ld=lld \
   -L"$RUNTIME_LIB" \
   -Wl,-T,"$ROOT/toolchain/ch32v004/linker/ch32v004f6p1.ld" \
   -Wl,--gc-sections -Wl,--build-id=none -Wl,-Map,"$WORK/firmware.map" \
-  "$WORK/startup.o" "$WORK/main.o" "$WORK/system.o" \
-  -lc -lclang_rt.builtins -o "$WORK/firmware.elf"
+  "${OBJECTS[@]}" -lc -lclang_rt.builtins -o "$WORK/firmware.elf"
 "$BIN/llvm-objcopy" -O ihex "$WORK/firmware.elf" "$WORK/firmware.hex"
 "$BIN/llvm-objcopy" -O binary "$WORK/firmware.elf" "$WORK/firmware.bin"
 "$BIN/llvm-readelf" --file-header "$WORK/firmware.elf" > "$WORK/elf-header.txt"
