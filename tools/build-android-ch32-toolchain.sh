@@ -191,15 +191,23 @@ cp -a "$LINUX_TC/licenses" "$ASSETS/"
 cp "$LINUX_TC/LICENSE.TXT" "$ASSETS/LICENSE.TXT"
 cp "$LINUX_TC/VERSION.txt" "$ASSETS/UPSTREAM_VERSION.txt"
 
-# Include the exact target SDK sources compiled by CI, so the installed app
-# builds the same CH32V003 project offline.
-rm -rf "$ASSETS/sdk/ch32v003"
-mkdir -p "$ASSETS/sdk/ch32v003"
-cp -a "$ROOT/toolchain/ch32v003/include" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/system" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/peripheral" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/startup" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/linker" "$ASSETS/sdk/ch32v003/"
+# Package every MCU SDK directory present in the source tree. The runtime
+# catalog selects the required target at project selection/build time; this
+# loop ensures newly validated target SDKs are included without editing the
+# Android compiler build script again.
+mkdir -p "$ASSETS/sdk"
+for TARGET_SDK in "$ROOT"/toolchain/ch32v*; do
+  [[ -d "$TARGET_SDK" ]] || continue
+  TARGET_ID="$(basename "$TARGET_SDK")"
+  DEST="$ASSETS/sdk/$TARGET_ID"
+  rm -rf "$DEST"
+  mkdir -p "$DEST"
+  for resource in include system peripheral startup linker; do
+    [[ -d "$TARGET_SDK/$resource" ]] || continue
+    cp -a "$TARGET_SDK/$resource" "$DEST/"
+  done
+done
+test -s "$ASSETS/sdk/ch32v003/include/ch32v00x.h"
 cp "$ROOT/toolchain/THIRD_PARTY_NOTICES.md" "$ASSETS/THIRD_PARTY_NOTICES.md"
 cp "$ROOT/toolchain/WLINK-LICENSE-MIT" "$ASSETS/WLINK-LICENSE-MIT"
 cp "$ROOT/toolchain/WLINK-LICENSE-APACHE" "$ASSETS/WLINK-LICENSE-APACHE"
