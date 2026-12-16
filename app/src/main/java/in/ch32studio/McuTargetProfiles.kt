@@ -27,7 +27,7 @@ object McuTargetProfiles {
             McuTargetProfile(
                 id = target.targetId,
                 displayName = target.displayName,
-                architecture = target.march.uppercase(),
+                architecture = target.architecture,
                 abi = target.mabi.uppercase(),
                 deviceHeader = target.deviceHeader,
                 flashBytes = target.flashBytes,
