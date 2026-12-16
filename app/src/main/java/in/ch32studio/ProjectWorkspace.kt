@@ -333,8 +333,8 @@ int main(void) {
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
                 val importedTarget = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
-                require(McuTargetProfiles.isBuildSupported(importedTarget)) {
-                    "Project ZIP targets unsupported MCU '$importedTarget'. Select a project with a supported backend before importing."
+                require(McuTargetProfiles.isRegistered(importedTarget)) {
+                    "Project ZIP references an MCU without a registered environment: '$importedTarget'."
                 }
                 metadata.put("schema", 2)
                 metadata.put("target", importedTarget)
@@ -417,8 +417,8 @@ int main(void) {
     fun targetId(project: String): String {
         val metadata = readProjectMetadata(project)
         val target = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
-        require(McuTargetProfiles.isBuildSupported(target)) {
-            "Project '$project' selects an unsupported or invalid MCU target: $target"
+        require(McuTargetProfiles.isRegistered(target)) {
+            "Project '$project' selects an MCU without a registered environment: $target"
         }
         return target
     }
