@@ -44,8 +44,16 @@ assert [field(b, "targetId") for b in buildable] == ["CH32V003F4P6"], (
 assert [field(b, "targetId") for b in flashable] == ["CH32V003F4P6"], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
+v004 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V004F6P1"'), None)
+assert v004 is not None, "CH32V004F6P1 must have a registered resource environment."
+assert field(v004, "buildEnabled") == "false" and field(v004, "programmingEnabled") == "false", (
+    "CH32V004 must remain gated until its Android build and physical programmer validation pass."
+)
+assert 'compilerDefines = listOf("CH32V004")' in environments, (
+    "CH32V004 must explicitly override the WCH SDK's default CH32V006 device macro."
+)
 for block in buildable:
-    for required in ("architecture", "march", "mabi", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib"):
+    for required in ("architecture", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib"):
         assert field(block, required) is not None, f"Buildable profile missing {required}."
 
 assert 'march = "rv32ec_zicsr"' in environments and 'mabi = "ilp32e"' in environments, (
@@ -54,6 +62,7 @@ assert 'march = "rv32ec_zicsr"' in environments and 'mabi = "ilp32e"' in environ
 assert "compilerBaseArgs(environment.target)" in runner, (
     "The selected MCU environment must supply the compiler target and ABI flags."
 )
+assert "target?.compilerDefines" in runner, "Target-specific WCH device-selection defines must reach Clang."
 assert "ensureToolchainAssets(environment)" in runner and "prepareTargetEnvironment(targetId)" in runner, (
     "Selecting/building an MCU must prepare its declared resources."
 )
