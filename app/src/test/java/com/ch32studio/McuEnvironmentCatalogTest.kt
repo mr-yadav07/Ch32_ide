@@ -30,6 +30,7 @@ class McuEnvironmentCatalogTest {
         assertTrue(resolved.resources.any { it.id == "wch-ch32v004-sdk" })
         assertTrue(resolved.resources.any { it.id == "wch-ch32v004-startup" })
         assertTrue(resolved.resources.any { it.id == "wch-ch32v004-linker" })
+        assertEquals(16, resolved.target.peripheralSources.size)
         assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
         assertTrue(!McuEnvironmentCatalog.isProgrammingEnabled("CH32V004F6P1"))
     }
