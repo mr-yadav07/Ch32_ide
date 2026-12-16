@@ -1833,6 +1833,16 @@ private fun CH32StudioApp() {
                                         onClick = {
                                             newProjectTarget = target.id
                                             newProjectTargetMenuExpanded = false
+                                            scope.launch {
+                                                val prepared = withContext(Dispatchers.IO) {
+                                                    toolchain.prepareTargetEnvironment(target.id)
+                                                }
+                                                report(
+                                                    if (prepared.success) "MCU resources ready for $target.id."
+                                                    else "MCU resource preparation failed for $target.id: ${prepared.output}",
+                                                    if (prepared.success) "PASS" else "ERROR"
+                                                )
+                                            }
                                         }
                                     )
                                 }
