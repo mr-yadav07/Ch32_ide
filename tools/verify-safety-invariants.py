@@ -44,6 +44,9 @@ assert [field(b, "targetId") for b in buildable] == ['"CH32V003F4P6"'], (
 assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
+assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
+    "The V003 programmer backend must be explicit and target-specific."
+)
 v004 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V004F6P1"'), None)
 assert v004 is not None, "CH32V004F6P1 must have a registered resource environment."
 assert field(v004, "buildEnabled") == "false" and field(v004, "programmingEnabled") == "false", (
