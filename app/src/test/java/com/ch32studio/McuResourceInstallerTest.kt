@@ -11,7 +11,7 @@ class McuResourceInstallerTest {
     fun bundledVm00xSdkInstallsOfflineAndDetectsModifiedFiles() {
         val root = Files.createTempDirectory("ch32-mcu-resource-test").toFile()
         try {
-            val source = File(root, "sdk/ch32v004")
+            val source = File(root, "ch32v004")
             File(source, "include").mkdirs()
             File(source, "startup").mkdirs()
             File(source, "system").mkdirs()
@@ -46,6 +46,30 @@ class McuResourceInstallerTest {
     }
 
     @Test
+    fun bundledLinkerTemplateIsInstalledIntoTargetSdkRoot() {
+        val root = Files.createTempDirectory("ch32-linker-resource-test").toFile()
+        try {
+            val source = File(root, "ch32v004/linker")
+            source.mkdirs()
+            File(source, "ch32v004f6p1.ld").writeText("MEMORY {}")
+            val resource = McuResourcePackage(
+                id = "wch-ch32v004-linker",
+                kind = McuResourceKind.LINKER_SCRIPT,
+                installPath = "sdk/ch32v004/linker",
+                sourcePath = "ch32v004/linker",
+                integrityManifest = "toolchain/SHA256SUMS",
+                requiredForBuild = true
+            )
+            val result = McuResourceInstaller.install(resource, root, File(root, "cache"))
+            assertTrue(result.message, result.success)
+            assertTrue(File(root, "sdk/ch32v004/linker/ch32v004f6p1.ld").isFile)
+            assertTrue(McuResourceInstaller.isInstalled(resource, root))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun missingBundledSdkFailsClosedWhenOnlineFallbackIsDisabled() {
         val root = Files.createTempDirectory("ch32-mcu-resource-missing").toFile()
         try {
@@ -61,7 +85,7 @@ class McuResourceInstallerTest {
         id = "wch-ch32v004-sdk",
         kind = McuResourceKind.DEVICE_SDK,
         installPath = "sdk/ch32v004/vendor",
-        sourcePath = "sdk/ch32v004",
+        sourcePath = "ch32v004",
         integrityManifest = "toolchain/SHA256SUMS",
         requiredForBuild = true,
         downloadUrl = "https://example.invalid/ch32vm00x.zip",
