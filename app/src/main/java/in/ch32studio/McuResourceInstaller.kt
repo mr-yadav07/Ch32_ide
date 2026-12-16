@@ -8,9 +8,8 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
- * Downloads a pinned, checksum-verified SDK archive and extracts only the
- * declared vendor subtree. Archive paths are normalized and extraction is
- * bounded to prevent traversal and decompression-bomb writes.
+ * Installs MCU SDK resources from verified APK assets when available, with a
+ * pinned HTTPS archive as the fallback for resources not bundled offline.
  */
 object McuResourceInstaller {
     data class Result(val success: Boolean, val message: String)
@@ -20,42 +19,88 @@ object McuResourceInstaller {
         toolchainRoot: File,
         cacheRoot: File
     ): Result {
-        val url = resource.downloadUrl ?: return Result(true, "Resource is supplied by the offline toolchain.")
-        val expectedHash = resource.archiveSha256?.lowercase()
-            ?: return Result(false, "Remote resource ${resource.id} has no pinned SHA-256.")
-        val prefix = resource.archivePrefix
-            ?: return Result(false, "Remote resource ${resource.id} has no archive extraction prefix.")
-        require(expectedHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid pinned archive SHA-256." }
-        require(url.startsWith("https://")) { "MCU resources must be downloaded over HTTPS." }
-
-        val destination = File(toolchainRoot, resource.installPath).canonicalFile
-        require(destination.toPath().startsWith(toolchainRoot.canonicalFile.toPath())) {
-            "MCU resource destination escapes the toolchain directory."
-        }
-        val marker = File(destination, ".ch32-resource-sha256")
-        if (destination.isDirectory && marker.isFile &&
-            marker.readText().trim().equals(expectedHash, ignoreCase = true) &&
-            verifyExtractedTree(destination)
-        ) {
-            return Result(true, "Pinned SDK archive already installed: ${resource.id}.")
-        }
-
         return try {
-            if (!cacheRoot.exists() && !cacheRoot.mkdirs()) error("Could not create MCU resource cache.")
-            val archive = File(cacheRoot, "${resource.id}.zip")
-            if (!archive.isFile || sha256(archive) != expectedHash) {
-                download(url, archive)
+            val url = resource.downloadUrl
+                ?: return Result(true, "Resource is supplied by the offline toolchain.")
+            val expectedHash = resource.archiveSha256?.lowercase()
+                ?: error("Remote resource ${resource.id} has no pinned SHA-256.")
+            val prefix = resource.archivePrefix
+                ?: error("Remote resource ${resource.id} has no archive extraction prefix.")
+            require(expectedHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid pinned archive SHA-256." }
+            require(url.startsWith("https://")) { "MCU resources must be downloaded over HTTPS." }
+
+            val destination = File(toolchainRoot, resource.installPath).canonicalFile
+            require(destination.toPath().startsWith(toolchainRoot.canonicalFile.toPath())) {
+                "MCU resource destination escapes the toolchain directory."
             }
-            require(sha256(archive) == expectedHash) {
-                "Downloaded ${resource.id} archive failed its pinned SHA-256 check."
+            val marker = File(destination, ".ch32-resource-sha256")
+            if (destination.isDirectory && marker.isFile &&
+                marker.readText().trim().equals(expectedHash, ignoreCase = true) &&
+                verifyExtractedTree(destination)
+            ) {
+                return Result(true, "Pinned SDK resource already installed and verified: ${resource.id}.")
             }
 
-            val parent = destination.parentFile ?: error("MCU resource destination has no parent.")
-            if (!parent.exists() && !parent.mkdirs()) error("Could not create SDK parent directory.")
-            val staging = File(parent, ".staging-${resource.id}")
-            if (staging.exists()) staging.deleteRecursively()
-            require(staging.mkdirs()) { "Could not create SDK staging directory." }
+            val bundledRoot = File(toolchainRoot, resource.sourcePath).canonicalFile
+            if (bundledRoot.isDirectory) {
+                installBundledWchSdk(resource, bundledRoot, destination, expectedHash)
+            } else {
+                if (!cacheRoot.exists() && !cacheRoot.mkdirs()) error("Could not create MCU resource cache.")
+                val archive = File(cacheRoot, "${resource.id}.zip")
+                if (!archive.isFile || sha256(archive) != expectedHash) download(url, archive)
+                require(sha256(archive) == expectedHash) {
+                    "Downloaded ${resource.id} archive failed its pinned SHA-256 check."
+                }
+                installArchive(resource, archive, destination, prefix, expectedHash)
+            }
+        } catch (error: Exception) {
+            Result(false, "MCU resource ${resource.id} installation failed: ${error.message}")
+        }
+    }
 
+    private fun installBundledWchSdk(
+        resource: McuResourcePackage,
+        sourceRoot: File,
+        destination: File,
+        expectedHash: String
+    ): Result {
+        val mappings = listOf(
+            "include" to "SRC/Peripheral/inc",
+            "startup" to "SRC/Startup",
+            "system" to "USER",
+            "peripheral" to "SRC/Peripheral/src"
+        )
+        require(mappings.all { File(sourceRoot, it.first).isDirectory }) {
+            "Bundled VM00X SDK is incomplete; refusing an incomplete offline install."
+        }
+        val staging = createStaging(destination, resource.id)
+        try {
+            for ((source, relativeDestination) in mappings) {
+                val from = File(sourceRoot, source)
+                val to = File(staging, relativeDestination)
+                require(to.mkdirs() || to.isDirectory) { "Could not create bundled SDK directory." }
+                require(from.copyRecursively(to, overwrite = false)) {
+                    "Could not copy bundled SDK resource directory: $source"
+                }
+            }
+            patchV004Header(File(staging, "SRC/Peripheral/inc/ch32v00X.h"))
+            commitStaging(staging, destination, expectedHash)
+            return Result(true, "Installed verified bundled offline SDK resource: ${resource.id}.")
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun installArchive(
+        resource: McuResourcePackage,
+        archive: File,
+        destination: File,
+        prefix: String,
+        expectedHash: String
+    ): Result {
+        val staging = createStaging(destination, resource.id)
+        try {
             var files = 0
             var totalBytes = 0L
             val normalizedPrefix = prefix.trim('/').trimEnd('/') + "/"
@@ -96,7 +141,9 @@ object McuResourceInstaller {
                                 val count = zip.read(buffer)
                                 if (count < 0) break
                                 totalBytes += count
-                                require(totalBytes <= MAX_EXTRACTED_BYTES) { "MCU SDK archive exceeds extraction size limit." }
+                                require(totalBytes <= MAX_EXTRACTED_BYTES) {
+                                    "MCU SDK archive exceeds extraction size limit."
+                                }
                                 sink.write(buffer, 0, count)
                             }
                         }
@@ -109,26 +156,44 @@ object McuResourceInstaller {
             require(header.isFile && startup.isFile && files >= 20) {
                 "Pinned archive does not contain the expected CH32VM00X SDK layout."
             }
-            val headerText = header.readText()
-            val originalGuard = "#if !defined(CH32V002) && !defined(CH32V005) && !defined(CH32V006)&& !defined(CH32V007_M007)"
-            require(headerText.contains(originalGuard)) {
-                "CH32VM00X device header changed; refusing an unreviewed V004 macro patch."
-            }
-            header.writeText(
-                headerText.replace(
-                    originalGuard,
-                    "#if !defined(CH32V002) && !defined(CH32V004) && !defined(CH32V005) && !defined(CH32V006)&& !defined(CH32V007_M007)"
-                )
-            )
-            File(staging, ".ch32-resource-sha256").writeText(expectedHash + "\n")
-            writeExtractedManifest(staging)
-
-            if (destination.exists()) require(destination.deleteRecursively()) { "Could not replace old MCU SDK resource." }
-            require(staging.renameTo(destination)) { "Could not commit downloaded MCU SDK resource." }
-            Result(true, "Downloaded and verified ${resource.id}; extracted ${files} vendor files.")
+            patchV004Header(header)
+            commitStaging(staging, destination, expectedHash)
+            return Result(true, "Downloaded and verified ${resource.id}; extracted ${files} vendor files.")
         } catch (error: Exception) {
-            Result(false, "MCU resource ${resource.id} installation failed: ${error.message}")
+            staging.deleteRecursively()
+            throw error
         }
+    }
+
+    private fun createStaging(destination: File, resourceId: String): File {
+        val parent = destination.parentFile ?: error("MCU resource destination has no parent.")
+        require(parent.mkdirs() || parent.isDirectory) { "Could not create SDK parent directory." }
+        val staging = File(parent, ".staging-$resourceId")
+        if (staging.exists()) require(staging.deleteRecursively()) { "Could not clear SDK staging directory." }
+        require(staging.mkdirs()) { "Could not create SDK staging directory." }
+        return staging
+    }
+
+    private fun patchV004Header(header: File) {
+        require(header.isFile) { "CH32VM00X device header is missing." }
+        val text = header.readText()
+        val original = "#if !defined(CH32V002) && !defined(CH32V005) && !defined(CH32V006)&& !defined(CH32V007_M007)"
+        val patched = "#if !defined(CH32V002) && !defined(CH32V004) && !defined(CH32V005) && !defined(CH32V006)&& !defined(CH32V007_M007)"
+        when {
+            text.contains(patched) -> Unit
+            text.contains(original) -> header.writeText(text.replace(original, patched))
+            else -> error("CH32VM00X header changed; refusing an unreviewed V004 device-selection patch.")
+        }
+    }
+
+    private fun commitStaging(staging: File, destination: File, expectedHash: String) {
+        File(staging, ".ch32-resource-sha256").writeText(expectedHash + "\n")
+        writeExtractedManifest(staging)
+        if (destination.exists()) {
+            require(destination.deleteRecursively()) { "Could not replace old MCU SDK resource." }
+        }
+        require(staging.renameTo(destination)) { "Could not commit MCU SDK resource." }
+        require(verifyExtractedTree(destination)) { "Installed MCU SDK resource failed its file-integrity check." }
     }
 
     private fun writeExtractedManifest(root: File) {
@@ -144,27 +209,27 @@ object McuResourceInstaller {
 
     private fun verifyExtractedTree(root: File): Boolean {
         return runCatching {
-        val manifest = File(root, ".ch32-resource-files.sha256")
-        if (!manifest.isFile) return false
-        val expectedPaths = linkedSetOf<String>()
-        for (line in manifest.readLines()) {
-            val match = Regex("^([a-fA-F0-9]{64})  (.+)$").matchEntire(line)
-                ?: return false
-            val relative = match.groupValues[2]
-            if (relative.isBlank() || relative.startsWith("/") ||
-                relative.contains('\\') || relative.split('/').any { it.isBlank() || it == "." || it == ".." }
-            ) return false
-            val file = File(root, relative).canonicalFile
-            if (!file.toPath().startsWith(root.canonicalFile.toPath()) || !file.isFile) return false
-            if (sha256(file) != match.groupValues[1].lowercase()) return false
-            if (!expectedPaths.add(relative)) return false
-        }
-        val actualPaths = root.walkTopDown()
-            .filter { it.isFile && it.name != ".ch32-resource-sha256" &&
-                it.name != ".ch32-resource-files.sha256" }
-            .map { it.relativeTo(root).path }
-            .toSet()
-        actualPaths == expectedPaths
+            val manifest = File(root, ".ch32-resource-files.sha256")
+            if (!manifest.isFile) return false
+            val expectedPaths = linkedSetOf<String>()
+            for (line in manifest.readLines()) {
+                val match = Regex("^([a-fA-F0-9]{64})  (.+)$").matchEntire(line)
+                    ?: return false
+                val relative = match.groupValues[2]
+                if (relative.isBlank() || relative.startsWith("/") ||
+                    relative.contains('\\') || relative.split('/').any { it.isBlank() || it == "." || it == ".." }
+                ) return false
+                val file = File(root, relative).canonicalFile
+                if (!file.toPath().startsWith(root.canonicalFile.toPath()) || !file.isFile) return false
+                if (sha256(file) != match.groupValues[1].lowercase()) return false
+                if (!expectedPaths.add(relative)) return false
+            }
+            val actualPaths = root.walkTopDown()
+                .filter { it.isFile && it.name != ".ch32-resource-sha256" &&
+                    it.name != ".ch32-resource-files.sha256" }
+                .map { it.relativeTo(root).path }
+                .toSet()
+            actualPaths == expectedPaths
         }.getOrDefault(false)
     }
 
