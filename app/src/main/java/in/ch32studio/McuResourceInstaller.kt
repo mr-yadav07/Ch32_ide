@@ -36,7 +36,11 @@ object McuResourceInstaller {
             }
             val bundledRoot = File(toolchainRoot, resource.sourcePath).canonicalFile
             if (bundledRoot.isDirectory) {
-                val bundledHash = bundledSdkFingerprint(bundledRoot)
+                val bundledHash = if (resource.kind == McuResourceKind.DEVICE_SDK) {
+                    bundledSdkFingerprint(bundledRoot)
+                } else {
+                    bundledResourceFingerprint(bundledRoot)
+                }
                 if (isInstalled(resource, toolchainRoot)) {
                     return Result(true, "Bundled SDK resource already installed and verified: ${resource.id}.")
                 }
