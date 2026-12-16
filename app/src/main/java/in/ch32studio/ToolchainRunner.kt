@@ -799,20 +799,25 @@ class ToolchainRunner(context: Context) {
                     return Result(false, null, installedResource.message)
                 }
             }
-            if (environment.target.targetId == "CH32V004F6P1") {
-                val template = File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
-                require(template.isFile) { "Shared RISC-V linker template is missing; cannot derive V004 memory layout." }
-                val v004Linker = File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
-                require(v004Linker.parentFile?.mkdirs() == true || v004Linker.parentFile?.isDirectory == true)
-                var script = template.readText()
-                script = script.replace("LENGTH = 16K", "LENGTH = 32K")
-                    .replace("LENGTH = 2K", "LENGTH = 6K")
-                    .replace("CH32V003F4P6", "CH32V004F6P1")
-                    .replace("CH32V003", "CH32V004")
-                require(script.contains("LENGTH = 32K") && script.contains("LENGTH = 6K")) {
-                    "V004 linker memory layout derivation failed validation."
+            if (environment.target.targetId != McuTargetProfiles.CH32V003F4P6) {
+                val template = File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                require(template.isFile) { "Pinned CH32VM00X linker template is missing." }
+                val targetLinker = File(staging, environment.target.sdkRoot + "/" + environment.target.linkerScript)
+                if (targetLinker.canonicalFile != template.canonicalFile) {
+                    require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
+                    val flashKiB = environment.target.flashBytes / 1024L
+                    val ramKiB = environment.target.ramBytes / 1024L
+                    var script = template.readText()
+                    script = script.replace("LENGTH = 32K", "LENGTH = ${flashKiB}K")
+                        .replace("LENGTH = 6K", "LENGTH = ${ramKiB}K")
+                        .replace("CH32V004F6P1", environment.target.targetId)
+                        .replace("CH32V004", environment.target.targetId)
+                    require(script.contains("LENGTH = ${flashKiB}K") &&
+                        script.contains("LENGTH = ${ramKiB}K")) {
+                        "Generated linker memory layout failed validation for ${environment.target.targetId}."
+                    }
+                    targetLinker.writeText(script)
                 }
-                v004Linker.writeText(script)
             }
             if (!hasCompleteToolchainData(staging, environment)) {
                 val missing = environment.resources.filter { it.requiredForBuild && !File(staging, it.installPath).exists() }
@@ -1072,6 +1077,6 @@ class ToolchainRunner(context: Context) {
         private const val OBJCOPY_NAME = "libch32objcopy.so"
         private const val SIZE_NAME = "libch32size.so"
         private const val READELF_NAME = "libch32readelf.so"
-        private const val BACKEND_RECIPE_VERSION = 3
+        private const val BACKEND_RECIPE_VERSION = 4
     }
 }
