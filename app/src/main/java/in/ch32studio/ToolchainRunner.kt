@@ -667,6 +667,7 @@ class ToolchainRunner(context: Context) {
      * packages as one verified, rollback-safe environment. The package catalog
      * determines what must exist; no MCU-specific path is hardcoded here.
      */
+    @Synchronized
     private fun ensureToolchainAssets(environment: ResolvedMcuEnvironment): Result {
         return try {
             if (hasCompleteToolchainData(toolchainRoot, environment)) {
