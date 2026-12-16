@@ -58,6 +58,7 @@ data class McuEnvironmentDescriptor(
     val ramBytes: Long,
     val buildEnabled: Boolean,
     val programmingEnabled: Boolean,
+    val programmerBackendId: String?,
     val resourcePackageIds: List<String>
 )
 
@@ -184,6 +185,7 @@ object McuEnvironmentCatalog {
             ramBytes = 2L * 1024L,
             buildEnabled = true,
             programmingEnabled = true,
+            programmerBackendId = "WCH_LINK_E_CH32V003",
             resourcePackageIds = listOf(
                 "rv32ec-ilp32e-runtime",
                 "wch-ch32v003-sdk",
@@ -230,6 +232,7 @@ object McuEnvironmentCatalog {
             ramBytes = 6L * 1024L,
             buildEnabled = false,
             programmingEnabled = false,
+            programmerBackendId = null,
             resourcePackageIds = listOf(
                 "rv32ec-ilp32e-runtime",
                 "wch-ch32v004-sdk",
@@ -255,5 +258,7 @@ object McuEnvironmentCatalog {
     }
 
     fun isBuildEnabled(targetId: String): Boolean = find(targetId)?.buildEnabled == true
-    fun isProgrammingEnabled(targetId: String): Boolean = find(targetId)?.programmingEnabled == true
+    fun isProgrammingEnabled(targetId: String): Boolean = find(targetId)?.let {
+        it.programmingEnabled && !it.programmerBackendId.isNullOrBlank()
+    } == true
 }
