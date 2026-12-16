@@ -29,7 +29,9 @@ class McuEnvironmentCatalogTest {
         assertEquals(32L * 1024L, resolved.target.flashBytes)
         assertEquals(6L * 1024L, resolved.target.ramBytes)
         assertTrue(resolved.resources.any { it.id == "wch-ch32v004-sdk" })
-        assertTrue(resolved.resources.any { it.id == "wch-ch32v004-startup" })
+        val sdk = resolved.resources.first { it.id == "wch-ch32v004-sdk" }
+        assertEquals("263f4a014583d8b2a2d6a0bd661ba012747cbd134c18fec4c3b6ad05f1076217", sdk.archiveSha256)
+        assertTrue(sdk.downloadUrl!!.startsWith("https://"))
         assertTrue(resolved.resources.any { it.id == "wch-ch32v004-linker" })
         assertEquals(16, resolved.target.peripheralSources.size)
         assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
