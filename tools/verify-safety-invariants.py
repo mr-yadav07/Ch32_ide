@@ -37,7 +37,7 @@ def field(block: str, name: str):
 
 buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
 flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
-assert [field(b, "targetId") for b in buildable] == ["CH32V003F4P6"], (
+assert [field(b, "targetId") for b in buildable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a fully integrated compiler/SDK backend. "
     "Do not enable another MCU before the backend gate is complete."
 )
