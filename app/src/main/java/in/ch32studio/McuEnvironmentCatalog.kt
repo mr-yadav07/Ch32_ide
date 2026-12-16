@@ -122,14 +122,6 @@ object McuEnvironmentCatalog {
 
 
         McuResourcePackage(
-            id = "wch-ch32v004-linker",
-            kind = McuResourceKind.LINKER_SCRIPT,
-            installPath = "sdk/ch32v004/linker",
-            sourcePath = "sdk/ch32v004/linker",
-            integrityManifest = "toolchain/SHA256SUMS",
-            requiredForBuild = true
-        ),
-        McuResourcePackage(
             id = "wch-ch32v003-sdk",
             kind = McuResourceKind.DEVICE_SDK,
             installPath = "sdk/ch32v003",
@@ -243,8 +235,7 @@ object McuEnvironmentCatalog {
         programmerBackendId = null,
         resourcePackageIds = listOf(
             "rv32ec-ilp32e-runtime",
-            "wch-ch32v004-sdk",
-            "wch-ch32v004-linker"
+            "wch-ch32v004-sdk"
         ),
         additionalIncludeDirectories = listOf("vendor/USER")
     )
