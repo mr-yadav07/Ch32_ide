@@ -28,8 +28,8 @@ The initial CH32V004 environment uses WCH source files from the official
 `openwch/ch32v002_004_005_006_007` repository, pinned to commit
 `a835ede9ff3e2dca2c6aa652809b85c9775475d2` (2026-11-02):
 
-- `toolchain/ch32v004/include/ch32v00X.h`
-- `toolchain/ch32v004/include/core_riscv.h`
+- `toolchain/ch32v004/include/`: WCH device header, RISC-V core header, and the CH32V00X standard peripheral headers.
+- `toolchain/ch32v004/peripheral/`: WCH ADC, debug, DMA, EXTI, Flash, GPIO, I2C, IWDG, misc, OPA, PWR, RCC, SPI, TIM, USART and WWDG driver sources.
 - `toolchain/ch32v004/startup/startup_ch32v00X.S`
 
 The minimal `system_ch32v00X.c/.h` and the 32-KiB Flash / 6-KiB SRAM
