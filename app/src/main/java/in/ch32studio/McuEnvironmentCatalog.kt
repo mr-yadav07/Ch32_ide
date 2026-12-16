@@ -199,7 +199,7 @@ object McuEnvironmentCatalog {
             includeDirectory = "vendor/SRC/Peripheral/inc",
             deviceHeader = "ch32v00X.h",
             startupSource = "vendor/SRC/Startup/startup_ch32v00X.S",
-            systemSources = emptyList(),
+            systemSources = listOf("vendor/USER/system_ch32v00X.c"),
             peripheralSources = listOf(
                 "vendor/SRC/Peripheral/src/ch32v00X_adc.c",
                 "vendor/SRC/Peripheral/src/ch32v00X_dbgmcu.c",
