@@ -569,6 +569,7 @@ class ToolchainRunner(context: Context) {
             append("ram-bytes=${profile.ramBytes}\n")
             append("compiler-arguments\n")
             compilerBaseArgs(environment).forEach { append(it).append('\n') }
+            environment.compilerDefines.forEach { append("compiler-define=").append(it).append('\n') }
             append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\n")
             append("startup=${environment.sdkRoot}/${environment.startupSource}\n")
             environment.systemSources.forEach { append("system=${environment.sdkRoot}/$it\n") }
@@ -636,7 +637,7 @@ class ToolchainRunner(context: Context) {
         // conventional sysroot. Resolve the selected MCU's ABI multilib explicitly.
         "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
         "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
-    )
+    ) + (target?.compilerDefines ?: emptyList()).map { "-D$it" }
 
     private fun hasCompleteToolchainData(
         root: File,
