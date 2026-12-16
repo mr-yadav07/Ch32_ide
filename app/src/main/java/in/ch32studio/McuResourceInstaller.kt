@@ -142,7 +142,8 @@ object McuResourceInstaller {
         File(root, ".ch32-resource-files.sha256").writeText(entries.joinToString("\n", postfix = "\n"))
     }
 
-    private fun verifyExtractedTree(root: File): Boolean = runCatching {
+    private fun verifyExtractedTree(root: File): Boolean {
+        return runCatching {
         val manifest = File(root, ".ch32-resource-files.sha256")
         if (!manifest.isFile) return false
         val expectedPaths = linkedSetOf<String>()
@@ -164,7 +165,8 @@ object McuResourceInstaller {
             .map { it.relativeTo(root).path }
             .toSet()
         actualPaths == expectedPaths
-    }.getOrDefault(false)
+        }.getOrDefault(false)
+    }
 
     private fun download(url: String, destination: File) {
         val connection = URL(url).openConnection() as HttpURLConnection
