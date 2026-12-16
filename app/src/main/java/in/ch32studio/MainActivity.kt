@@ -1839,7 +1839,7 @@ private fun CH32StudioApp() {
                             }
                         }
                         Text(
-                            "Only MCU profiles with a complete compiler/SDK backend are selectable. More targets can be added without changing the app-wide library store.",
+                            "Registered MCUs can be selected. Build-pending targets install their SDK resources but remain blocked from compilation and flashing until validated.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
