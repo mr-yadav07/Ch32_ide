@@ -41,7 +41,7 @@ assert [field(b, "targetId") for b in buildable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a fully integrated compiler/SDK backend. "
     "Do not enable another MCU before the backend gate is complete."
 )
-assert [field(b, "targetId") for b in flashable] == ["CH32V003F4P6"], (
+assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
 v004 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V004F6P1"'), None)
