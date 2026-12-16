@@ -68,10 +68,10 @@ class ToolchainRunner(context: Context) {
         if (work.exists()) work.deleteRecursively()
         if (!work.mkdirs()) return Result(false, null, "Could not create MCU backend probe directory.")
         return try {
-            val includeArgs = listOf(
-                "-I${includeRoot.absolutePath}",
-                "-I${File(sdkRoot, "vendor/USER").absolutePath}"
-            )
+            val includeArgs = (listOf(includeRoot) +
+                target.additionalIncludeDirectories.map { File(sdkRoot, it) })
+                .distinct()
+                .map { "-I${it.absolutePath}" }
             val common = compilerBaseArgs(target)
             val objects = mutableListOf<File>()
             val probeMain = File(work, "probe.c")
@@ -369,6 +369,13 @@ class ToolchainRunner(context: Context) {
 
             val includeDirs = linkedSetOf<File>()
             includeDirs += sdkInclude.canonicalFile
+            environment.target.additionalIncludeDirectories.forEach { relative ->
+                val extra = File(sdkRoot, relative).canonicalFile
+                require(extra.toPath().startsWith(sdkRoot.canonicalFile.toPath()) && extra.isDirectory) {
+                    "Selected MCU SDK include directory is missing or unsafe: $relative"
+                }
+                includeDirs += extra
+            }
             includeDirs += projectRoot
             fun collectIncludeDirs(directory: File) {
                 directory.walkTopDown().filter { it.isDirectory }.forEach { includeDirs += it.canonicalFile }
@@ -1063,6 +1070,6 @@ class ToolchainRunner(context: Context) {
         private const val OBJCOPY_NAME = "libch32objcopy.so"
         private const val SIZE_NAME = "libch32size.so"
         private const val READELF_NAME = "libch32readelf.so"
-        private const val BACKEND_RECIPE_VERSION = 2
+        private const val BACKEND_RECIPE_VERSION = 3
     }
 }
