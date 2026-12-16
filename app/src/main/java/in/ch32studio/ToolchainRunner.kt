@@ -39,6 +39,102 @@ class ToolchainRunner(context: Context) {
         return ensureToolchainAssets(environment)
     }
 
+    /**
+     * Compile and link the selected target's startup, system and peripheral
+     * sources without creating a project firmware manifest or enabling builds.
+     * This is a resource/backend diagnostic, not a production-support switch.
+     */
+    fun probeTargetEnvironment(targetId: String): Result {
+        prepareBuild()
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        val install = ensureToolchainAssets(environment)
+        if (!install.success) return install
+        val target = environment.target
+        val sdkRoot = File(toolchainRoot, target.sdkRoot)
+        val includeRoot = File(sdkRoot, target.includeDirectory)
+        val linkerScript = File(sdkRoot, target.linkerScript)
+        val sources = listOf(File(sdkRoot, target.startupSource)) +
+            target.systemSources.map { File(sdkRoot, it) } +
+            target.peripheralSources.map { File(sdkRoot, it) }
+        val required = listOf(File(includeRoot, target.deviceHeader), linkerScript) + sources
+        val missing = required.filterNot { it.isFile }
+        if (missing.isNotEmpty()) {
+            return Result(false, null, "MCU backend probe cannot start; missing resources: " +
+                missing.joinToString { it.relativeToOrSelf(toolchainRoot).path })
+        }
+
+        val work = File(appContext.cacheDir, "mcu-probe-${target.targetId.lowercase()}")
+        if (work.exists()) work.deleteRecursively()
+        if (!work.mkdirs()) return Result(false, null, "Could not create MCU backend probe directory.")
+        return try {
+            val includeArgs = listOf(
+                "-I${includeRoot.absolutePath}",
+                "-I${File(sdkRoot, "vendor/USER").absolutePath}"
+            )
+            val common = compilerBaseArgs(target)
+            val objects = mutableListOf<File>()
+            val probeMain = File(work, "probe.c")
+            probeMain.writeText(
+                "#include <${target.deviceHeader}>\n" +
+                    "int main(void) { for (;;) { } return 0; }\n"
+            )
+            val allSources = sources + probeMain
+            for ((index, source) in allSources.withIndex()) {
+                val output = File(work, "probe_$index.o")
+                val result = runCommand(
+                    clang,
+                    common + includeArgs + listOf("-c", source.absolutePath, "-o", output.absolutePath),
+                    work,
+                    timeoutSeconds = 45
+                )
+                if (!result.success || !output.isFile) {
+                    return Result(false, result.exitCode, "MCU compile probe failed for ${source.name}:\n${result.output}")
+                }
+                objects += output
+            }
+            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/${target.runtimeMultilib}/lib")
+            val elf = File(work, "probe.elf")
+            val args = common + includeArgs + listOf(
+                "-L${runtimeLib.absolutePath}",
+                "-nostdlib",
+                "-fuse-ld=lld",
+                "--ld-path=${linkerWrapper.absolutePath}",
+                "-Wl,-T,${linkerScript.absolutePath}",
+                "-Wl,--gc-sections",
+                "-Wl,--build-id=none"
+            ) + objects.map { it.absolutePath } +
+                target.runtimeLibraries.map { "-l$it" } +
+                listOf("-o", elf.absolutePath)
+            val link = runCommand(
+                clang,
+                args,
+                work,
+                timeoutSeconds = 90,
+                extraEnvironment = mapOf("CH32_LLD_REAL" to linker.absolutePath)
+            )
+            if (!link.success || !elf.isFile || elf.length() == 0L) {
+                return Result(false, link.exitCode, "MCU link probe failed:\n${link.output}")
+            }
+            val header = runCommand(readelf, listOf("--file-header", elf.absolutePath), work, 15)
+            if (!header.success || !header.output.contains("ELF32") ||
+                !header.output.contains(target.elfMachine, ignoreCase = true) ||
+                !header.output.contains(target.expectedElfFlags)
+            ) {
+                return Result(false, header.exitCode, "MCU probe ELF ABI validation failed:\n${header.output}")
+            }
+            val size = runCommand(sizeTool, listOf(elf.absolutePath), work, 15)
+            if (!size.success) return Result(false, size.exitCode, "MCU probe size check failed:\n${size.output}")
+            Result(true, 0,
+                "PASS: ${target.targetId} SDK sources compiled and linked.\n" +
+                    "ISA/ABI: ${target.march} / ${target.mabi}\n" +
+                    "Memory layout: ${target.flashBytes / 1024} KB Flash / ${target.ramBytes / 1024} KB SRAM\n" +
+                    "ELF: ${elf.length()} bytes\n${size.output}")
+        } catch (error: Exception) {
+            Result(false, null, "MCU backend probe failed: ${error.message}")
+        }
+    }
+
     /** Stop the active compiler/linker process without touching an attached MCU. */
     fun prepareBuild() {
         cancelRequested.set(false)
