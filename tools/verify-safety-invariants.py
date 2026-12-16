@@ -59,8 +59,13 @@ assert 'compilerDefines = listOf(deviceDefine)' in vm00x_helper and (
     'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section
 ), "Each VM00X target must receive its explicit WCH device macro."
 for vm00x_target in (
-    "CH32V002F4P6", "CH32V004F6P1", "CH32V004F6U1", "CH32V005F6P6",
-    "CH32V006F4U6", "CH32V006K8U6", "CH32V007K8U6", "CH32M007G8R6"
+    "CH32V002A4M6", "CH32V002D4U6", "CH32V002F4P6", "CH32V002F4U6", "CH32V002J4M6",
+    "CH32V004F6P1", "CH32V004F6U1",
+    "CH32V005D6U6", "CH32V005E6R6", "CH32V005F6P6", "CH32V005F6U6",
+    "CH32V006D8U7", "CH32V006E8R6", "CH32V006E8R7", "CH32V006F4U6",
+    "CH32V006F8P7", "CH32V006F8U6", "CH32V006F8U7", "CH32V006K8U6", "CH32V006K8U7",
+    "CH32V007E8R6", "CH32V007E8R7", "CH32V007K8U6", "CH32V007K8U7",
+    "CH32M007E8R6", "CH32M007E8U7", "CH32M007G8R6", "CH32M007K8U7"
 ):
     assert f'vm00xTarget("{vm00x_target}"' in target_section, (
         f"Missing selectable VM00X environment: {vm00x_target}"
