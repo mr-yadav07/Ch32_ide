@@ -245,14 +245,40 @@ object McuEnvironmentCatalog {
                 "wch-ch32v003-linker"
             )
         ),
+        // CH32V002 — 16 KiB Flash / 4 KiB SRAM
+        vm00xTarget("CH32V002A4M6", 16, 4, "CH32V002"),
+        vm00xTarget("CH32V002D4U6", 16, 4, "CH32V002"),
         vm00xTarget("CH32V002F4P6", 16, 4, "CH32V002"),
+        vm00xTarget("CH32V002F4U6", 16, 4, "CH32V002"),
+        vm00xTarget("CH32V002J4M6", 16, 4, "CH32V002"),
+        // CH32V004 — 32 KiB Flash / 6 KiB SRAM
         vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004"),
         vm00xTarget("CH32V004F6U1", 32, 6, "CH32V004"),
+        // CH32V005 — 32 KiB Flash / 6 KiB SRAM
+        vm00xTarget("CH32V005D6U6", 32, 6, "CH32V005"),
+        vm00xTarget("CH32V005E6R6", 32, 6, "CH32V005"),
         vm00xTarget("CH32V005F6P6", 32, 6, "CH32V005"),
+        vm00xTarget("CH32V005F6U6", 32, 6, "CH32V005"),
+        // CH32V006 — F4 variants are 16 KiB / 4 KiB; the 8-series are 62 KiB / 8 KiB.
+        vm00xTarget("CH32V006D8U7", 62, 8, "CH32V006"),
+        vm00xTarget("CH32V006E8R6", 62, 8, "CH32V006"),
+        vm00xTarget("CH32V006E8R7", 62, 8, "CH32V006"),
         vm00xTarget("CH32V006F4U6", 16, 4, "CH32V006"),
+        vm00xTarget("CH32V006F8P7", 62, 8, "CH32V006"),
+        vm00xTarget("CH32V006F8U6", 62, 8, "CH32V006"),
+        vm00xTarget("CH32V006F8U7", 62, 8, "CH32V006"),
         vm00xTarget("CH32V006K8U6", 62, 8, "CH32V006"),
+        vm00xTarget("CH32V006K8U7", 62, 8, "CH32V006"),
+        // CH32V007 — 62 KiB Flash / 8 KiB SRAM
+        vm00xTarget("CH32V007E8R6", 62, 8, "CH32V007_M007"),
+        vm00xTarget("CH32V007E8R7", 62, 8, "CH32V007_M007"),
         vm00xTarget("CH32V007K8U6", 62, 8, "CH32V007_M007"),
-        vm00xTarget("CH32M007G8R6", 62, 8, "CH32V007_M007")
+        vm00xTarget("CH32V007K8U7", 62, 8, "CH32V007_M007"),
+        // CH32M007 — 62 KiB Flash / 8 KiB SRAM
+        vm00xTarget("CH32M007E8R6", 62, 8, "CH32V007_M007"),
+        vm00xTarget("CH32M007E8U7", 62, 8, "CH32V007_M007"),
+        vm00xTarget("CH32M007G8R6", 62, 8, "CH32V007_M007"),
+        vm00xTarget("CH32M007K8U7", 62, 8, "CH32V007_M007")
     )
 
     fun targets(): List<McuEnvironmentDescriptor> = targets.toList()
