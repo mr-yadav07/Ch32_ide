@@ -2046,7 +2046,9 @@ private fun EditorScreen(
                             text = {
                                 Column {
                                     Text(target.displayName)
-                                    Text("${target.architecture} / ${target.abi} • compiler available",
+                                    Text(
+                                        "${target.architecture} / ${target.abi} • " +
+                                            if (target.buildSupported) "compiler available" else "SDK resources • build pending",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
