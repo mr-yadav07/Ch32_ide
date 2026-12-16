@@ -783,12 +783,17 @@ private fun CH32StudioApp() {
                             val targetProjectSnapshot = projectName
                             scope.launch {
                                 val prepared = withContext(Dispatchers.IO) {
-                                    toolchain.prepareTargetEnvironment(targetId)
+                                    val install = toolchain.prepareTargetEnvironment(targetId)
+                                    if (install.success && !McuTargetProfiles.isBuildSupported(targetId)) {
+                                        toolchain.probeTargetEnvironment(targetId)
+                                    } else install
                                 }
                                 if (projectName == targetProjectSnapshot) {
+                                    val buildPending = !McuTargetProfiles.isBuildSupported(targetId)
                                     report(
-                                        if (prepared.success) "MCU environment ready: $targetId. Rebuild firmware before flashing."
-                                        else "MCU environment preparation failed: ${prepared.output}",
+                                        if (prepared.success && buildPending) "MCU resources installed and compile/link probe passed for $targetId. Production build/flash remain gated pending target validation."
+                                        else if (prepared.success) "MCU environment ready: $targetId. Rebuild firmware before flashing."
+                                        else "MCU environment preparation/probe failed: ${prepared.output}",
                                         if (prepared.success) "PASS" else "ERROR"
                                     )
                                 }
@@ -1835,11 +1840,15 @@ private fun CH32StudioApp() {
                                             newProjectTargetMenuExpanded = false
                                             scope.launch {
                                                 val prepared = withContext(Dispatchers.IO) {
-                                                    toolchain.prepareTargetEnvironment(target.id)
+                                                    val install = toolchain.prepareTargetEnvironment(target.id)
+                                                    if (install.success && !target.buildSupported) {
+                                                        toolchain.probeTargetEnvironment(target.id)
+                                                    } else install
                                                 }
                                                 report(
-                                                    if (prepared.success) "MCU resources ready for ${target.id}."
-                                                    else "MCU resource preparation failed for ${target.id}: ${prepared.output}",
+                                                    if (prepared.success && !target.buildSupported) "MCU resources installed and compile/link probe passed for ${target.id}; production build/flash remain gated."
+                                                    else if (prepared.success) "MCU resources ready for ${target.id}."
+                                                    else "MCU resource preparation/probe failed for ${target.id}: ${prepared.output}",
                                                     if (prepared.success) "PASS" else "ERROR"
                                                 )
                                             }
