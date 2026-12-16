@@ -22,7 +22,7 @@ object McuTargetProfiles {
     const val CH32V003F4P6 = "CH32V003F4P6"
     const val DEFAULT_ID = CH32V003F4P6
 
-    val supported: List<McuTargetProfile> by lazy {
+    val all: List<McuTargetProfile> by lazy {
         McuEnvironmentCatalog.targets().map { target ->
             McuTargetProfile(
                 id = target.targetId,
@@ -39,8 +39,11 @@ object McuTargetProfiles {
         }
     }
 
-    fun find(id: String): McuTargetProfile? =
-        supported.firstOrNull { it.id.equals(id, ignoreCase = true) }
+    val supported: List<McuTargetProfile> by lazy { all.filter { it.buildSupported } }
 
+    fun find(id: String): McuTargetProfile? =
+        all.firstOrNull { it.id.equals(id, ignoreCase = true) }
+
+    fun isRegistered(id: String): Boolean = find(id) != null
     fun isBuildSupported(id: String): Boolean = find(id)?.buildSupported == true
 }
