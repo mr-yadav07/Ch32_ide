@@ -198,11 +198,15 @@ object McuResourceInstaller {
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val raw = entry.name
-                    if (!raw.contains(normalizedPrefix)) {
+                    val prefixIndex = raw.indexOf(normalizedPrefix)
+                    if (prefixIndex < 0) {
                         zip.closeEntry()
                         continue
                     }
-                    val prefixIndex = raw.indexOf(normalizedPrefix)
+                    val archiveRoot = raw.substring(0, prefixIndex).trimEnd('/')
+                    require(archiveRoot.isNotBlank() && !archiveRoot.contains('/')) {
+                        "Unexpected archive path before the pinned SDK prefix."
+                    }
                     val relative = raw.substring(prefixIndex + normalizedPrefix.length).trimEnd('/')
                     if (relative.isEmpty()) {
                         zip.closeEntry()
@@ -279,11 +283,28 @@ object McuResourceInstaller {
     private fun commitStaging(staging: File, destination: File, expectedHash: String) {
         File(staging, ".ch32-resource-sha256").writeText(expectedHash + "\n")
         writeExtractedManifest(staging)
-        if (destination.exists()) {
-            require(destination.deleteRecursively()) { "Could not replace old MCU SDK resource." }
+        val backup = File(destination.parentFile, ".backup-${destination.name}")
+        if (backup.exists()) require(backup.deleteRecursively()) {
+            "Could not clear stale MCU SDK backup."
         }
-        require(staging.renameTo(destination)) { "Could not commit MCU SDK resource." }
-        require(verifyExtractedTree(destination)) { "Installed MCU SDK resource failed its file-integrity check." }
+        val hadPrevious = destination.exists()
+        if (hadPrevious) require(destination.renameTo(backup)) {
+            "Could not preserve the previous MCU SDK resource."
+        }
+        if (!staging.renameTo(destination)) {
+            val restored = !hadPrevious || backup.renameTo(destination)
+            error(if (restored) "Could not commit MCU SDK resource; previous version restored."
+                else "MCU SDK commit and rollback failed; previous version remains in backup.")
+        }
+        if (!verifyExtractedTree(destination)) {
+            destination.deleteRecursively()
+            val restored = !hadPrevious || backup.renameTo(destination)
+            error(if (restored) "Installed MCU SDK failed integrity verification; previous version restored."
+                else "Installed MCU SDK failed integrity verification; previous version remains in backup.")
+        }
+        if (backup.exists()) require(backup.deleteRecursively()) {
+            "New MCU SDK installed, but old backup could not be removed."
+        }
     }
 
     private fun writeExtractedManifest(root: File) {
