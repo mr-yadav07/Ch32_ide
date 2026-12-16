@@ -109,7 +109,7 @@ object McuEnvironmentCatalog {
             id = "wch-ch32v004-sdk",
             kind = McuResourceKind.DEVICE_SDK,
             installPath = "sdk/ch32v004/vendor",
-            sourcePath = "sdk/ch32v004",
+            sourcePath = "ch32v004",
             integrityManifest = "pinned-archive-sha256",
             requiredForBuild = true,
             downloadUrl = "https://codeload.github.com/openwch/arduino_core_ch32/zip/refs/tags/1.0.5",
@@ -125,7 +125,7 @@ object McuEnvironmentCatalog {
             id = "wch-ch32v004-linker",
             kind = McuResourceKind.LINKER_SCRIPT,
             installPath = "sdk/ch32v004/linker",
-            sourcePath = "toolchain/sdk/ch32v004/linker",
+            sourcePath = "ch32v004/linker",
             integrityManifest = "toolchain/SHA256SUMS",
             requiredForBuild = true
         ),
