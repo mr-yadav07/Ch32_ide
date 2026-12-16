@@ -14,6 +14,16 @@ import java.util.zip.ZipInputStream
 object McuResourceInstaller {
     data class Result(val success: Boolean, val message: String)
 
+    fun isInstalled(resource: McuResourcePackage, toolchainRoot: File): Boolean {
+        val expectedHash = resource.archiveSha256?.lowercase() ?: return false
+        val destination = File(toolchainRoot, resource.installPath).canonicalFile
+        if (!destination.toPath().startsWith(toolchainRoot.canonicalFile.toPath())) return false
+        val marker = File(destination, ".ch32-resource-sha256")
+        return destination.isDirectory && marker.isFile &&
+            marker.readText().trim().equals(expectedHash, ignoreCase = true) &&
+            verifyExtractedTree(destination)
+    }
+
     fun install(
         resource: McuResourcePackage,
         toolchainRoot: File,
@@ -33,11 +43,7 @@ object McuResourceInstaller {
             require(destination.toPath().startsWith(toolchainRoot.canonicalFile.toPath())) {
                 "MCU resource destination escapes the toolchain directory."
             }
-            val marker = File(destination, ".ch32-resource-sha256")
-            if (destination.isDirectory && marker.isFile &&
-                marker.readText().trim().equals(expectedHash, ignoreCase = true) &&
-                verifyExtractedTree(destination)
-            ) {
+            if (isInstalled(resource, toolchainRoot)) {
                 return Result(true, "Pinned SDK resource already installed and verified: ${resource.id}.")
             }
 
