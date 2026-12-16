@@ -79,7 +79,7 @@ object McuEnvironmentCatalog {
             installPath = "host",
             sourcePath = "toolchain/host",
             integrityManifest = "toolchain/SHA256SUMS",
-            requiredForBuild = true
+            requiredForBuild = false
         ),
         McuResourcePackage(
             id = "clang-resource-headers",
