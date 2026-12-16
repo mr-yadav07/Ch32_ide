@@ -66,6 +66,14 @@ data class ResolvedMcuEnvironment(
 object McuEnvironmentCatalog {
     private val commonPackages = listOf(
         McuResourcePackage(
+            id = "clang-runtime-manifest",
+            kind = McuResourceKind.ABI_RUNTIME,
+            installPath = "lib/clang-runtimes/multilib.yaml",
+            sourcePath = "toolchain/lib/clang-runtimes/multilib.yaml",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
             id = "host-clang-android-arm64",
             kind = McuResourceKind.COMMON_TOOLCHAIN,
             installPath = "host",
