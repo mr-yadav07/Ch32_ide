@@ -325,8 +325,7 @@ class ToolchainRunner(context: Context) {
                 "-Wl,-Map,${map.absolutePath}"
             ) + buildConfig.linkerFlags + objectFiles.map { it.absolutePath } +
                 staticArchives.map { it.absolutePath } + listOf(
-                "-lc",
-                "-lclang_rt.builtins",
+                *environment.target.runtimeLibraries.map { "-l$it" }.toTypedArray(),
                 "-o",
                 elf.absolutePath
             )
@@ -364,7 +363,7 @@ class ToolchainRunner(context: Context) {
             val header = runStage("ELF header validation", readelf,
                 listOf("--file-header", elf.absolutePath), timeoutSeconds = 15)
             if (!header.success || !header.output.contains("ELF32") ||
-                !header.output.contains("RISC-V", ignoreCase = true) ||
+                !header.output.contains(environment.target.elfMachine, ignoreCase = true) ||
                 !header.output.contains(environment.target.expectedElfFlags)
             ) {
                 val message = "ELF header validation failed or expected ABI flag ${environment.target.expectedElfFlags} is missing."
@@ -562,7 +561,9 @@ class ToolchainRunner(context: Context) {
             append("recipe-version=$BACKEND_RECIPE_VERSION\n")
             append("target=${profile.id}\n")
             append("architecture=${profile.architecture}\n")
+            append("elf-machine=${environment.elfMachine}\n")
             append("abi=${profile.abi}\n")
+            environment.runtimeLibraries.forEach { append("runtime-library=").append(it).append('\n') }
             append("device-header=${profile.deviceHeader}\n")
             append("flash-base=${profile.flashBase}\n")
             append("flash-bytes=${profile.flashBytes}\n")
@@ -582,7 +583,7 @@ class ToolchainRunner(context: Context) {
             config.staticArchives.forEach { append("static-archive=").append(it).append('\n') }
             append("objcopy-hex=-O ihex\n")
             append("objcopy-bin=-O binary\n")
-            append("elf-validation=ELF32;RISC-V;${environment.expectedElfFlags}\n")
+            append("elf-validation=ELF32;${environment.elfMachine};${environment.expectedElfFlags}\n")
             append("memory-validation=${profile.flashBytes};${profile.ramBytes}\n")
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
