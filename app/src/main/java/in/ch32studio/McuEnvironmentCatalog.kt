@@ -78,14 +78,6 @@ object McuEnvironmentCatalog {
             requiredForBuild = true
         ),
         McuResourcePackage(
-            id = "host-clang-android-arm64",
-            kind = McuResourceKind.COMMON_TOOLCHAIN,
-            installPath = "host",
-            sourcePath = "toolchain/host",
-            integrityManifest = "toolchain/SHA256SUMS",
-            requiredForBuild = false
-        ),
-        McuResourcePackage(
             id = "clang-resource-headers",
             kind = McuResourceKind.CLANG_RESOURCE_HEADERS,
             installPath = "lib/clang/23",
