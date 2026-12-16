@@ -27,7 +27,6 @@ class ToolchainRunner(context: Context) {
     private val sizeTool = executable(SIZE_NAME)
     private val readelf = executable(READELF_NAME)
     private val toolchainRoot = File(appContext.filesDir, "toolchain")
-    private val sdkRoot = File(toolchainRoot, "sdk/ch32v003")
     private val cancelRequested = AtomicBoolean(false)
     @Volatile private var activeProcess: Process? = null
 
@@ -148,10 +147,13 @@ class ToolchainRunner(context: Context) {
         onOutput: (String) -> Unit = {},
         buildConfig: ProjectBuildConfig = ProjectBuildConfig()
     ): Result {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) {
-            return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId. The only packaged target is ${McuTargetProfiles.DEFAULT_ID}.")
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        if (!environment.target.buildEnabled) {
+            return Result(false, null, "The MCU environment for $targetId is registered but its build backend is not validated/enabled.")
         }
         val targetProfile = requireNotNull(McuTargetProfiles.find(targetId))
+        val sdkRoot = File(toolchainRoot, environment.target.sdkRoot)
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -250,13 +252,14 @@ class ToolchainRunner(context: Context) {
             }
 
             publish("[Build] Preparing project sources and target SDK...\n")
-            val common = compilerBaseArgs()
+            val common = compilerBaseArgs(environment.target)
             val sdkInclude = File(sdkRoot, "include")
-            val startup = File(sdkRoot, "startup/startup_ch32v00x.S")
-            val system = File(sdkRoot, "system/system_ch32v00x.c")
-            val rcc = File(sdkRoot, "peripheral/ch32v00x_rcc.c")
-            val linkerScript = File(sdkRoot, "linker/ch32v003f4p6.ld")
-            val required = listOf(startup, system, rcc, linkerScript, File(sdkInclude, "ch32v00x.h"))
+            val startup = File(sdkRoot, environment.target.startupSource)
+            val systemSources = environment.target.systemSources.map { File(sdkRoot, it) }
+            val peripheralSources = environment.target.peripheralSources.map { File(sdkRoot, it) }
+            val linkerScript = File(sdkRoot, environment.target.linkerScript)
+            val required = listOf(startup, linkerScript, File(sdkInclude, environment.target.deviceHeader)) +
+                systemSources + peripheralSources
             val missing = required.filterNot { it.isFile }
             if (missing.isNotEmpty()) {
                 return Result(false, null, "WCH target SDK files missing: " + missing.joinToString { it.path })
@@ -284,14 +287,12 @@ class ToolchainRunner(context: Context) {
 
             val objectDirectory = File(outputRoot, "objects").apply { mkdirs() }
             val objectFiles = mutableListOf<File>()
-            val allInputs = listOf(Triple("WCH startup", startup, "startup")) +
+            val allInputs = listOf(Triple("MCU startup", startup, "startup")) +
                 uniqueSources.mapIndexed { index, file ->
                     Triple("Source ${file.relativeToOrSelf(projectRoot)}", file, "source_$index")
                 } +
-                listOf(
-                    Triple("WCH SystemInit", system, "system"),
-                    Triple("WCH RCC driver", rcc, "rcc")
-                )
+                systemSources.mapIndexed { index, file -> Triple("MCU system $index", file, "system_$index") } +
+                peripheralSources.mapIndexed { index, file -> Triple("MCU peripheral $index", file, "peripheral_$index") }
 
             for ((label, input, objectName) in allInputs) {
                 val objectFile = File(objectDirectory, "$objectName.o")
@@ -305,7 +306,7 @@ class ToolchainRunner(context: Context) {
 
             val elf = File(outputRoot, "firmware.elf")
             val map = File(outputRoot, "firmware.map")
-            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib")
+            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/${environment.target.runtimeMultilib}/lib")
             val linkArgs = common + includeArgs + listOf(
                 "-L${runtimeLib.absolutePath}",
                 "-nostdlib",
@@ -419,9 +420,9 @@ class ToolchainRunner(context: Context) {
             }
 
             val summary = "BUILD SUCCESS\n" +
-                "Target: $targetId / RV32EC / ILP32E\n" +
+                "Target: $targetId / ${environment.target.march} / ${environment.target.mabi}\n" +
                 "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}; static archives: ${staticArchives.size}\n" +
-                "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
+                "Flash limit: ${environment.target.flashBytes / 1024} KB; SRAM limit: ${environment.target.ramBytes / 1024} KB (linker assertions active)\n" +
                 "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
                 "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
                 "BIN: ${bin.absolutePath} (${bin.length()} bytes)\n" +
@@ -453,10 +454,13 @@ class ToolchainRunner(context: Context) {
         targetId: String = McuTargetProfiles.DEFAULT_ID,
         buildConfig: ProjectBuildConfig = ProjectBuildConfig()
     ): Result {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) {
-            return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId.")
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        if (!environment.target.buildEnabled) {
+            return Result(false, null, "The MCU build backend is not validated/enabled.")
         }
         val targetProfile = requireNotNull(McuTargetProfiles.find(targetId))
+        val sdkRoot = File(toolchainRoot, environment.target.sdkRoot)
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -543,6 +547,7 @@ class ToolchainRunner(context: Context) {
      */
     private fun backendRecipeDigest(targetId: String, config: ProjectBuildConfig): String {
         val profile = requireNotNull(McuTargetProfiles.find(targetId))
+        val environment = requireNotNull(McuEnvironmentCatalog.resolve(targetId)).target
         val canonical = buildString {
             append("recipe-version=$BACKEND_RECIPE_VERSION\n")
             append("target=${profile.id}\n")
@@ -555,10 +560,11 @@ class ToolchainRunner(context: Context) {
             append("compiler-arguments\n")
             compilerBaseArgs().forEach { append(it).append('\n') }
             append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\n")
-            append("startup=sdk/ch32v003/startup/startup_ch32v00x.S\n")
-            append("system=sdk/ch32v003/system/system_ch32v00x.c\n")
-            append("peripheral=sdk/ch32v003/peripheral/ch32v00x_rcc.c\n")
-            append("linker-script=sdk/ch32v003/linker/ch32v003f4p6.ld\n")
+            append("startup=${environment.sdkRoot}/${environment.startupSource}\n")
+            environment.systemSources.forEach { append("system=${environment.sdkRoot}/$it\n") }
+            environment.peripheralSources.forEach { append("peripheral=${environment.sdkRoot}/$it\n") }
+            append("linker-script=${environment.sdkRoot}/${environment.linkerScript}\n")
+            append("runtime-multilib=${environment.runtimeMultilib}\n")
             append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\n")
             append("linker-flag-policy=wrap-or-undefined-symbol-v1\n")
             config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\n') }
@@ -600,10 +606,10 @@ class ToolchainRunner(context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun compilerBaseArgs(): List<String> = listOf(
-        "--target=riscv32-unknown-elf",
-        "-march=rv32ec_zicsr",
-        "-mabi=ilp32e",
+    private fun compilerBaseArgs(target: McuEnvironmentDescriptor? = null): List<String> = listOf(
+        "--target=${target?.compilerTarget ?: "riscv32-unknown-elf"}",
+        "-march=${target?.march ?: "rv32ec_zicsr"}",
+        "-mabi=${target?.mabi ?: "ilp32e"}",
         "-Oz",
         "-g0",
         "-ffreestanding",
