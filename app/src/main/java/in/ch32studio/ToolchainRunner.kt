@@ -789,7 +789,9 @@ class ToolchainRunner(context: Context) {
             if (staging.exists()) staging.deleteRecursively()
             staging.mkdirs()
             copyAssetTree("toolchain", staging)
-            val remoteResources = environment.resources.filter { it.requiredForBuild && it.downloadUrl != null }
+            val remoteResources = environment.resources.filter {
+                it.requiredForBuild && (it.downloadUrl != null || it.id == "wch-ch32v004-linker")
+            }
             for (resource in remoteResources) {
                 val installedResource = McuResourceInstaller.install(
                     resource,
