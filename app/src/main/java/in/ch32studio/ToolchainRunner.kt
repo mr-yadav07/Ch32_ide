@@ -754,6 +754,8 @@ class ToolchainRunner(context: Context) {
 
         val requiredPackages = environment.resources.filter { it.requiredForBuild }
         if (requiredPackages.any { !File(root, it.installPath).exists() }) return false
+        if (requiredPackages.filter { it.downloadUrl != null }
+                .any { !McuResourceInstaller.isInstalled(it, root) }) return false
 
         val target = environment.target
         val sdk = File(root, target.sdkRoot)
