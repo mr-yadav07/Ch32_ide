@@ -63,7 +63,7 @@ assert "compilerBaseArgs(environment.target)" in runner, (
     "The selected MCU environment must supply the compiler target and ABI flags."
 )
 assert "target?.compilerDefines" in runner, "Target-specific WCH device-selection defines must reach Clang."
-assert "ensureToolchainAssets(environment)" in runner and "prepareTargetEnvironment(targetId)" in runner, (
+assert "ensureToolchainAssets(environment)" in runner and "fun prepareTargetEnvironment(targetId: String)" in runner, (
     "Selecting/building an MCU must prepare its declared resources."
 )
 assert '"format=5\\n"' in runner, "Build manifest v5 is required."
