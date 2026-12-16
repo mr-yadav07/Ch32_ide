@@ -33,7 +33,10 @@ data class McuResourcePackage(
     /** SHA256SUMS file or signed package manifest used for integrity checks. */
     val integrityManifest: String,
     val requiredForBuild: Boolean = false,
-    val requiredForProgramming: Boolean = false
+    val requiredForProgramming: Boolean = false,
+    val downloadUrl: String? = null,
+    val archiveSha256: String? = null,
+    val archivePrefix: String? = null
 )
 
 data class McuEnvironmentDescriptor(
@@ -49,6 +52,7 @@ data class McuEnvironmentDescriptor(
     val runtimeMultilib: String,
     val runtimeLibraries: List<String>,
     val sdkRoot: String,
+    val includeDirectory: String,
     val deviceHeader: String,
     val startupSource: String,
     val systemSources: List<String>,
@@ -101,10 +105,13 @@ object McuEnvironmentCatalog {
         McuResourcePackage(
             id = "wch-ch32v004-sdk",
             kind = McuResourceKind.DEVICE_SDK,
-            installPath = "sdk/ch32v004",
-            sourcePath = "toolchain/sdk/ch32v004",
-            integrityManifest = "toolchain/SHA256SUMS",
-            requiredForBuild = true
+            installPath = "sdk/ch32v004/vendor",
+            sourcePath = "system/CH32VM00X",
+            integrityManifest = "pinned-archive-sha256",
+            requiredForBuild = true,
+            downloadUrl = "https://codeload.github.com/openwch/arduino_core_ch32/zip/refs/tags/1.0.5",
+            archiveSha256 = "263F4A014583D8B2A2D6A0BD661BA012747CBD134C18FEC4C3B6AD05F1076217",
+            archivePrefix = "system/CH32VM00X/"
         ),
         McuResourcePackage(
             id = "wch-ch32v004-startup",
@@ -170,6 +177,7 @@ object McuEnvironmentCatalog {
             runtimeMultilib = "rv32ec/ilp32e",
             runtimeLibraries = listOf("c", "clang_rt.builtins"),
             sdkRoot = "sdk/ch32v003",
+            includeDirectory = "include",
             deviceHeader = "ch32v00x.h",
             startupSource = "startup/startup_ch32v00x.S",
             systemSources = listOf("system/system_ch32v00x.c"),
@@ -202,9 +210,10 @@ object McuEnvironmentCatalog {
             runtimeMultilib = "rv32ec/ilp32e",
             runtimeLibraries = listOf("c", "clang_rt.builtins"),
             sdkRoot = "sdk/ch32v004",
+            includeDirectory = "vendor/SRC/Peripheral/inc",
             deviceHeader = "ch32v00X.h",
-            startupSource = "startup/startup_ch32v00X.S",
-            systemSources = listOf("system/system_ch32v00X.c"),
+            startupSource = "vendor/SRC/Startup/startup_ch32v00X.S",
+            systemSources = emptyList(),
             peripheralSources = listOf(
                 "peripheral/ch32v00X_adc.c",
                 "peripheral/ch32v00X_dbgmcu.c",
@@ -234,8 +243,6 @@ object McuEnvironmentCatalog {
             resourcePackageIds = listOf(
                 "rv32ec-ilp32e-runtime",
                 "wch-ch32v004-sdk",
-                "wch-ch32v004-startup",
-                "wch-ch32v004-system",
                 "wch-ch32v004-linker"
             )
         )
