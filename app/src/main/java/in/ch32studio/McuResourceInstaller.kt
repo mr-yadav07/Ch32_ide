@@ -15,7 +15,7 @@ object McuResourceInstaller {
     data class Result(val success: Boolean, val message: String)
 
     fun isInstalled(resource: McuResourcePackage, toolchainRoot: File): Boolean {
-        val expectedHash = resource.archiveSha256?.lowercase() ?: return false
+        val expectedHash = expectedResourceHash(resource, toolchainRoot) ?: return false
         val destination = File(toolchainRoot, resource.installPath).canonicalFile
         if (!destination.toPath().startsWith(toolchainRoot.canonicalFile.toPath())) return false
         val marker = File(destination, ".ch32-resource-sha256")
@@ -30,27 +30,32 @@ object McuResourceInstaller {
         cacheRoot: File
     ): Result {
         return try {
-            val url = resource.downloadUrl
-                ?: return Result(true, "Resource is supplied by the offline toolchain.")
-            val expectedHash = resource.archiveSha256?.lowercase()
-                ?: error("Remote resource ${resource.id} has no pinned SHA-256.")
-            val prefix = resource.archivePrefix
-                ?: error("Remote resource ${resource.id} has no archive extraction prefix.")
-            require(expectedHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid pinned archive SHA-256." }
-            require(url.startsWith("https://")) { "MCU resources must be downloaded over HTTPS." }
-
             val destination = File(toolchainRoot, resource.installPath).canonicalFile
             require(destination.toPath().startsWith(toolchainRoot.canonicalFile.toPath())) {
                 "MCU resource destination escapes the toolchain directory."
             }
-            if (isInstalled(resource, toolchainRoot)) {
-                return Result(true, "Pinned SDK resource already installed and verified: ${resource.id}.")
-            }
-
             val bundledRoot = File(toolchainRoot, resource.sourcePath).canonicalFile
             if (bundledRoot.isDirectory) {
-                installBundledWchSdk(resource, bundledRoot, destination, expectedHash)
+                val bundledHash = bundledSdkFingerprint(bundledRoot)
+                if (isInstalled(resource, toolchainRoot)) {
+                    return Result(true, "Bundled SDK resource already installed and verified: ${resource.id}.")
+                }
+                installBundledWchSdk(resource, bundledRoot, destination, bundledHash)
             } else {
+                if (!resource.downloadFallbackAllowed) {
+                    error("Required offline SDK resource is missing: ${resource.sourcePath}")
+                }
+                val url = resource.downloadUrl
+                    ?: error("Resource ${resource.id} is not bundled and has no online source.")
+                val expectedHash = resource.archiveSha256?.lowercase()
+                    ?: error("Remote resource ${resource.id} has no pinned SHA-256.")
+                val prefix = resource.archivePrefix
+                    ?: error("Remote resource ${resource.id} has no archive extraction prefix.")
+                require(expectedHash.matches(Regex("[0-9a-f]{64}"))) { "Invalid pinned archive SHA-256." }
+                require(url.startsWith("https://")) { "MCU resources must be downloaded over HTTPS." }
+                if (isInstalled(resource, toolchainRoot)) {
+                    return Result(true, "Pinned SDK resource already installed and verified: ${resource.id}.")
+                }
                 if (!cacheRoot.exists() && !cacheRoot.mkdirs()) error("Could not create MCU resource cache.")
                 val archive = File(cacheRoot, "${resource.id}.zip")
                 if (!archive.isFile || sha256(archive) != expectedHash) download(url, archive)
@@ -62,6 +67,37 @@ object McuResourceInstaller {
         } catch (error: Exception) {
             Result(false, "MCU resource ${resource.id} installation failed: ${error.message}")
         }
+    }
+
+    private fun expectedResourceHash(resource: McuResourcePackage, toolchainRoot: File): String? {
+        val bundledRoot = File(toolchainRoot, resource.sourcePath).canonicalFile
+        if (bundledRoot.isDirectory) {
+            return runCatching { bundledSdkFingerprint(bundledRoot) }.getOrNull()
+        }
+        return resource.archiveSha256?.lowercase()
+    }
+
+    private fun bundledSdkFingerprint(sourceRoot: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val sourceDirectories = listOf("include", "startup", "system", "peripheral")
+        for (directory in sourceDirectories) {
+            val root = File(sourceRoot, directory)
+            require(root.isDirectory) { "Bundled VM00X SDK directory is missing: $directory" }
+            val files = root.walkTopDown().filter { it.isFile }
+                .sortedBy { it.relativeTo(sourceRoot).path }.toList()
+            for (file in files) {
+                digest.update((file.relativeTo(sourceRoot).path + "\n").toByteArray(Charsets.UTF_8))
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun installBundledWchSdk(
