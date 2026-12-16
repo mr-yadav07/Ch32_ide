@@ -65,7 +65,9 @@ data class McuEnvironmentDescriptor(
     val buildEnabled: Boolean,
     val programmingEnabled: Boolean,
     val programmerBackendId: String?,
-    val resourcePackageIds: List<String>
+    val resourcePackageIds: List<String>,
+    /** Extra SDK include roots, relative to sdkRoot (e.g. vendor USER headers). */
+    val additionalIncludeDirectories: List<String> = emptyList()
 )
 
 data class ResolvedMcuEnvironment(
@@ -187,7 +189,7 @@ object McuEnvironmentCatalog {
             targetId = "CH32V004F6P1",
             displayName = "CH32V004F6P1",
             compilerTarget = "riscv32-unknown-elf",
-            architecture = "RV32EC",
+            architecture = "RV32ECXW",
             elfMachine = "RISC-V",
             march = "rv32ec_zicsr",
             mabi = "ilp32e",
