@@ -1,0 +1,166 @@
+package com.ch32studio
+
+/**
+ * Declarative resource graph for MCU environments.
+ *
+ * Common host tools are shared by every target. A selected target contributes
+ * only its own SDK, startup/system sources, linker layout, ABI runtime and
+ * optional programming/debug resources. Resource installation is deliberately
+ * separate from target selection: a descriptor never claims a backend is usable
+ * until every required package has been verified and its backend is enabled.
+ */
+enum class McuResourceKind {
+    COMMON_TOOLCHAIN,
+    CLANG_RESOURCE_HEADERS,
+    ABI_RUNTIME,
+    DEVICE_HEADERS,
+    DEVICE_SDK,
+    STARTUP,
+    SYSTEM,
+    PERIPHERAL_DRIVERS,
+    LINKER_SCRIPT,
+    FLASH_ALGORITHM,
+    DEBUG_SUPPORT
+}
+
+data class McuResourcePackage(
+    val id: String,
+    val kind: McuResourceKind,
+    /** Relative path below the app-private toolchain resource store. */
+    val installPath: String,
+    /** Relative path in the APK asset tree or downloaded package cache. */
+    val sourcePath: String,
+    /** SHA256SUMS file or signed package manifest used for integrity checks. */
+    val integrityManifest: String,
+    val requiredForBuild: Boolean = false,
+    val requiredForProgramming: Boolean = false
+)
+
+data class McuEnvironmentDescriptor(
+    val targetId: String,
+    val displayName: String,
+    val compilerTarget: String,
+    val march: String,
+    val mabi: String,
+    val runtimeMultilib: String,
+    val sdkRoot: String,
+    val deviceHeader: String,
+    val startupSource: String,
+    val systemSources: List<String>,
+    val peripheralSources: List<String>,
+    val linkerScript: String,
+    val flashBase: Long,
+    val flashBytes: Long,
+    val ramBase: Long,
+    val ramBytes: Long,
+    val buildEnabled: Boolean,
+    val programmingEnabled: Boolean,
+    val resourcePackageIds: List<String>
+)
+
+data class ResolvedMcuEnvironment(
+    val target: McuEnvironmentDescriptor,
+    val resources: List<McuResourcePackage>
+)
+
+object McuEnvironmentCatalog {
+    private val commonPackages = listOf(
+        McuResourcePackage(
+            id = "host-clang-android-arm64",
+            kind = McuResourceKind.COMMON_TOOLCHAIN,
+            installPath = "host",
+            sourcePath = "toolchain/host",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "clang-resource-headers",
+            kind = McuResourceKind.CLANG_RESOURCE_HEADERS,
+            installPath = "lib/clang/23",
+            sourcePath = "toolchain/lib/clang/23",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        )
+    )
+
+    private val packages = listOf(
+        McuResourcePackage(
+            id = "rv32ec-ilp32e-runtime",
+            kind = McuResourceKind.ABI_RUNTIME,
+            installPath = "lib/clang-runtimes/rv32ec/ilp32e",
+            sourcePath = "toolchain/lib/clang-runtimes",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v003-sdk",
+            kind = McuResourceKind.DEVICE_SDK,
+            installPath = "sdk/ch32v003",
+            sourcePath = "toolchain/sdk/ch32v003",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v003-startup",
+            kind = McuResourceKind.STARTUP,
+            installPath = "sdk/ch32v003/startup",
+            sourcePath = "toolchain/sdk/ch32v003/startup",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v003-linker",
+            kind = McuResourceKind.LINKER_SCRIPT,
+            installPath = "sdk/ch32v003/linker",
+            sourcePath = "toolchain/sdk/ch32v003/linker",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        )
+    )
+
+    private val targets = listOf(
+        McuEnvironmentDescriptor(
+            targetId = McuTargetProfiles.CH32V003F4P6,
+            displayName = "CH32V003F4P6",
+            compilerTarget = "riscv32-unknown-elf",
+            march = "rv32ec_zicsr",
+            mabi = "ilp32e",
+            runtimeMultilib = "rv32ec/ilp32e",
+            sdkRoot = "sdk/ch32v003",
+            deviceHeader = "ch32v00x.h",
+            startupSource = "startup/startup_ch32v00x.S",
+            systemSources = listOf("system/system_ch32v00x.c"),
+            peripheralSources = listOf("peripheral/ch32v00x_rcc.c"),
+            linkerScript = "linker/ch32v003f4p6.ld",
+            flashBase = 0x08000000L,
+            flashBytes = 16L * 1024L,
+            ramBase = 0x20000000L,
+            ramBytes = 2L * 1024L,
+            buildEnabled = true,
+            programmingEnabled = true,
+            resourcePackageIds = listOf(
+                "rv32ec-ilp32e-runtime",
+                "wch-ch32v003-sdk",
+                "wch-ch32v003-startup",
+                "wch-ch32v003-linker"
+            )
+        )
+    )
+
+    fun targets(): List<McuEnvironmentDescriptor> = targets.toList()
+
+    fun find(targetId: String): McuEnvironmentDescriptor? =
+        targets.firstOrNull { it.targetId.equals(targetId, ignoreCase = true) }
+
+    fun resolve(targetId: String): ResolvedMcuEnvironment? {
+        val target = find(targetId) ?: return null
+        val byId = packages.associateBy { it.id }
+        val targetPackages = target.resourcePackageIds.map { id ->
+            byId[id] ?: error("MCU environment '$targetId' references unknown resource package '$id'.")
+        }
+        return ResolvedMcuEnvironment(target, commonPackages + targetPackages)
+    }
+
+    fun isBuildEnabled(targetId: String): Boolean = find(targetId)?.buildEnabled == true
+    fun isProgrammingEnabled(targetId: String): Boolean = find(targetId)?.programmingEnabled == true
+}
