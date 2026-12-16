@@ -72,16 +72,15 @@ class ToolchainRunner(context: Context) {
         if (!marker) {
             return Result(false, null, "Native tools are packaged, but CH32 compiler data is missing from this APK.")
         }
-        val sdkReady = File(toolchainRoot, "sdk/ch32v003/include/ch32v00x.h").isFile &&
-            File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile &&
+        val commonReady = File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile &&
             File(toolchainRoot, "lib/clang/23/include/stddef.h").isFile
         return Result(
             true,
             0,
             "PASS: Android ARM64 tool executables are packaged.\n" +
                 "CH32-aware Clang/LLD: present\n" +
-                "Target: RV32EC + Zicsr / ILP32E\n" +
-                "Target SDK/runtime data: " + if (sdkReady) "extracted and present" else "packaged; extraction on first build"
+                "Shared Clang resources: " + if (commonReady) "installed" else "packaged; extraction on first target build" +
+                "\nMCU SDKs: installed on target selection; build/flash availability is target-specific."
         )
     }
 
