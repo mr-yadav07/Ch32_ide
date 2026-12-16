@@ -115,6 +115,8 @@ object McuEnvironmentCatalog {
             downloadUrl = "https://codeload.github.com/openwch/arduino_core_ch32/zip/refs/tags/1.0.5",
             archiveSha256 = "263f4a014583d8b2a2d6a0bd661ba012747cbd134c18fec4c3b6ad05f1076217",
             archivePrefix = "system/CH32VM00X/",
+            // Bundled WCH sources include reviewed V2C startup/RCC and reset-HSI SystemInit overrides;
+            // do not silently replace them with a different upstream archive revision.
             downloadFallbackAllowed = false
         ),
 
