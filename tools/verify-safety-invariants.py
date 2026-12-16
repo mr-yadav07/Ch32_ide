@@ -18,6 +18,7 @@ def read(path: str) -> str:
     return file.read_text(encoding="utf-8")
 
 profiles = read("app/src/main/java/in/ch32studio/McuTargetProfiles.kt")
+environments = read("app/src/main/java/in/ch32studio/McuEnvironmentCatalog.kt")
 runner = read("app/src/main/java/in/ch32studio/ToolchainRunner.kt")
 programmer = read("app/src/main/java/in/ch32studio/WchLinkEProgrammer.kt")
 main = read("app/src/main/java/in/ch32studio/MainActivity.kt")
@@ -26,16 +27,16 @@ libraries = read("app/src/main/java/in/ch32studio/LibraryManager.kt")
 usb_repo = read("app/src/main/java/in/ch32studio/UsbProbeRepository.kt")
 serial = read("app/src/main/java/in/ch32studio/WchLinkSerialTransport.kt")
 
-supported_section = profiles.split("val supported = listOf(", 1)[1].split("fun find", 1)[0]
-profile_blocks = re.findall(r"McuTargetProfile\((.*?)\n\s{8}\)", supported_section, re.S)
-assert profile_blocks, "No MCU target profiles are declared."
+target_section = environments.split("private val targets = listOf(", 1)[1].split("fun targets()", 1)[0]
+profile_blocks = re.findall(r"McuEnvironmentDescriptor\((.*?)\n\s{8}\)", target_section, re.S)
+assert profile_blocks, "No MCU environment descriptors are declared."
 
 def field(block: str, name: str):
     match = re.search(rf"\b{name}\s*=\s*([^,\n]+)", block)
     return match.group(1).strip() if match else None
 
-buildable = [b for b in profile_blocks if field(b, "buildSupported") == "true"]
-flashable = [b for b in profile_blocks if field(b, "programmerSupported") == "true"]
+buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
+flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
 assert [field(b, "id") for b in buildable] == ["CH32V003F4P6"], (
     "Only CH32V003F4P6 has a fully integrated compiler/SDK backend. "
     "Do not enable another MCU before the backend gate is complete."
@@ -44,11 +45,17 @@ assert [field(b, "id") for b in flashable] == ["CH32V003F4P6"], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
 for block in buildable:
-    for required in ("architecture", "abi", "deviceHeader", "flashBytes", "ramBytes", "flashBase"):
+    for required in ("architecture", "march", "mabi", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib"):
         assert field(block, required) is not None, f"Buildable profile missing {required}."
 
-assert '"-march=rv32ec_zicsr"' in runner and '"-mabi=ilp32e"' in runner, (
-    "The packaged build backend must retain the exact RV32EC/ILP32E flags."
+assert 'march = "rv32ec_zicsr"' in environments and 'mabi = "ilp32e"' in environments, (
+    "The CH32V003 environment must retain the exact RV32EC/ILP32E flags."
+)
+assert "compilerBaseArgs(environment.target)" in runner, (
+    "The selected MCU environment must supply the compiler target and ABI flags."
+)
+assert "ensureToolchainAssets(environment)" in runner and "prepareTargetEnvironment(targetId)" in runner, (
+    "Selecting/building an MCU must prepare its declared resources."
 )
 assert '"format=5\\n"' in runner, "Build manifest v5 is required."
 for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
