@@ -42,6 +42,21 @@ class McuEnvironmentCatalogTest {
     }
 
     @Test
+    fun remainingV003PartNumbersShareTheV003SdkButStayGated() {
+        listOf("CH32V003A4M6", "CH32V003F4U6", "CH32V003J4M6").forEach { id ->
+            val target = requireNotNull(McuEnvironmentCatalog.resolve(id)).target
+            assertEquals("RV32EC", target.architecture)
+            assertEquals(16L * 1024L, target.flashBytes)
+            assertEquals(2L * 1024L, target.ramBytes)
+            assertEquals("sdk/ch32v003", target.sdkRoot)
+            assertEquals("linker/${id.lowercase()}.ld", target.linkerScript)
+            assertTrue(!target.buildEnabled)
+            assertTrue(!target.programmingEnabled)
+            assertEquals(null, target.programmerBackendId)
+        }
+    }
+
+    @Test
     fun vm00xFamilyUsesSharedSdkButUniqueDeviceAndMemoryProfiles() {
         val expected = mapOf(
             "CH32V002A4M6" to (16L * 1024L to 4L * 1024L),
