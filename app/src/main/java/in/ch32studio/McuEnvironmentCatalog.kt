@@ -130,7 +130,7 @@ object McuEnvironmentCatalog {
 
     private val targets = listOf(
         McuEnvironmentDescriptor(
-            targetId = McuTargetProfiles.CH32V003F4P6,
+            targetId = "CH32V003F4P6",
             displayName = "CH32V003F4P6",
             compilerTarget = "riscv32-unknown-elf",
             architecture = "RV32EC",
