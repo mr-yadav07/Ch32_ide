@@ -151,6 +151,66 @@ object McuEnvironmentCatalog {
         )
     )
 
+    private val vm00xPeripheralSources = listOf(
+        "vendor/SRC/Peripheral/src/ch32v00X_adc.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_dbgmcu.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_dma.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_exti.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_flash.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_gpio.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_i2c.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_iwdg.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_misc.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_opa.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_pwr.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_rcc.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_spi.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_tim.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_usart.c",
+        "vendor/SRC/Peripheral/src/ch32v00X_wwdg.c"
+    )
+
+    private fun vm00xTarget(
+        targetId: String,
+        flashKiB: Long,
+        ramKiB: Long,
+        deviceDefine: String
+    ) = McuEnvironmentDescriptor(
+        targetId = targetId,
+        displayName = targetId,
+        compilerTarget = "riscv32-unknown-elf",
+        architecture = "RV32EMC",
+        elfMachine = "RISC-V",
+        // The bundled LLVM backend uses the portable RV32EC+Zicsr subset;
+        // vendor XW/M-subset instructions are not emitted by this profile.
+        march = "rv32ec_zicsr",
+        mabi = "ilp32e",
+        compilerDefines = listOf(deviceDefine),
+        expectedElfFlags = "RVE",
+        runtimeMultilib = "rv32ec/ilp32e",
+        runtimeLibraries = listOf("c", "clang_rt.builtins"),
+        sdkRoot = "sdk/ch32v004",
+        includeDirectory = "vendor/SRC/Peripheral/inc",
+        deviceHeader = "ch32v00X.h",
+        startupSource = "vendor/SRC/Startup/startup_ch32v00X.S",
+        systemSources = listOf("vendor/USER/system_ch32v00X.c"),
+        peripheralSources = vm00xPeripheralSources,
+        linkerScript = "linker/${targetId.lowercase()}.ld",
+        flashBase = 0x08000000L,
+        flashBytes = flashKiB * 1024L,
+        ramBase = 0x20000000L,
+        ramBytes = ramKiB * 1024L,
+        buildEnabled = false,
+        programmingEnabled = false,
+        programmerBackendId = null,
+        resourcePackageIds = listOf(
+            "rv32ec-ilp32e-runtime",
+            "wch-ch32v004-sdk",
+            "wch-ch32v004-linker"
+        ),
+        additionalIncludeDirectories = listOf("vendor/USER")
+    )
+
     private val targets = listOf(
         McuEnvironmentDescriptor(
             targetId = "CH32V003F4P6",
@@ -185,55 +245,14 @@ object McuEnvironmentCatalog {
                 "wch-ch32v003-linker"
             )
         ),
-        McuEnvironmentDescriptor(
-            targetId = "CH32V004F6P1",
-            displayName = "CH32V004F6P1",
-            compilerTarget = "riscv32-unknown-elf",
-            architecture = "RV32ECXW",
-            elfMachine = "RISC-V",
-            march = "rv32ec_zicsr",
-            mabi = "ilp32e",
-            compilerDefines = listOf("CH32V004"),
-            expectedElfFlags = "RVE",
-            runtimeMultilib = "rv32ec/ilp32e",
-            runtimeLibraries = listOf("c", "clang_rt.builtins"),
-            sdkRoot = "sdk/ch32v004",
-            includeDirectory = "vendor/SRC/Peripheral/inc",
-            deviceHeader = "ch32v00X.h",
-            startupSource = "vendor/SRC/Startup/startup_ch32v00X.S",
-            systemSources = listOf("vendor/USER/system_ch32v00X.c"),
-            peripheralSources = listOf(
-                "vendor/SRC/Peripheral/src/ch32v00X_adc.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_dbgmcu.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_dma.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_exti.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_flash.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_gpio.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_i2c.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_iwdg.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_misc.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_opa.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_pwr.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_rcc.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_spi.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_tim.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_usart.c",
-                "vendor/SRC/Peripheral/src/ch32v00X_wwdg.c"
-            ),
-            linkerScript = "linker/ch32v004f6p1.ld",
-            flashBase = 0x08000000L,
-            flashBytes = 32L * 1024L,
-            ramBase = 0x20000000L,
-            ramBytes = 6L * 1024L,
-            buildEnabled = false,
-            programmingEnabled = false,
-            programmerBackendId = null,
-            resourcePackageIds = listOf(
-                "rv32ec-ilp32e-runtime",
-                "wch-ch32v004-sdk",
-                "wch-ch32v004-linker"
-            )
-        )
+        vm00xTarget("CH32V002F4P6", 16, 4, "CH32V002"),
+        vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004"),
+        vm00xTarget("CH32V004F6U1", 32, 6, "CH32V004"),
+        vm00xTarget("CH32V005F6P6", 32, 6, "CH32V005"),
+        vm00xTarget("CH32V006F4U6", 16, 4, "CH32V006"),
+        vm00xTarget("CH32V006K8U6", 62, 8, "CH32V006"),
+        vm00xTarget("CH32V007K8U6", 62, 8, "CH32V007_M007"),
+        vm00xTarget("CH32M007G8R6", 62, 8, "CH32V007_M007")
     )
 
     fun targets(): List<McuEnvironmentDescriptor> = targets.toList()
