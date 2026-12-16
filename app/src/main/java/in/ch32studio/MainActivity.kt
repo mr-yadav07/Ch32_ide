@@ -770,7 +770,7 @@ private fun CH32StudioApp() {
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
                     targetId = selectedTargetId,
-                    targetOptions = McuTargetProfiles.supported,
+                    targetOptions = McuTargetProfiles.all,
                     onTargetChange = { targetId ->
                         val changed = store.setTarget(projectName, targetId)
                         if (changed) {
@@ -958,7 +958,7 @@ private fun CH32StudioApp() {
                     onCancelBuild = { toolchain.cancelBuild() },
                     onNewProject = {
                         newProjectName = "CH32_Project"
-                        newProjectTarget = selectedTargetId.takeIf { McuTargetProfiles.isBuildSupported(it) }
+                        newProjectTarget = selectedTargetId.takeIf { McuTargetProfiles.isRegistered(it) }
                             ?: McuTargetProfiles.DEFAULT_ID
                         newProjectDialog = true
                     },
@@ -1827,9 +1827,9 @@ private fun CH32StudioApp() {
                                 expanded = newProjectTargetMenuExpanded,
                                 onDismissRequest = { newProjectTargetMenuExpanded = false }
                             ) {
-                                McuTargetProfiles.supported.forEach { target ->
+                                McuTargetProfiles.all.forEach { target ->
                                     DropdownMenuItem(
-                                        text = { Text("${target.displayName} • ${target.architecture}/${target.abi}") },
+                                        text = { Text("${target.displayName} • ${target.architecture}/${target.abi}" + if (target.buildSupported) "" else " • Build pending") },
                                         onClick = {
                                             newProjectTarget = target.id
                                             newProjectTargetMenuExpanded = false
