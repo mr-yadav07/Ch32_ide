@@ -47,6 +47,13 @@ assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
 assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
     "The V003 programmer backend must be explicit and target-specific."
 )
+v003_variant_helper = environments.split("private fun v003VariantTarget(", 1)[1].split("private fun vm00xTarget", 1)[0]
+assert "buildEnabled = false" in v003_variant_helper and "programmingEnabled = false" in v003_variant_helper
+assert "programmerBackendId = null" in v003_variant_helper
+for v003_variant in ("CH32V003A4M6", "CH32V003F4U6", "CH32V003J4M6"):
+    assert f'v003VariantTarget("{v003_variant}")' in target_section, (
+        f"Missing selectable CH32V003 part variant: {v003_variant}"
+    )
 vm00x_helper = environments.split("private fun vm00xTarget(", 1)[1].split("private val targets", 1)[0]
 assert 'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section, (
     "CH32V004F6P1 must have a registered resource environment."
