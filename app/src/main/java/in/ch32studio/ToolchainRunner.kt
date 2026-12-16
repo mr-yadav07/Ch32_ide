@@ -79,7 +79,7 @@ class ToolchainRunner(context: Context) {
             0,
             "PASS: Android ARM64 tool executables are packaged.\n" +
                 "CH32-aware Clang/LLD: present\n" +
-                "Shared Clang resources: " + if (commonReady) "installed" else "packaged; extraction on first target build" +
+                "Shared Clang resources: " + (if (commonReady) "installed" else "packaged; extraction on first target build") +
                 "\nMCU SDKs: installed on target selection; build/flash availability is target-specific."
         )
     }
@@ -967,6 +967,6 @@ class ToolchainRunner(context: Context) {
         private const val OBJCOPY_NAME = "libch32objcopy.so"
         private const val SIZE_NAME = "libch32size.so"
         private const val READELF_NAME = "libch32readelf.so"
-        private const val BACKEND_RECIPE_VERSION = 1
+        private const val BACKEND_RECIPE_VERSION = 2
     }
 }
