@@ -34,7 +34,8 @@ object McuResourceInstaller {
         }
         val marker = File(destination, ".ch32-resource-sha256")
         if (destination.isDirectory && marker.isFile &&
-            marker.readText().trim().equals(expectedHash, ignoreCase = true)
+            marker.readText().trim().equals(expectedHash, ignoreCase = true) &&
+            verifyExtractedTree(destination)
         ) {
             return Result(true, "Pinned SDK archive already installed: ${resource.id}.")
         }
@@ -120,6 +121,7 @@ object McuResourceInstaller {
                 )
             )
             File(staging, ".ch32-resource-sha256").writeText(expectedHash + "\n")
+            writeExtractedManifest(staging)
 
             if (destination.exists()) require(destination.deleteRecursively()) { "Could not replace old MCU SDK resource." }
             require(staging.renameTo(destination)) { "Could not commit downloaded MCU SDK resource." }
@@ -128,6 +130,41 @@ object McuResourceInstaller {
             Result(false, "MCU resource ${resource.id} installation failed: ${error.message}")
         }
     }
+
+    private fun writeExtractedManifest(root: File) {
+        val entries = root.walkTopDown()
+            .filter { it.isFile && it.name != ".ch32-resource-sha256" &&
+                it.name != ".ch32-resource-files.sha256" }
+            .sortedBy { it.relativeTo(root).path }
+            .map { file -> "${sha256(file)}  ${file.relativeTo(root).path}" }
+            .toList()
+        require(entries.isNotEmpty()) { "Extracted MCU SDK contains no files." }
+        File(root, ".ch32-resource-files.sha256").writeText(entries.joinToString("\n", postfix = "\n"))
+    }
+
+    private fun verifyExtractedTree(root: File): Boolean = runCatching {
+        val manifest = File(root, ".ch32-resource-files.sha256")
+        if (!manifest.isFile) return false
+        val expectedPaths = linkedSetOf<String>()
+        for (line in manifest.readLines()) {
+            val match = Regex("^([a-fA-F0-9]{64})  (.+)$").matchEntire(line)
+                ?: return false
+            val relative = match.groupValues[2]
+            if (relative.isBlank() || relative.startsWith("/") ||
+                relative.contains('\\') || relative.split('/').any { it.isBlank() || it == "." || it == ".." }
+            ) return false
+            val file = File(root, relative).canonicalFile
+            if (!file.toPath().startsWith(root.canonicalFile.toPath()) || !file.isFile) return false
+            if (sha256(file) != match.groupValues[1].lowercase()) return false
+            if (!expectedPaths.add(relative)) return false
+        }
+        val actualPaths = root.walkTopDown()
+            .filter { it.isFile && it.name != ".ch32-resource-sha256" &&
+                it.name != ".ch32-resource-files.sha256" }
+            .map { it.relativeTo(root).path }
+            .toSet()
+        actualPaths == expectedPaths
+    }.getOrDefault(false)
 
     private fun download(url: String, destination: File) {
         val connection = URL(url).openConnection() as HttpURLConnection
