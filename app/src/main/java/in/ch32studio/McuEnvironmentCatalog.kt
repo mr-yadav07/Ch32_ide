@@ -110,7 +110,7 @@ object McuEnvironmentCatalog {
             integrityManifest = "pinned-archive-sha256",
             requiredForBuild = true,
             downloadUrl = "https://codeload.github.com/openwch/arduino_core_ch32/zip/refs/tags/1.0.5",
-            archiveSha256 = "263F4A014583D8B2A2D6A0BD661BA012747CBD134C18FEC4C3B6AD05F1076217",
+            archiveSha256 = "263f4a014583d8b2a2d6a0bd661ba012747cbd134c18fec4c3b6ad05f1076217",
             archivePrefix = "system/CH32VM00X/"
         ),
 
