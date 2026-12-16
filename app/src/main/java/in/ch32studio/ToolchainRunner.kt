@@ -667,6 +667,7 @@ class ToolchainRunner(context: Context) {
             append("abi=${profile.abi}\n")
             environment.runtimeLibraries.forEach { append("runtime-library=").append(it).append('\n') }
             append("device-header=${profile.deviceHeader}\n")
+            environment.additionalIncludeDirectories.forEach { append("extra-include=${environment.sdkRoot}/$it\n") }
             append("flash-base=${profile.flashBase}\n")
             append("flash-bytes=${profile.flashBytes}\n")
             append("ram-bytes=${profile.ramBytes}\n")
@@ -760,7 +761,8 @@ class ToolchainRunner(context: Context) {
             File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
             File(sdk, target.startupSource),
             File(sdk, target.linkerScript)
-        ) + target.systemSources.map { File(sdk, it) } +
+        ) + target.additionalIncludeDirectories.map { File(sdk, it) } +
+            target.systemSources.map { File(sdk, it) } +
             target.peripheralSources.map { File(sdk, it) }
         return targetFiles.all { it.isFile } && verifyChecksums(root).success
     }
