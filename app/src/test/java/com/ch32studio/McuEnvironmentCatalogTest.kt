@@ -23,6 +23,8 @@ class McuEnvironmentCatalogTest {
     fun ch32v004HasItsOwnResourcesButRemainsBuildAndFlashGated() {
         val resolved = requireNotNull(McuEnvironmentCatalog.resolve("CH32V004F6P1"))
         assertEquals("CH32V004F6P1", resolved.target.targetId)
+        assertEquals("RV32ECXW", resolved.target.architecture)
+        assertEquals(listOf("vendor/USER"), resolved.target.additionalIncludeDirectories)
         assertEquals("rv32ec_zicsr", resolved.target.march)
         assertEquals("ilp32e", resolved.target.mabi)
         assertEquals(listOf("CH32V004"), resolved.target.compilerDefines)
