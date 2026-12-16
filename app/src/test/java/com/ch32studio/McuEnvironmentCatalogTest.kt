@@ -18,9 +18,26 @@ class McuEnvironmentCatalogTest {
     }
 
     @Test
-    fun unknownTargetsNeverResolveToAnotherTargetsResources() {
-        assertEquals(null, McuEnvironmentCatalog.resolve("CH32V004F6P1"))
+    fun ch32v004HasItsOwnResourcesButRemainsBuildAndFlashGated() {
+        val resolved = McuEnvironmentCatalog.resolve("CH32V004F6P1")
+        assertNotNull(resolved)
+        assertEquals("CH32V004F6P1", resolved!!.target.targetId)
+        assertEquals("rv32ec_zicsr", resolved.target.march)
+        assertEquals("ilp32e", resolved.target.mabi)
+        assertEquals(listOf("CH32V004"), resolved.target.compilerDefines)
+        assertEquals(32L * 1024L, resolved.target.flashBytes)
+        assertEquals(6L * 1024L, resolved.target.ramBytes)
+        assertTrue(resolved.resources.any { it.id == "wch-ch32v004-sdk" })
+        assertTrue(resolved.resources.any { it.id == "wch-ch32v004-startup" })
+        assertTrue(resolved.resources.any { it.id == "wch-ch32v004-linker" })
         assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
         assertTrue(!McuEnvironmentCatalog.isProgrammingEnabled("CH32V004F6P1"))
+    }
+
+    @Test
+    fun unknownTargetsNeverResolveToAnotherTargetsResources() {
+        assertEquals(null, McuEnvironmentCatalog.resolve("CH32V203C8T6"))
+        assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V203C8T6"))
+        assertTrue(!McuEnvironmentCatalog.isProgrammingEnabled("CH32V203C8T6"))
     }
 }
