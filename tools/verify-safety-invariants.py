@@ -47,15 +47,24 @@ assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
 assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
     "The V003 programmer backend must be explicit and target-specific."
 )
-v004 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V004F6P1"'), None)
-assert v004 is not None, "CH32V004F6P1 must have a registered resource environment."
-assert field(v004, "buildEnabled") == "false" and field(v004, "programmingEnabled") == "false", (
-    "CH32V004 must remain gated until its Android build and physical programmer validation pass."
+vm00x_helper = environments.split("private fun vm00xTarget(", 1)[1].split("private val targets", 1)[0]
+assert 'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section, (
+    "CH32V004F6P1 must have a registered resource environment."
 )
-assert field(v004, "programmerBackendId") == "null", "V004 must not inherit the V003 flash backend."
-assert 'compilerDefines = listOf("CH32V004")' in environments, (
-    "CH32V004 must explicitly override the WCH SDK's default CH32V006 device macro."
+assert "buildEnabled = false" in vm00x_helper and "programmingEnabled = false" in vm00x_helper, (
+    "All shared VM00X profiles must remain build/flash gated until individually validated."
 )
+assert "programmerBackendId = null" in vm00x_helper, "VM00X profiles must not inherit the V003 flash backend."
+assert 'compilerDefines = listOf(deviceDefine)' in vm00x_helper and (
+    'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section
+), "Each VM00X target must receive its explicit WCH device macro."
+for vm00x_target in (
+    "CH32V002F4P6", "CH32V004F6P1", "CH32V004F6U1", "CH32V005F6P6",
+    "CH32V006F4U6", "CH32V006K8U6", "CH32V007K8U6", "CH32M007G8R6"
+):
+    assert f'vm00xTarget("{vm00x_target}"' in target_section, (
+        f"Missing selectable VM00X environment: {vm00x_target}"
+    )
 for block in buildable:
     for required in ("architecture", "elfMachine", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib", "runtimeLibraries", "programmerBackendId"):
         assert field(block, required) is not None, f"Buildable profile missing {required}."
