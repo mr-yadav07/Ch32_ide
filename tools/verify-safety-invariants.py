@@ -57,13 +57,13 @@ assert 'compilerDefines = listOf("CH32V004")' in environments, (
     "CH32V004 must explicitly override the WCH SDK's default CH32V006 device macro."
 )
 for block in buildable:
-    for required in ("architecture", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib", "programmerBackendId"):
+    for required in ("architecture", "elfMachine", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib", "runtimeLibraries", "programmerBackendId"):
         assert field(block, required) is not None, f"Buildable profile missing {required}."
 
 assert 'march = "rv32ec_zicsr"' in environments and 'mabi = "ilp32e"' in environments, (
     "The CH32V003 environment must retain the exact RV32EC/ILP32E flags."
 )
-assert "compilerBaseArgs(environment.target)" in runner, (
+assert "compilerBaseArgs(environment.target)" in runner and "environment.target.elfMachine" in runner, (
     "The selected MCU environment must supply the compiler target and ABI flags."
 )
 assert "target?.compilerDefines" in runner, "Target-specific WCH device-selection defines must reach Clang."
