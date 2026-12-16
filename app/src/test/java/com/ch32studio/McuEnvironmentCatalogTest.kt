@@ -8,9 +8,8 @@ import org.junit.Test
 class McuEnvironmentCatalogTest {
     @Test
     fun ch32v003ResolvesSharedAndTargetSpecificResources() {
-        val resolved = McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V003F4P6)
-        assertNotNull(resolved)
-        assertEquals("RISC-V", resolved!!.target.elfMachine)
+        val resolved = requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V003F4P6))
+        assertEquals("RISC-V", resolved.target.elfMachine)
         assertEquals("rv32ec_zicsr", resolved.target.march)
         assertEquals("ilp32e", resolved.target.mabi)
         assertEquals(listOf("c", "clang_rt.builtins"), resolved.target.runtimeLibraries)
@@ -22,9 +21,8 @@ class McuEnvironmentCatalogTest {
 
     @Test
     fun ch32v004HasItsOwnResourcesButRemainsBuildAndFlashGated() {
-        val resolved = McuEnvironmentCatalog.resolve("CH32V004F6P1")
-        assertNotNull(resolved)
-        assertEquals("CH32V004F6P1", resolved!!.target.targetId)
+        val resolved = requireNotNull(McuEnvironmentCatalog.resolve("CH32V004F6P1"))
+        assertEquals("CH32V004F6P1", resolved.target.targetId)
         assertEquals("rv32ec_zicsr", resolved.target.march)
         assertEquals("ilp32e", resolved.target.mabi)
         assertEquals(listOf("CH32V004"), resolved.target.compilerDefines)
