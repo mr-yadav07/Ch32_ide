@@ -364,9 +364,12 @@ class ToolchainRunner(context: Context) {
             val header = runStage("ELF header validation", readelf,
                 listOf("--file-header", elf.absolutePath), timeoutSeconds = 15)
             if (!header.success || !header.output.contains("ELF32") ||
-                !header.output.contains("RISC-V", ignoreCase = true) || !header.output.contains("RVE")) {
-                publish("\nELF header validation failed or ILP32E RVE flag is missing.\n")
-                return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\n$log")
+                !header.output.contains("RISC-V", ignoreCase = true) ||
+                !header.output.contains(environment.target.expectedElfFlags)
+            ) {
+                val message = "ELF header validation failed or expected ABI flag ${environment.target.expectedElfFlags} is missing."
+                publish("\n$message\n")
+                return Result(false, header.exitCode, "$message\n$log")
             }
 
             val size = runStage("Memory usage", sizeTool, listOf(elf.absolutePath), timeoutSeconds = 15)
@@ -578,7 +581,7 @@ class ToolchainRunner(context: Context) {
             config.staticArchives.forEach { append("static-archive=").append(it).append('\n') }
             append("objcopy-hex=-O ihex\n")
             append("objcopy-bin=-O binary\n")
-            append("elf-validation=ELF32;RISC-V;RVE\n")
+            append("elf-validation=ELF32;RISC-V;${environment.expectedElfFlags}\n")
             append("memory-validation=${profile.flashBytes};${profile.ramBytes}\n")
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
