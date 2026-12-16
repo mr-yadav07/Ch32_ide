@@ -15,6 +15,7 @@ class McuEnvironmentCatalogTest {
         assertTrue(resolved.resources.any { it.id == "clang-resource-headers" })
         assertTrue(resolved.resources.any { it.id == "wch-ch32v003-sdk" })
         assertTrue(resolved.resources.any { it.id == "wch-ch32v003-linker" })
+        assertEquals("WCH_LINK_E_CH32V003", resolved.target.programmerBackendId)
     }
 
     @Test
@@ -32,6 +33,7 @@ class McuEnvironmentCatalogTest {
         assertTrue(resolved.resources.any { it.id == "wch-ch32v004-linker" })
         assertEquals(16, resolved.target.peripheralSources.size)
         assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
+        assertEquals(null, resolved.target.programmerBackendId)
         assertTrue(!McuEnvironmentCatalog.isProgrammingEnabled("CH32V004F6P1"))
     }
 
