@@ -25,9 +25,8 @@ class McuTargetProfilesTest {
 
     @Test
     fun knownButUnvalidatedMcuIsSelectableWithoutBeingBuildEnabled() {
-        val profile = McuTargetProfiles.find("CH32V004F6P1")
-        assertNotNull(profile)
-        assertEquals(32L * 1024L, profile!!.flashBytes)
+        val profile = requireNotNull(McuTargetProfiles.find("CH32V004F6P1"))
+        assertEquals(32L * 1024L, profile.flashBytes)
         assertEquals(6L * 1024L, profile.ramBytes)
         assertFalse(profile.buildSupported)
         assertFalse(profile.programmerSupported)
@@ -37,9 +36,8 @@ class McuTargetProfilesTest {
 
     @Test
     fun ch32v003ProfileMatchesPackagedMemoryAndAbi() {
-        val profile = McuTargetProfiles.find(McuTargetProfiles.DEFAULT_ID)
-        assertNotNull(profile)
-        assertEquals("RV32EC", profile!!.architecture)
+        val profile = requireNotNull(McuTargetProfiles.find(McuTargetProfiles.DEFAULT_ID))
+        assertEquals("RV32EC", profile.architecture)
         assertEquals("ILP32E", profile.abi)
         assertEquals("ch32v00x.h", profile.deviceHeader)
         assertEquals(16L * 1024L, profile.flashBytes)
