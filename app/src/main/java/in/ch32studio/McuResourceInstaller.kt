@@ -40,7 +40,11 @@ object McuResourceInstaller {
                 if (isInstalled(resource, toolchainRoot)) {
                     return Result(true, "Bundled SDK resource already installed and verified: ${resource.id}.")
                 }
-                installBundledWchSdk(resource, bundledRoot, destination, bundledHash)
+                if (resource.kind == McuResourceKind.DEVICE_SDK) {
+                    installBundledWchSdk(resource, bundledRoot, destination, bundledHash)
+                } else {
+                    installBundledFiles(resource, bundledRoot, destination, bundledHash)
+                }
             } else {
                 if (!resource.downloadFallbackAllowed) {
                     error("Required offline SDK resource is missing: ${resource.sourcePath}")
@@ -72,7 +76,10 @@ object McuResourceInstaller {
     private fun expectedResourceHash(resource: McuResourcePackage, toolchainRoot: File): String? {
         val bundledRoot = File(toolchainRoot, resource.sourcePath).canonicalFile
         if (bundledRoot.isDirectory) {
-            return runCatching { bundledSdkFingerprint(bundledRoot) }.getOrNull()
+            return runCatching {
+                if (resource.kind == McuResourceKind.DEVICE_SDK) bundledSdkFingerprint(bundledRoot)
+                else bundledResourceFingerprint(bundledRoot)
+            }.getOrNull()
         }
         return resource.archiveSha256?.lowercase()
     }
@@ -98,6 +105,47 @@ object McuResourceInstaller {
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun bundledResourceFingerprint(sourceRoot: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val files = sourceRoot.walkTopDown().filter { it.isFile }
+            .sortedBy { it.relativeTo(sourceRoot).path }.toList()
+        require(files.isNotEmpty()) { "Bundled MCU resource contains no files." }
+        for (file in files) {
+            digest.update((file.relativeTo(sourceRoot).path + "\n").toByteArray(Charsets.UTF_8))
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun installBundledFiles(
+        resource: McuResourcePackage,
+        sourceRoot: File,
+        destination: File,
+        expectedHash: String
+    ): Result {
+        val staging = createStaging(destination, resource.id)
+        try {
+            require(sourceRoot.copyRecursively(staging, overwrite = false)) {
+                "Could not copy bundled MCU resource: " + resource.id
+            }
+            require(staging.walkTopDown().any { it.isFile }) {
+                "Bundled MCU resource is empty: " + resource.id
+            }
+            commitStaging(staging, destination, expectedHash)
+            return Result(true, "Installed verified bundled MCU resource: " + resource.id + ".")
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            throw error
+        }
     }
 
     private fun installBundledWchSdk(
