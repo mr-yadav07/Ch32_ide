@@ -72,7 +72,7 @@ class ProjectWorkspace(context: Context) {
     }
 
     fun createProject(rawName: String, targetId: String = McuTargetProfiles.DEFAULT_ID): String? {
-        require(McuTargetProfiles.isBuildSupported(targetId)) { "No complete compiler/SDK backend is available for $targetId." }
+        require(McuTargetProfiles.isRegistered(targetId)) { "No MCU environment is registered for $targetId." }
         val name = rawName.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
         if (!name.matches(Regex("[A-Za-z0-9_-]{1,40}"))) return null
         val dir = File(root, name)
@@ -425,7 +425,7 @@ int main(void) {
 
     /** Change the MCU profile for this project only; libraries remain app-wide. */
     fun setTarget(project: String, targetId: String): Boolean {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) return false
+        if (!McuTargetProfiles.isRegistered(targetId)) return false
         val metadataFile = File(projectDirectory(project), ".ch32project.json")
         return runCatching {
             val metadata = readProjectMetadata(project)
