@@ -5,6 +5,8 @@ on:
     branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
     paths:
       - 'app/**'
+      - 'toolchain/**'
+      - 'tools/test-ch32v004-target.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
       - '.github/workflows/android-build.yml'
