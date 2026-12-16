@@ -4,7 +4,7 @@ on:
   # The native compiler is expensive. A small preflight job checks only the
   # latest commit so documentation-only PR updates do not cancel/rebuild it.
   push:
-    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
+    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, feature/universal-mcu-environments ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
