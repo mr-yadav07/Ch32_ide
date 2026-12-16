@@ -811,7 +811,7 @@ class ToolchainRunner(context: Context) {
                     script = script.replace("LENGTH = 32K", "LENGTH = ${flashKiB}K")
                         .replace("LENGTH = 6K", "LENGTH = ${ramKiB}K")
                         .replace("CH32V004F6P1", environment.target.targetId)
-                        .replace("CH32V004", environment.target.targetId)
+                        .replace("CH32V004", environment.target.compilerDefines.first())
                     require(script.contains("LENGTH = ${flashKiB}K") &&
                         script.contains("LENGTH = ${ramKiB}K")) {
                         "Generated linker memory layout failed validation for ${environment.target.targetId}."
