@@ -113,22 +113,8 @@ object McuEnvironmentCatalog {
             archiveSha256 = "263F4A014583D8B2A2D6A0BD661BA012747CBD134C18FEC4C3B6AD05F1076217",
             archivePrefix = "system/CH32VM00X/"
         ),
-        McuResourcePackage(
-            id = "wch-ch32v004-startup",
-            kind = McuResourceKind.STARTUP,
-            installPath = "sdk/ch32v004/startup",
-            sourcePath = "toolchain/sdk/ch32v004/startup",
-            integrityManifest = "toolchain/SHA256SUMS",
-            requiredForBuild = true
-        ),
-        McuResourcePackage(
-            id = "wch-ch32v004-system",
-            kind = McuResourceKind.SYSTEM,
-            installPath = "sdk/ch32v004/system",
-            sourcePath = "toolchain/sdk/ch32v004/system",
-            integrityManifest = "toolchain/SHA256SUMS",
-            requiredForBuild = true
-        ),
+
+
         McuResourcePackage(
             id = "wch-ch32v004-linker",
             kind = McuResourceKind.LINKER_SCRIPT,
@@ -215,7 +201,7 @@ object McuEnvironmentCatalog {
             startupSource = "vendor/SRC/Startup/startup_ch32v00X.S",
             systemSources = emptyList(),
             peripheralSources = listOf(
-                "peripheral/ch32v00X_adc.c",
+                "vendor/SRC/Peripheral/src/ch32v00X_adc.c",
                 "peripheral/ch32v00X_dbgmcu.c",
                 "peripheral/ch32v00X_dma.c",
                 "peripheral/ch32v00X_exti.c",
