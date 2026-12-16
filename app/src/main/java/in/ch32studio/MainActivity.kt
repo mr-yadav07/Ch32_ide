@@ -779,7 +779,19 @@ private fun CH32StudioApp() {
                             buildArtifacts = emptyList()
                             identifiedTarget = null
                             identifiedDevice = null
-                            report("Project MCU changed to $targetId. Rebuild firmware before flashing.", "INFO")
+                            report("Project MCU changed to $targetId. Preparing its compiler/SDK resources...", "INFO")
+                            scope.launch {
+                                val prepared = withContext(Dispatchers.IO) {
+                                    toolchain.prepareTargetEnvironment(targetId)
+                                }
+                                if (projectName == projectName) {
+                                    report(
+                                        if (prepared.success) "MCU environment ready: $targetId. Rebuild firmware before flashing."
+                                        else "MCU environment preparation failed: ${prepared.output}",
+                                        if (prepared.success) "PASS" else "ERROR"
+                                    )
+                                }
+                            }
                         } else {
                             report("MCU profile is unavailable or could not be saved.", "ERROR")
                         }
