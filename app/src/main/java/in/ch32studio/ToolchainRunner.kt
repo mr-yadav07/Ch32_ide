@@ -32,6 +32,13 @@ class ToolchainRunner(context: Context) {
 
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
 
+    /** Prepare shared compiler data and the selected MCU's verified resource packages. */
+    fun prepareTargetEnvironment(targetId: String): Result {
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        return ensureToolchainAssets(environment)
+    }
+
     /** Stop the active compiler/linker process without touching an attached MCU. */
     fun prepareBuild() {
         cancelRequested.set(false)
@@ -671,8 +678,8 @@ class ToolchainRunner(context: Context) {
             staging.mkdirs()
             copyAssetTree("toolchain", staging)
             if (!hasCompleteToolchainData(staging, environment)) {
-                staging.deleteRecursively()
                 val missing = environment.resources.filter { it.requiredForBuild && !File(staging, it.installPath).exists() }
+                staging.deleteRecursively()
                 return Result(false, null, if (missing.isNotEmpty()) {
                     "Selected MCU environment is missing resources: " + missing.joinToString { it.id }
                 } else {
