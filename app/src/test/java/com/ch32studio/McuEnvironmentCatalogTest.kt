@@ -10,8 +10,10 @@ class McuEnvironmentCatalogTest {
     fun ch32v003ResolvesSharedAndTargetSpecificResources() {
         val resolved = McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V003F4P6)
         assertNotNull(resolved)
-        assertEquals("rv32ec_zicsr", resolved!!.target.march)
+        assertEquals("RISC-V", resolved!!.target.elfMachine)
+        assertEquals("rv32ec_zicsr", resolved.target.march)
         assertEquals("ilp32e", resolved.target.mabi)
+        assertEquals(listOf("c", "clang_rt.builtins"), resolved.target.runtimeLibraries)
         assertTrue(resolved.resources.any { it.id == "clang-resource-headers" })
         assertTrue(resolved.resources.any { it.id == "wch-ch32v003-sdk" })
         assertTrue(resolved.resources.any { it.id == "wch-ch32v003-linker" })
