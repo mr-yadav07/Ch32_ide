@@ -712,17 +712,30 @@ private fun CH32StudioApp() {
                         identifyingTarget = true
                         identifiedTarget = null
                         identifiedDevice = null
+                        identifiedProgrammer = "WCH-LinkE"
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                programmer.identify(device)
-                            }
+                            val result = withContext(Dispatchers.IO) { programmer.identify(device) }
                             if (result.success && result.target != null) {
                                 identifiedTarget = result.target
                                 identifiedDevice = device
                                 report(result.message, "PASS")
-                            } else {
-                                report(result.message, "ERROR")
-                            }
+                            } else report(result.message, "ERROR")
+                            devices = withContext(Dispatchers.IO) { usb.devices() }
+                            identifyingTarget = false
+                        }
+                    },
+                    onIdentifyNano = { device ->
+                        identifyingTarget = true
+                        identifiedTarget = null
+                        identifiedDevice = null
+                        identifiedProgrammer = "Arduino Nano (Funprog)"
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { nanoProgrammer.identify(device) }
+                            if (result.success && result.target != null) {
+                                identifiedTarget = result.target
+                                identifiedDevice = device
+                                report(result.message, "PASS")
+                            } else report(result.message, "ERROR")
                             devices = withContext(Dispatchers.IO) { usb.devices() }
                             identifyingTarget = false
                         }
