@@ -86,8 +86,10 @@ jobs:
   build-android-toolchain:
     needs: detect-toolchain-changes
     if: needs.detect-toolchain-changes.outputs.run == 'true'
+    # Give each expensive compiler build its own queue key. A stale run on
+    # this branch must not hold the concurrency lock and block the latest run.
     concurrency:
-      group: ch32-android-toolchain-${{ github.event.pull_request.head.ref || github.ref }}
+      group: ch32-android-toolchain-${{ github.run_id }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
