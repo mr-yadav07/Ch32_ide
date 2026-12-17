@@ -17,6 +17,7 @@ Native Android IDE for WCH CH32 microcontrollers.
 - [x] Android USB enumeration and permission request.
 - [x] WCH-LinkE RV-mode protocol implementation, strict CH32V003F4P6 ID check, flash-protection preflight, flash-loader sequence and byte-for-byte readback verification.
 - [x] WCH-LinkE CDC-ACM interface discovery, selectable UART baud rate, 8-N-1 serial RX/TX monitor and command sender with configurable line endings (physical UART wiring/loopback validation pending).
+- [x] Arduino Nano / ATmega328P Funprog serial programmer backend for CH32V003F4P6, including CH340/CH341 USB-UART driver discovery, target signature/protection check, 64-byte flash writes and byte-for-byte readback verification (physical Nano programming test pending).
 
 The user has confirmed an offline build on the Realme C55: ELF 9,144 bytes, HEX 1,429 bytes, BIN 500 bytes; memory report 500 bytes text and 256 bytes BSS. This is device-tested compiler evidence.
 
@@ -32,4 +33,4 @@ The programmer fails closed for wrong probe modes, unsupported probe variants, w
 
 Requires JDK 17, Android SDK 35, Android NDK 27.2.12479018 and Gradle 8.9. GitHub Actions builds the Android APK and validates the RISC-V target toolchain. The compiler-enabled APK is published as the `ch32-studio-android-compiler-debug-apk` workflow artifact.
 
-See [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [Multi-MCU research](docs/MULTI_MCU_RESEARCH.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
+See [Arduino Nano Funprog programmer](docs/NANO_FUNPROG.md), [Engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [Hardware notes](docs/HARDWARE.md), [Library and workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [Multi-MCU research](docs/MULTI_MCU_RESEARCH.md) and [Technical decisions](docs/TECHNICAL_DECISIONS.md).
