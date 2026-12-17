@@ -39,8 +39,7 @@ int main(void)
 }
 EOF
 
-# Device capacities are per exact part profile, not inferred from the family
-# name. All listed VM00X parts share the WCH SDK and RV32E/ILP32E runtime.
+# Device capacities are per exact part profile, not inferred from family name.
 while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
   [[ -n "$TARGET" ]] || continue
   OUT="$WORK/$TARGET"
@@ -86,6 +85,7 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
   "$BIN/llvm-objcopy" -O binary "$OUT/firmware.elf" "$OUT/firmware.bin"
   "$BIN/llvm-readelf" --file-header "$OUT/firmware.elf" > "$OUT/elf-header.txt"
   "$BIN/llvm-size" "$OUT/firmware.elf" | tee "$OUT/size.txt"
+
   if ! grep -q "RISC-V" "$OUT/elf-header.txt"; then
     echo "FAIL: $TARGET ELF machine is not RISC-V." >&2
     cat "$OUT/elf-header.txt" >&2
@@ -96,42 +96,7 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
     cat "$OUT/elf-header.txt" >&2
     exit 1
   fi
-  # Validate the actual linked symbol table, not linker-map formatting.
-  if ! "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" | grep -Eq '[[:space:]]_start
-done <<'TARGETS'
-CH32V002A4M6 16 4 CH32V002
-CH32V002D4U6 16 4 CH32V002
-CH32V002F4P6 16 4 CH32V002
-CH32V002F4U6 16 4 CH32V002
-CH32V002J4M6 16 4 CH32V002
-CH32V004F6P1 32 6 CH32V004
-CH32V004F6U1 32 6 CH32V004
-CH32V005D6U6 32 6 CH32V005
-CH32V005E6R6 32 6 CH32V005
-CH32V005F6P6 32 6 CH32V005
-CH32V005F6U6 32 6 CH32V005
-CH32V006D8U7 62 8 CH32V006
-CH32V006E8R6 62 8 CH32V006
-CH32V006E8R7 62 8 CH32V006
-CH32V006F4U6 16 4 CH32V006
-CH32V006F8P7 62 8 CH32V006
-CH32V006F8U6 62 8 CH32V006
-CH32V006F8U7 62 8 CH32V006
-CH32V006K8U6 62 8 CH32V006
-CH32V006K8U7 62 8 CH32V006
-CH32V007E8R6 62 8 CH32V007_M007
-CH32V007E8R7 62 8 CH32V007_M007
-CH32V007K8U6 62 8 CH32V007_M007
-CH32V007K8U7 62 8 CH32V007_M007
-CH32M007E8R6 62 8 CH32V007_M007
-CH32M007E8U7 62 8 CH32V007_M007
-CH32M007G8R6 62 8 CH32V007_M007
-CH32M007K8U7 62 8 CH32V007_M007
-TARGETS
-
-echo "PASS: all registered CH32VM00X SDK profiles compiled and linked."
-echo "Output directory: $WORK"
-; then
+  if ! "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" | grep -Eq '[[:space:]]_start$'; then
     echo "FAIL: $TARGET ELF is missing the _start entry symbol." >&2
     "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" >&2
     exit 1
