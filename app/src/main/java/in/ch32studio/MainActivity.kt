@@ -72,6 +72,7 @@ private fun CH32StudioApp() {
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
     val programmer = remember { WchLinkEProgrammer(usb) }
+    val nanoProgrammer = remember { NanoFunprogProgrammer(context) }
     val serialTransport = remember { WchLinkSerialTransport(usb) }
     val scope = rememberCoroutineScope()
 
@@ -112,6 +113,7 @@ private fun CH32StudioApp() {
     var identifyingTarget by remember { mutableStateOf(false) }
     var identifiedTarget by remember { mutableStateOf<WchLinkEProgrammer.TargetIdentity?>(null) }
     var identifiedDevice by remember { mutableStateOf<android.hardware.usb.UsbDevice?>(null) }
+    var identifiedProgrammer by remember { mutableStateOf("WCH-LinkE") }
     var flashConfirmation by remember { mutableStateOf(false) }
     var flashing by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
