@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [ main, audit/target-toolchain ]
+    branches: [ main, audit/target-toolchain, feature/nano-funprog-programmer ]
   pull_request:
     branches: [ main, audit/target-toolchain ]
   workflow_dispatch:
