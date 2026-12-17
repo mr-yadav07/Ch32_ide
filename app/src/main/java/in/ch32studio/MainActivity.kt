@@ -598,6 +598,10 @@ private fun CH32StudioApp() {
                     serialCommand = serialCommand,
                     serialLog = serialLog,
                     serialPortDescription = serialSession?.portDescription.orEmpty(),
+                    nanoSerialCapableDeviceIds = devices.filter {
+                        (it.device.vendorId != 0x1a86 || it.device.productId != 0x8010) && nanoProgrammer.supports(it.device)
+                    }.map { it.device.deviceId }.toSet(),
+                    programmerName = identifiedProgrammer,
                     onSerialConnect = { device ->
                         serialConnecting = true
                         serialStatus = "Opening CDC-ACM serial port…"
