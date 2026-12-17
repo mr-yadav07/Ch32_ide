@@ -1446,6 +1446,15 @@ private fun HardwareScreen(
                                 }
                             }
                         }
+                        if (item.device.deviceId in nanoSerialCapableDeviceIds && item.hasPermission) {
+                            OutlinedButton(
+                                onClick = { onIdentifyNano(item.device) },
+                                enabled = !identifyingTarget,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (identifyingTarget) "Identifying Nano…" else "Identify via Arduino Nano Funprog")
+                            }
+                        }
                         if (hasSerial) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
