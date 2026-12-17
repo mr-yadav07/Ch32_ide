@@ -68,6 +68,8 @@ class NanoFunprogProgrammer(context: Context) {
         try {
             port.open(connection)
             port.setParameters(BAUD_INITIAL, UsbSerialPort.DATABITS_8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            // Clear stale bootloader bytes before resetting the Nano.
+            runCatching { port.purgeHwBuffers(true, true) }
             // Pulse DTR to reset a classic Nano through its auto-reset capacitor.
             runCatching { port.setDTR(false) }
             runCatching { port.setRTS(false) }
@@ -93,7 +95,6 @@ class NanoFunprogProgrammer(context: Context) {
         private var firmwareVersion = "unknown"
 
         fun awaitStartupHandshake() {
-            port.purgeHwBuffers(true, true)
             val deadline = System.currentTimeMillis() + STARTUP_TIMEOUT_MS
             var sawBang = false
             while (System.currentTimeMillis() < deadline) {
@@ -166,9 +167,9 @@ class NanoFunprogProgrammer(context: Context) {
                     if (sourceIndex < firmware.size) firmware[sourceIndex] else 0xff.toByte()
                 }
                 val address = FLASH_BASE + offset
-                // Funprog HandleCommandBuffer 0x12 layout: FE,12,address[4],length,erase,data.
-                val command = byteArrayOf(0xfe.toByte(), 0x12) +
-                    u32le(address) + byteArrayOf(PAGE_SIZE.toByte(), 1) + page
+                // Funprog HandleCommandBuffer 0x0B layout: FE,0B,address[4],data[64].
+                // The common handler calls WriteBlock(..., length=64, erase=1).
+                val command = byteArrayOf(0xfe.toByte(), 0x0b) + u32le(address) + page
                 val result = transact(command)
                 require(result.size == 1 && result[0].toInt() == 0) {
                     "Page write failed at 0x" + address.toString(16) +
