@@ -1347,6 +1347,10 @@ private fun HardwareScreen(
                 }
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Programmer", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (targetIdentity != null) programmerName else "Not selected", style = MaterialTheme.typography.labelMedium)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("MCU", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         targetIdentity?.partName ?: "Not identified",
@@ -1389,7 +1393,7 @@ private fun HardwareScreen(
 
         Text("USB devices", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Connect WCH-LinkE through USB-C OTG. The programmer interface and CDC serial interface are handled separately.",
+            "Connect WCH-LinkE or an Arduino Nano running Funprog-ATmega through USB-C OTG. Nano support includes CH340/CH341 USB-to-UART adapters.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
