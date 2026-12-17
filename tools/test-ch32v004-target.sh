@@ -85,6 +85,9 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
   "$BIN/llvm-objcopy" -O binary "$OUT/firmware.elf" "$OUT/firmware.bin"
   "$BIN/llvm-readelf" --file-header "$OUT/firmware.elf" > "$OUT/elf-header.txt"
   "$BIN/llvm-size" "$OUT/firmware.elf" | tee "$OUT/size.txt"
+  # Do not pipe llvm-readelf into grep -q: grep may close the pipe early,
+  # causing llvm-readelf to report a broken-pipe error under pipefail.
+  "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" > "$OUT/symbols.txt"
 
   if ! grep -q "RISC-V" "$OUT/elf-header.txt"; then
     echo "FAIL: $TARGET ELF machine is not RISC-V." >&2
@@ -96,9 +99,9 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
     cat "$OUT/elf-header.txt" >&2
     exit 1
   fi
-  if ! "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" | grep -Eq '[[:space:]]_start$'; then
+  if ! grep -Eq '[[:space:]]_start$' "$OUT/symbols.txt"; then
     echo "FAIL: $TARGET ELF is missing the _start entry symbol." >&2
-    "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" >&2
+    cat "$OUT/symbols.txt" >&2
     exit 1
   fi
   test -s "$OUT/firmware.hex" || { echo "FAIL: $TARGET HEX output is empty." >&2; exit 1; }
