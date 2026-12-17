@@ -860,7 +860,12 @@ private fun CH32StudioApp() {
                                                 require(bin.isFile && bin.length() in 1..(16L * 1024L)) {
                                                     "Verified firmware BIN is missing or outside the 16 KB Flash limit."
                                                 }
-                                                programmer.flash(device, target, bin.readBytes())
+                                                val image = bin.readBytes()
+                                                if (identifiedProgrammer == "Arduino Nano (Funprog)") {
+                                                    nanoProgrammer.flash(device, target, image)
+                                                } else {
+                                                    programmer.flash(device, target, image)
+                                                }
                                             }
                                         }.getOrElse {
                                             WchLinkEProgrammer.Outcome(false, "Flash preparation failed: ${it.message}")
