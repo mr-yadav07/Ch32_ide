@@ -86,12 +86,63 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
   "$BIN/llvm-objcopy" -O binary "$OUT/firmware.elf" "$OUT/firmware.bin"
   "$BIN/llvm-readelf" --file-header "$OUT/firmware.elf" > "$OUT/elf-header.txt"
   "$BIN/llvm-size" "$OUT/firmware.elf" | tee "$OUT/size.txt"
-  grep -q "RISC-V" "$OUT/elf-header.txt"
-  grep -q "RVE" "$OUT/elf-header.txt"
-  grep -q "_start" "$OUT/firmware.map"
-  test -s "$OUT/firmware.hex"
-  test -s "$OUT/firmware.bin"
-  test "$(stat -c %s "$OUT/firmware.bin")" -le "$((FLASH_KIB * 1024))"
+  if ! grep -q "RISC-V" "$OUT/elf-header.txt"; then
+    echo "FAIL: $TARGET ELF machine is not RISC-V." >&2
+    cat "$OUT/elf-header.txt" >&2
+    exit 1
+  fi
+  if ! grep -q "RVE" "$OUT/elf-header.txt"; then
+    echo "FAIL: $TARGET ELF does not advertise the RVE ABI flag." >&2
+    cat "$OUT/elf-header.txt" >&2
+    exit 1
+  fi
+  # Validate the actual linked symbol table, not linker-map formatting.
+  if ! "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" | grep -Eq '[[:space:]]_start
+done <<'TARGETS'
+CH32V002A4M6 16 4 CH32V002
+CH32V002D4U6 16 4 CH32V002
+CH32V002F4P6 16 4 CH32V002
+CH32V002F4U6 16 4 CH32V002
+CH32V002J4M6 16 4 CH32V002
+CH32V004F6P1 32 6 CH32V004
+CH32V004F6U1 32 6 CH32V004
+CH32V005D6U6 32 6 CH32V005
+CH32V005E6R6 32 6 CH32V005
+CH32V005F6P6 32 6 CH32V005
+CH32V005F6U6 32 6 CH32V005
+CH32V006D8U7 62 8 CH32V006
+CH32V006E8R6 62 8 CH32V006
+CH32V006E8R7 62 8 CH32V006
+CH32V006F4U6 16 4 CH32V006
+CH32V006F8P7 62 8 CH32V006
+CH32V006F8U6 62 8 CH32V006
+CH32V006F8U7 62 8 CH32V006
+CH32V006K8U6 62 8 CH32V006
+CH32V006K8U7 62 8 CH32V006
+CH32V007E8R6 62 8 CH32V007_M007
+CH32V007E8R7 62 8 CH32V007_M007
+CH32V007K8U6 62 8 CH32V007_M007
+CH32V007K8U7 62 8 CH32V007_M007
+CH32M007E8R6 62 8 CH32V007_M007
+CH32M007E8U7 62 8 CH32V007_M007
+CH32M007G8R6 62 8 CH32V007_M007
+CH32M007K8U7 62 8 CH32V007_M007
+TARGETS
+
+echo "PASS: all registered CH32VM00X SDK profiles compiled and linked."
+echo "Output directory: $WORK"
+; then
+    echo "FAIL: $TARGET ELF is missing the _start entry symbol." >&2
+    "$BIN/llvm-readelf" --symbols "$OUT/firmware.elf" >&2
+    exit 1
+  fi
+  test -s "$OUT/firmware.hex" || { echo "FAIL: $TARGET HEX output is empty." >&2; exit 1; }
+  test -s "$OUT/firmware.bin" || { echo "FAIL: $TARGET BIN output is empty." >&2; exit 1; }
+  BIN_SIZE="$(stat -c %s "$OUT/firmware.bin")"
+  if (( BIN_SIZE > FLASH_KIB * 1024 )); then
+    echo "FAIL: $TARGET binary is ${BIN_SIZE} bytes, exceeding ${FLASH_KIB} KiB Flash." >&2
+    exit 1
+  fi
   echo "PASS: $TARGET — $FLASH_KIB KiB Flash / $RAM_KIB KiB SRAM."
 done <<'TARGETS'
 CH32V002A4M6 16 4 CH32V002
