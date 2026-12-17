@@ -22,6 +22,11 @@ RUNTIME_INCLUDE="$TC/lib/clang-runtimes/common/include"
 RUNTIME_LIB="$TC/lib/clang-runtimes/rv32ec/ilp32e/lib"
 CLANG_RESOURCE_DIR="$TC/lib/clang/23"
 TEMPLATE="$ROOT/toolchain/ch32v004/linker/ch32v004f6p1.ld"
+DEVICE_INCLUDE="$ROOT/toolchain/ch32v004/include"
+SYSTEM_INCLUDE="$ROOT/toolchain/ch32v004/system"
+
+test -s "$DEVICE_INCLUDE/ch32v00X.h"
+test -s "$SYSTEM_INCLUDE/system_ch32v00X.h"
 
 cat > "$WORK/main.c" <<'EOF'
 #include <ch32v00X.h>
@@ -55,7 +60,8 @@ while read -r TARGET FLASH_KIB RAM_KIB DEFINE; do
     -Oz -g0 -ffreestanding -fno-builtin -fno-common
     -fno-stack-protector -ffunction-sections -fdata-sections
     -fno-unwind-tables -fno-asynchronous-unwind-tables
-    -I"$ROOT/toolchain/ch32v004/include"
+    -I"$DEVICE_INCLUDE"
+    -I"$SYSTEM_INCLUDE"
     -I"$RUNTIME_INCLUDE"
     "-resource-dir=$CLANG_RESOURCE_DIR"
   )
