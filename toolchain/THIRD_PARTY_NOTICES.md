@@ -54,3 +54,29 @@ Upstream: https://github.com/ch32-rs/wlink/tree/97575ad4d1550b576774a5198a645124
 The Android USB backend is a separate implementation using Android's
 `UsbDeviceConnection` bulk-transfer API. It has not yet been physically
 validated against all WCH-LinkE firmware revisions.
+
+
+## Arduino Nano Funprog programmer
+
+The Nano programmer firmware is based on
+`monte-monte/funprog_atmega`, including its prebuilt
+`bin/atmega_funprog.hex` image and ATmega328P port. The repository is licensed
+under MIT, copyright (c) 2026 monte-monte.
+
+Upstream: https://github.com/monte-monte/funprog_atmega
+
+That repository pins `cnlohr/ch32fun` at commit
+`f312b45027380d411252c86123975c3c4338a8eb`. The shared Funprog SWIO and
+programming implementation is copyright Charles Lohr and is offered under
+MIT/X11 or NewBSD terms; the upstream repository and selected licensing terms
+must be retained with any redistributed firmware build.
+
+Upstream: https://github.com/cnlohr/ch32fun/tree/f312b45027380d411252c86123975c3c4338a8eb
+
+## Android USB serial driver
+
+The Android Nano USB-UART backend depends on
+`usb-serial-for-android` v3.12.0 by Kai Morich, distributed under the MIT
+License.
+
+Upstream: https://github.com/mik3y/usb-serial-for-android
