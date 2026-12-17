@@ -826,7 +826,8 @@ private fun CH32StudioApp() {
                 title = { Text("Confirm firmware flash") },
                 text = {
                     Text(
-                        "This will program the current BIN to CH32V003F4P6 at 0x08000000. " +
+                        "Programmer: " + identifiedProgrammer + "\n" +
+                            "This will program the current BIN to CH32V003F4P6 at 0x08000000. " +
                             "Code Flash may be erased/rewritten. Keep the programmer, target and phone connected. " +
                             "The app will refuse mismatched or protected targets, then read back and compare the firmware.\n\n" +
                             "Target: ${targetSnapshot?.partName ?: "not identified"}\n" +
