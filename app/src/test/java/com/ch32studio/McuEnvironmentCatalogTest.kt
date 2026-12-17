@@ -36,8 +36,6 @@ class McuEnvironmentCatalogTest {
         assertEquals("263f4a014583d8b2a2d6a0bd661ba012747cbd134c18fec4c3b6ad05f1076217", sdk.archiveSha256)
         assertTrue(sdk.downloadUrl!!.startsWith("https://"))
         assertFalse(sdk.downloadFallbackAllowed)
-        // VM00X linker templates are bundled inside the SDK asset tree, not installed as a
-        // second resource package (which previously fingerprinted its own marker files).
         assertFalse(resolved.resources.any { it.id == "wch-ch32v004-linker" })
         assertEquals(16, resolved.target.peripheralSources.size)
         assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
@@ -104,6 +102,7 @@ class McuEnvironmentCatalogTest {
             assertEquals("linker/${id.lowercase()}.ld", target.linkerScript)
             assertTrue(!target.buildEnabled)
             assertTrue(!target.programmingEnabled)
+            assertEquals(listOf("vendor/USER"), target.additionalIncludeDirectories)
         }
         assertEquals(listOf("CH32V004"), requireNotNull(McuEnvironmentCatalog.find("CH32V004F6P1")).compilerDefines)
         assertEquals(listOf("CH32V007_M007"), requireNotNull(McuEnvironmentCatalog.find("CH32M007G8R6")).compilerDefines)
