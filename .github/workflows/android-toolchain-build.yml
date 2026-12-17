@@ -123,22 +123,24 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/android-ch32-toolchain
-          key: ch32-llvm-23.1.7-ndk27-${{ runner.os }}-${{ hashFiles('tools/build-android-ch32-toolchain.sh', '.github/workflows/android-toolchain-build.yml', 'upstream/patches/*.patch') }}
+          key: ch32-llvm-23.1.7-ndk27-${{ runner.os }}-${{ hashFiles('tools/build-android-ch32-toolchain.sh', 'upstream/patches/*.patch') }}
           restore-keys: |
             ch32-llvm-23.1.7-ndk27-${{ runner.os }}-
 
       - name: Build Android Bionic CH32-aware compiler and package runtime data
         run: bash tools/build-android-ch32-toolchain.sh
-      - name: Validate CH32V004F6P1 SDK, ISA and linker environment
-        run: bash tools/test-ch32v004-target.sh
-
+      # Save the expensive compiler build before target validation. If a target
+      # check fails, the next run can restore LLVM and rerun validation quickly.
       - name: Save LLVM build cache
-        if: always() && steps.llvm-cache.outputs.cache-hit != 'true'
+        if: success() && steps.llvm-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: build/android-ch32-toolchain
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+
+      - name: Validate CH32V004F6P1 SDK, ISA and linker environment
+        run: bash tools/test-ch32v004-target.sh
       - name: Build native ARM64 probe
         run: bash tools/build-android-host-probe.sh
       - uses: actions/setup-java@v4
