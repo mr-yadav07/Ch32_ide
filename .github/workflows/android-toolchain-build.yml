@@ -129,6 +129,7 @@ jobs:
 
       - name: Build Android Bionic CH32-aware compiler and package runtime data
         run: bash tools/build-android-ch32-toolchain.sh
+
       # Save the expensive compiler build before target validation. If a target
       # check fails, the next run can restore LLVM and rerun validation quickly.
       - name: Save LLVM build cache
@@ -138,7 +139,6 @@ jobs:
         with:
           path: build/android-ch32-toolchain
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
-
       - name: Validate CH32V004F6P1 SDK, ISA and linker environment
         run: bash tools/test-ch32v004-target.sh
       - name: Build native ARM64 probe
