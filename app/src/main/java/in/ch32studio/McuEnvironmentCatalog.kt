@@ -67,7 +67,7 @@ data class McuEnvironmentDescriptor(
     val programmingEnabled: Boolean,
     val programmerBackendId: String?,
     val resourcePackageIds: List<String>,
-    /** Extra SDK include roots, relative to sdkRoot (e.g. vendor USER headers). */
+    /** Extra SDK include roots, relative to sdkRoot (e.g. system and USER headers). */
     val additionalIncludeDirectories: List<String> = emptyList()
 )
 
@@ -119,8 +119,6 @@ object McuEnvironmentCatalog {
             // do not silently replace them with a different upstream archive revision.
             downloadFallbackAllowed = false
         ),
-
-
         McuResourcePackage(
             id = "wch-ch32v003-sdk",
             kind = McuResourceKind.DEVICE_SDK,
@@ -237,6 +235,8 @@ object McuEnvironmentCatalog {
             "rv32ec-ilp32e-runtime",
             "wch-ch32v004-sdk"
         ),
+        // ch32v00X.h includes system_ch32v00X.h; WCH keeps that header
+        // alongside the SystemInit source in USER, not Peripheral/inc.
         additionalIncludeDirectories = listOf("vendor/USER")
     )
 
