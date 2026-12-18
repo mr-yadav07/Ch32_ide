@@ -15,7 +15,7 @@ class LibraryPackageTransactionTest {
             val destination = File(root, "package/1.0.0")
             val backup = File(root, "package/.previous-1.0.0")
             val missingStaging = File(root, "missing-staging")
-            backup.parentFile.mkdirs()
+            requireNotNull(backup.parentFile).mkdirs()
             backup.mkdirs()
             File(backup, "library.c").writeText("previous")
 
