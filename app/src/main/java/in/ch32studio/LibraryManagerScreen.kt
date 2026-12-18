@@ -80,7 +80,7 @@ fun LibraryManagerScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (busy) "LIBRARY OPERATION" else "STORE STATUS", Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    Text(installed.size.toString() + " installed", style = MaterialTheme.typography.labelSmall)
+                    Text(installed.size.toString() + " versions installed", style = MaterialTheme.typography.labelSmall)
                 }
                 Text(if (busy) "Updating package store…" else status, style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,7 +131,7 @@ fun LibraryManagerScreen(
                                 Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Text("Catalogue v" + pkg.version + if (installedVersions.isNotEmpty()) " • Installed: " + installedVersions.joinToString() else "",
+                    Text("Catalogue v" + pkg.version + if (installedVersions.isNotEmpty()) " • Installed version(s): " + installedVersions.joinToString() else "",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (pkg.description.isNotBlank()) Text(pkg.description, style = MaterialTheme.typography.bodySmall)
                     Text("Targets: " + pkg.targets.joinToString(), style = MaterialTheme.typography.labelSmall,
@@ -151,9 +151,9 @@ fun LibraryManagerScreen(
                     if (showOffline || showOnline) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (showOffline) OutlinedButton(onClick = { onInstallOffline(pkg.id) }, enabled = !busy,
-                                modifier = Modifier.weight(1f)) { Text("Offline v" + offlineVersion) }
+                                modifier = Modifier.weight(1f)) { Text("Install offline v" + offlineVersion) }
                             if (showOnline) Button(onClick = { onInstallOnline(pkg.id) }, enabled = !busy,
-                                modifier = Modifier.weight(1f)) { Text("Install v" + onlineVersion) }
+                                modifier = Modifier.weight(1f)) { Text("Install online v" + onlineVersion) }
                         }
                     } else if (installedVersions.isNotEmpty()) {
                         Text("All catalogue versions are installed.", style = MaterialTheme.typography.labelSmall,
