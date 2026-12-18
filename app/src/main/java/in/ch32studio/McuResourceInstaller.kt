@@ -11,6 +11,20 @@ import java.util.zip.ZipInputStream
  * Installs MCU SDK resources from verified APK assets when available, with a
  * pinned HTTPS archive as the fallback for resources not bundled offline.
  */
+internal fun resolveMcuResourceRedirect(currentUrl: URL, location: String): URL {
+    val resolved = URL(currentUrl, location)
+    require(resolved.protocol.equals("https", ignoreCase = true) && resolved.userInfo == null) {
+        "SDK redirects must remain on credential-free HTTPS URLs."
+    }
+    return resolved
+}
+
+internal fun validateMcuResourceContentLength(length: Long) {
+    require(length == -1L || length in 1..(8L * 1024L * 1024L)) {
+        "SDK archive has an invalid or excessive size."
+    }
+}
+
 object McuResourceInstaller {
     data class Result(val success: Boolean, val message: String)
 
@@ -349,37 +363,61 @@ object McuResourceInstaller {
     }
 
     private fun download(url: String, destination: File) {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 30_000
-        connection.instanceFollowRedirects = true
-        try {
-            connection.setRequestProperty("User-Agent", "CH32-Studio-MCU-Resource-Manager")
-            connection.connect()
-            require(connection.responseCode in 200..299) {
-                "SDK server returned HTTP ${connection.responseCode}."
-            }
-            val length = connection.contentLengthLong
-            require(length in 1..MAX_ARCHIVE_BYTES) { "SDK archive has an invalid or excessive size." }
-            val temporary = File(destination.parentFile, destination.name + ".download")
-            connection.inputStream.use { input ->
-                FileOutputStream(temporary).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= MAX_ARCHIVE_BYTES) { "SDK archive exceeds download size limit." }
-                        output.write(buffer, 0, count)
-                    }
-                    require(total == length) { "SDK archive download was incomplete." }
+        var currentUrl = URL(url)
+        require(currentUrl.protocol.equals("https", ignoreCase = true) && currentUrl.userInfo == null) {
+            "MCU resources must be downloaded from a credential-free HTTPS URL."
+        }
+        var redirects = 0
+        while (true) {
+            val connection = currentUrl.openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.instanceFollowRedirects = false
+            try {
+                connection.setRequestProperty("User-Agent", "CH32-Studio-MCU-Resource-Manager")
+                connection.connect()
+                val response = connection.responseCode
+                if (response in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: error("SDK server returned a redirect without a Location header.")
+                    require(redirects < MAX_REDIRECTS) { "SDK download exceeded the redirect limit." }
+                    currentUrl = resolveMcuResourceRedirect(currentUrl, location)
+                    redirects++
+                    continue
                 }
+                require(response in 200..299) {
+                    "SDK server returned HTTP $response."
+                }
+                val length = connection.contentLengthLong
+                validateMcuResourceContentLength(length)
+                val temporary = File(destination.parentFile, destination.name + ".download")
+                try {
+                    connection.inputStream.use { input ->
+                        FileOutputStream(temporary).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= MAX_ARCHIVE_BYTES) { "SDK archive exceeds download size limit." }
+                                output.write(buffer, 0, count)
+                            }
+                            require(length < 0 || total == length) { "SDK archive download was incomplete." }
+                            require(total > 0) { "SDK server returned an empty archive." }
+                        }
+                    }
+                    if (destination.exists()) require(destination.delete()) {
+                        "Could not replace the previous cached SDK archive."
+                    }
+                    require(temporary.renameTo(destination)) { "Could not commit downloaded SDK archive." }
+                } finally {
+                    if (temporary.exists()) temporary.delete()
+                }
+                return
+            } finally {
+                connection.disconnect()
             }
-            if (destination.exists()) destination.delete()
-            require(temporary.renameTo(destination)) { "Could not commit downloaded SDK archive." }
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -396,6 +434,7 @@ object McuResourceInstaller {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private const val MAX_REDIRECTS = 5
     private const val MAX_ARCHIVE_BYTES = 8L * 1024L * 1024L
     private const val MAX_EXTRACTED_BYTES = 16L * 1024L * 1024L
     private const val MAX_FILES = 2_000
