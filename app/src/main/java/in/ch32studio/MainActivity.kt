@@ -2492,7 +2492,8 @@ private fun EditorScreen(
     LaunchedEffect(output) { consoleScrollState.scrollTo(consoleScrollState.maxValue) }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         // First row: MCU, New, Save and project selector.
