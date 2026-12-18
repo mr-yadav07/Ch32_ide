@@ -57,9 +57,9 @@ internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
  */
-class ProjectWorkspace private constructor(private val root: File) {
-    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"))
-    internal constructor(rootDirectory: File, @Suppress("UNUSED_PARAMETER") forTesting: Boolean) : this(rootDirectory)
+class ProjectWorkspace private constructor(private val root: File, private val syncWrites: Boolean) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"), true)
+    internal constructor(rootDirectory: File, @Suppress("UNUSED_PARAMETER") forTesting: Boolean) : this(rootDirectory, false)
     init { root.mkdirs() }
 
     fun listProjects(): List<String> =
@@ -279,7 +279,7 @@ int main(void) {
                         require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
                         FileOutputStream(destination).use { stream ->
                             stream.write(bytes)
-                            stream.fd.sync()
+                            if (syncWrites) stream.fd.sync()
                         }
                     }
                     zip.closeEntry()
