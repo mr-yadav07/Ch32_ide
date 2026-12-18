@@ -21,6 +21,10 @@ References:
 - https://developer.android.com/ndk/guides/abis
 - https://developer.android.com/ndk/guides/other_build_systems
 
+## Current MCU boundary
+
+CH32V003F4P6 remains the only production build/flash target. The catalog includes additional CH32V003 variants and 28 CH32VM00X ordering codes, but they remain build/flash gated. VM00X SDK resource installation and compile/link probes are diagnostic validation only; they do not prove exact-device peripheral, clock, or flash-loader behaviour.
+
 ## CH32 compiler candidate
 
 The leading candidate is [ch32rv-toolchain](https://github.com/ch32-riscv-ug/ch32rv-toolchain), a CH32-aware LLVM/Clang + LLD bare-metal toolchain. Its README explicitly includes `rv32ec/ilp32e` and `rv32ec_xwchc/ilp32e` runtimes for CH32V003-class devices, and documents direct clang + lld + llvm-objcopy use.
