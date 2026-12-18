@@ -2159,76 +2159,117 @@ private fun DashboardScreen(
     onOpenTools: () -> Unit
 ) {
     Column(
-        modifier = modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Development workspace", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Build, manage and program your CH32 projects from one place.",
+                "Your project, target and device state at a glance.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        Surface(
+            Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceVariant
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("CURRENT PROJECT", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(projectName, style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text("Target MCU  •  " + targetId, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("ACTIVE PROJECT", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                Text(projectName, style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DeveloperBoard, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary)
+                    Text("  $targetId", style = MaterialTheme.typography.bodyMedium)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onOpenEditor) { Text("Open workspace") }
-                    OutlinedButton(onClick = onNewProject) { Text("New project") }
+                    Button(onClick = onOpenEditor, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Open workspace")
+                    }
+                    OutlinedButton(onClick = onNewProject, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("New project")
+                    }
                 }
             }
         }
 
-        Text("Overview", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashboardStatCard(Modifier.weight(1f), "Projects", projectCount.toString(), "Workspaces")
-            DashboardStatCard(Modifier.weight(1f), "USB devices", connectedDevices.toString(),
-                if (connectedDevices == 0) "Not connected" else "Detected")
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashboardStatCard(Modifier.weight(1f), "Libraries", installedLibraries.toString(),
-                "Installed packages")
-            DashboardStatCard(Modifier.weight(1f), "Firmware",
-                when { building -> "Building"; firmwareReady -> "Ready"; else -> outputStatus },
-                if (firmwareReady) "Build is up to date" else "Build when ready")
-        }
-
-        Text("Quick access", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashboardActionButton(Modifier.weight(1f), "Editor", "Code and build", onOpenEditor)
-            DashboardActionButton(Modifier.weight(1f), "Hardware", "USB and programmer", onOpenHardware)
-        }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        Text("Environment status", style = MaterialTheme.typography.titleMedium)
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Compiler status", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Compiler & SDK", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (startupLoading) "Checking toolchain…" else toolchainStatus.lineSequence().firstOrNull().orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+                Text(if (startupLoading) "CHECKING" else if (toolchainStatus.contains("failed", true) || toolchainStatus.contains("error", true)) "ERROR" else "READY",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (!startupLoading && (toolchainStatus.contains("failed", true) || toolchainStatus.contains("error", true)))
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("USB / programmer", style = MaterialTheme.typography.bodyLarge)
+                    Text(if (connectedDevices == 0) "No USB device detected" else "$connectedDevices USB device(s) detected",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = onOpenHardware) { Text("Manage") }
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Firmware", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        when { building -> "Build in progress"; firmwareReady -> "Current project is verified"; else -> "Build required" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
-                    if (startupLoading) "Checking bundled compiler and SDK…"
-                    else toolchainStatus.lineSequence().firstOrNull().orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3
+                    when { building -> "BUILDING"; firmwareReady -> "READY"; else -> outputStatus },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when (outputStatus) {
+                        "ERROR" -> MaterialTheme.colorScheme.error
+                        "PASS" -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
         }
+
+        Text("Workspace shortcuts", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onOpenEditor, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Icon(Icons.Default.Code, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Editor")
+            }
+            OutlinedButton(onClick = onOpenHardware, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Icon(Icons.Default.DeveloperBoard, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Hardware")
+            }
+        }
+        Text(
+            "$projectCount project(s)  •  $installedLibraries installed library version(s)",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
