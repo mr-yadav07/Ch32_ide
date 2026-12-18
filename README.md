@@ -19,7 +19,7 @@ Native Android IDE for WCH CH32 microcontrollers.
 
 ## MCU support boundary
 
-**CH32V003F4P6 is the only production build-enabled and flash-enabled target.**
+**CH32V003F4P6 is the only programmer-enabled target.**
 
 All 32 registered CH32V003 package and CH32VM00X ordering codes are build-enabled after target-matrix compile/link validation. Programming remains enabled only for CH32V003F4P6; the other 31 targets are build-only. A successful compile/link probe does not establish exact-device peripheral behaviour or authorize flashing.
 
@@ -39,6 +39,6 @@ Current automated evidence must be read from GitHub Actions for the exact branch
 - Release signing, clean-install checks, licence review and checksum publication.
 - Latest APK installation and full phone workflow regression (user task).
 - Physical USB/serial/programmer safety and recovery tests (hardware task).
-- Additional MCU production support only after exact-device validation.
+- Additional MCU programmer support only after exact-device validation.
 
 See [Release signing](docs/RELEASING.md), [Project control](docs/PROJECT_CONTROL.md), [engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [hardware notes](docs/HARDWARE.md), [library/workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [multi-MCU research](docs/MULTI_MCU_RESEARCH.md), [audit report](docs/AUDIT_REPORT.md) and [technical decisions](docs/TECHNICAL_DECISIONS.md).

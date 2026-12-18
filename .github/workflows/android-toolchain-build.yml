@@ -2,7 +2,7 @@ name: Build Android CH32 compiler toolchain
 
 concurrency:
   group: android-toolchain-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 on:
   # The native compiler is expensive. A small preflight job checks only the

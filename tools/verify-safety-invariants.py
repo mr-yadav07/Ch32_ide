@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Static guardrails for the CH32 Studio single-validated-target release baseline.
+"""Static guardrails for the CH32 Studio multi-target build-only baseline.
 
-These checks are intentionally conservative: a new MCU must not become
-buildable/flashable merely by adding a dropdown entry. It needs a reviewed
-compiler/SDK backend and a separately validated programmer profile.
+Each build-enabled MCU must have a reviewed compiler/SDK/linker profile and
+matrix compile/link validation. Programming remains separately gated by exact
+device identity, protection handling and physical readback evidence.
 """
 from pathlib import Path
 import re
@@ -37,10 +37,8 @@ def field(block: str, name: str):
 
 buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
 flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
-assert [field(b, "targetId") for b in buildable] == ['"CH32V003F4P6"'], (
-    "Only CH32V003F4P6 has a fully integrated compiler/SDK backend. "
-    "Do not enable another MCU before the backend gate is complete."
-)
+assert len(buildable) == 32, "All 32 catalogued CH32 targets must have build profiles."
+assert '"CH32V003F4P6"' in [field(b, "targetId") for b in buildable]
 assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
@@ -48,7 +46,7 @@ assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
     "The V003 programmer backend must be explicit and target-specific."
 )
 v003_variant_helper = environments.split("private fun v003VariantTarget(", 1)[1].split("private fun vm00xTarget", 1)[0]
-assert "buildEnabled = false" in v003_variant_helper and "programmingEnabled = false" in v003_variant_helper
+assert "buildEnabled = true" in v003_variant_helper and "programmingEnabled = false" in v003_variant_helper
 assert "programmerBackendId = null" in v003_variant_helper
 for v003_variant in ("CH32V003A4M6", "CH32V003F4U6", "CH32V003J4M6"):
     assert f'v003VariantTarget("{v003_variant}")' in target_section, (
@@ -58,8 +56,8 @@ vm00x_helper = environments.split("private fun vm00xTarget(", 1)[1].split("priva
 assert 'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section, (
     "CH32V004F6P1 must have a registered resource environment."
 )
-assert "buildEnabled = false" in vm00x_helper and "programmingEnabled = false" in vm00x_helper, (
-    "All shared VM00X profiles must remain build/flash gated until individually validated."
+assert "buildEnabled = true" in vm00x_helper and "programmingEnabled = false" in vm00x_helper, (
+    "VM00X profiles must be build-enabled after the full matrix probe, but remain programmer-disabled."
 )
 assert "programmerBackendId = null" in vm00x_helper, "VM00X profiles must not inherit the V003 flash backend."
 assert 'compilerDefines = listOf(deviceDefine)' in vm00x_helper and (
@@ -223,5 +221,5 @@ assert ":app:assembleRelease" in toolchain_workflow
 assert "app-release-unsigned.apk" in toolchain_workflow
 
 print("PASS: CH32 Studio safety and build-integrity source invariants.")
-print("PASS: only CH32V003F4P6 is build-enabled and flash-enabled.")
+print("PASS: all 32 registered CH32 targets are build-enabled; only CH32V003F4P6 is programmer-enabled.")
 print("NOTE: these are static guardrails, not a substitute for Kotlin tests or physical hardware validation.")
