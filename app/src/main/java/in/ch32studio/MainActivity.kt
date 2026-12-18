@@ -2416,393 +2416,205 @@ private fun DashboardActionButton(
 
 @Composable
 private fun EditorScreen(
-    modifier: Modifier,
-    projectName: String,
-    targetId: String,
-    targetOptions: List<McuTargetProfile>,
-    onTargetChange: (String) -> Unit,
-    projectNames: List<String>,
-    projectMenuExpanded: Boolean,
-    onProjectMenuChange: (Boolean) -> Unit,
-    activeFilePath: String,
-    selectedEntryPath: String,
-    projectEntries: List<ProjectEntry>,
-    onSelectEntry: (ProjectEntry) -> Unit,
-    onNewFile: () -> Unit,
-    onNewFolder: () -> Unit,
-    onRenameFile: () -> Unit,
-    onDeleteFile: () -> Unit,
-    onImportProject: () -> Unit,
-    onExportProject: () -> Unit,
-    onBuildSettings: () -> Unit,
-    onCancelBuild: () -> Unit,
-    source: String,
-    sourceLoadValid: Boolean,
-    onSourceChange: (String) -> Unit,
-    output: String,
-    outputStatus: String,
-    errorOutput: String,
-    buildArtifacts: List<BuildArtifact>,
-    saving: Boolean,
-    saveStatus: String,
-    libraryBusy: Boolean,
-    building: Boolean,
-    flashConfirmation: Boolean,
-    firmwareReady: Boolean,
-    targetIdentified: Boolean,
-    flashing: Boolean,
-    devices: List<UsbProbeRepository.DeviceInfo>,
-    scanning: Boolean,
-    identifyingTarget: Boolean,
-    targetIdentity: WchLinkEProgrammer.TargetIdentity?,
-    onScan: () -> Unit,
+    modifier: Modifier, projectName: String, targetId: String, targetOptions: List<McuTargetProfile>,
+    onTargetChange: (String) -> Unit, projectNames: List<String>, projectMenuExpanded: Boolean,
+    onProjectMenuChange: (Boolean) -> Unit, activeFilePath: String, selectedEntryPath: String,
+    projectEntries: List<ProjectEntry>, onSelectEntry: (ProjectEntry) -> Unit,
+    onNewFile: () -> Unit, onNewFolder: () -> Unit, onRenameFile: () -> Unit, onDeleteFile: () -> Unit,
+    onImportProject: () -> Unit, onExportProject: () -> Unit, onBuildSettings: () -> Unit,
+    onCancelBuild: () -> Unit, source: String, sourceLoadValid: Boolean, onSourceChange: (String) -> Unit,
+    output: String, outputStatus: String, errorOutput: String, buildArtifacts: List<BuildArtifact>,
+    saving: Boolean, saveStatus: String, libraryBusy: Boolean, building: Boolean,
+    flashConfirmation: Boolean, firmwareReady: Boolean, targetIdentified: Boolean, flashing: Boolean,
+    devices: List<UsbProbeRepository.DeviceInfo>, scanning: Boolean, identifyingTarget: Boolean,
+    targetIdentity: WchLinkEProgrammer.TargetIdentity?, onScan: () -> Unit,
     onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit,
-    onIdentifyTarget: (android.hardware.usb.UsbDevice) -> Unit,
-    onSelectProject: (String) -> Unit,
-    onNewProject: () -> Unit,
-    onImport: () -> Unit,
-    onSave: () -> Unit,
-    onExport: () -> Unit,
-    onCopySource: () -> Unit,
-    onExportHex: () -> Unit,
-    onExportBin: () -> Unit,
-    onBuild: () -> Unit,
-    onFlash: () -> Unit,
-    onCopyAllOutput: () -> Unit,
-    onCopyErrors: () -> Unit,
-    onClearOutput: () -> Unit,
-    onExportOutput: () -> Unit,
-    probeRunning: Boolean = false
+    onIdentifyTarget: (android.hardware.usb.UsbDevice) -> Unit, onSelectProject: (String) -> Unit,
+    onNewProject: () -> Unit, onImport: () -> Unit, onSave: () -> Unit, onExport: () -> Unit,
+    onCopySource: () -> Unit, onExportHex: () -> Unit, onExportBin: () -> Unit, onBuild: () -> Unit,
+    onFlash: () -> Unit, onCopyAllOutput: () -> Unit, onCopyErrors: () -> Unit,
+    onClearOutput: () -> Unit, onExportOutput: () -> Unit, probeRunning: Boolean = false
 ) {
-    val consoleScrollState = rememberScrollState()
-    val editorScrollState = rememberScrollState()
-    val editorHorizontalScroll = rememberScrollState()
-    val workspaceActionsEnabled = !building && !flashing && !saving && !flashConfirmation && !probeRunning
-    val buildActionEnabled = workspaceActionsEnabled && !libraryBusy && sourceLoadValid
-    val saveActionEnabled = workspaceActionsEnabled && sourceLoadValid
-    var targetMenuExpanded by remember { mutableStateOf(false) }
-    var moreActionsExpanded by remember { mutableStateOf(false) }
-    var filesExpanded by rememberSaveable { mutableStateOf(false) }
-    var showFlashDevices by rememberSaveable { mutableStateOf(false) }
-    val outputPreview = output.lineSequence().filter { it.isNotBlank() }.toList().takeLast(5)
-        .joinToString("\n").takeLast(12000).ifBlank { "Build output and diagnostics will appear here." }
+    val outScroll = rememberScrollState()
+    val codeY = rememberScrollState()
+    val codeX = rememberScrollState()
+    val unlocked = !building && !flashing && !saving && !flashConfirmation && !probeRunning
+    var mcuMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    var filesOpen by rememberSaveable { mutableStateOf(false) }
+    var flashOpen by rememberSaveable { mutableStateOf(false) }
     val lineCount = maxOf(1, source.count { it == '\n' } + 1)
-    val lineNumbers = (1..lineCount).joinToString("\n")
+    LaunchedEffect(output) { outScroll.scrollTo(outScroll.maxValue) }
 
-    LaunchedEffect(output) { consoleScrollState.scrollTo(consoleScrollState.maxValue) }
-
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        // First row: MCU, New, Save and project selector.
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                OutlinedButton(
-                    onClick = { targetMenuExpanded = true },
-                    enabled = workspaceActionsEnabled,
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
-                ) { Text(targetId, maxLines = 1) }
-                DropdownMenu(expanded = targetMenuExpanded, onDismissRequest = { targetMenuExpanded = false }) {
-                    targetOptions.forEach { target ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(target.displayName)
-                                    Text(
-                                        target.architecture + " / " + target.abi + " • " +
-                                            if (target.buildSupported) "compiler available" else "SDK resources • build pending",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            onClick = {
-                                targetMenuExpanded = false
-                                if (workspaceActionsEnabled && target.id != targetId) onTargetChange(target.id)
-                            },
-                            enabled = workspaceActionsEnabled
-                        )
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("PROJECT WORKSPACE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(projectName, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    }
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp)) {
+                        Text(targetId, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
                     }
                 }
-            }
-            OutlinedButton(onClick = onNewProject, enabled = workspaceActionsEnabled,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) { Text("New") }
-            OutlinedButton(onClick = onSave, enabled = saveActionEnabled,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
-                Text(if (saving) "Saving…" else "Save")
-            }
-            Box {
-                OutlinedButton(
-                    onClick = { onProjectMenuChange(true) },
-                    enabled = workspaceActionsEnabled,
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp)
-                ) { Text(projectName, maxLines = 1) }
-                DropdownMenu(expanded = projectMenuExpanded, onDismissRequest = { onProjectMenuChange(false) }) {
-                    projectNames.forEach { name ->
-                        DropdownMenuItem(text = { Text(name) }, onClick = { onSelectProject(name) },
-                            enabled = workspaceActionsEnabled)
-                    }
-                }
-            }
-        }
-
-        // Second row: Build, Flash, Export, Import and Copy.
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (building) {
-                OutlinedButton(onClick = onCancelBuild, enabled = !flashing,
-                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)) { Text("Stop") }
-            } else {
-                Button(onClick = onBuild, enabled = buildActionEnabled,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)) { Text("Build") }
-            }
-            Button(
-                onClick = { showFlashDevices = true; if (devices.isEmpty()) onScan() },
-                enabled = firmwareReady && McuTargetProfiles.find(targetId)?.programmerSupported == true &&
-                    !building && !saving && !flashing && !probeRunning,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-            ) { Text(if (flashing) "Flashing…" else "Flash") }
-            OutlinedButton(onClick = onExport, enabled = saveActionEnabled,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) { Text("Export") }
-            OutlinedButton(onClick = onImportProject, enabled = workspaceActionsEnabled,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) { Text("Import") }
-            OutlinedButton(onClick = onCopySource, enabled = sourceLoadValid && !flashing,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) { Text("Copy") }
-            Box {
-                IconButton(onClick = { moreActionsExpanded = true }, enabled = workspaceActionsEnabled) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More editor actions")
-                }
-                DropdownMenu(expanded = moreActionsExpanded, onDismissRequest = { moreActionsExpanded = false }) {
-                    DropdownMenuItem(text = { Text("Open source file") }, onClick = {
-                        moreActionsExpanded = false; onImport()
-                    }, enabled = workspaceActionsEnabled)
-                    DropdownMenuItem(text = { Text("Export project ZIP") }, onClick = {
-                        moreActionsExpanded = false; onExportProject()
-                    }, enabled = workspaceActionsEnabled)
-                    DropdownMenuItem(text = { Text("Build settings") }, onClick = {
-                        moreActionsExpanded = false; onBuildSettings()
-                    }, enabled = workspaceActionsEnabled)
-                    DropdownMenuItem(text = { Text("Export HEX") }, onClick = {
-                        moreActionsExpanded = false; onExportHex()
-                    }, enabled = firmwareReady && !building && !flashing)
-                    DropdownMenuItem(text = { Text("Export BIN") }, onClick = {
-                        moreActionsExpanded = false; onExportBin()
-                    }, enabled = firmwareReady && !building && !flashing)
-                    DropdownMenuItem(text = { Text("Export output log") }, onClick = {
-                        moreActionsExpanded = false; onExportOutput()
-                    }, enabled = output.isNotEmpty())
-                }
-            }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(activeFilePath, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            Text(lineCount.toString() + " lines • " + source.length + " chars • " + saveStatus,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-        // Code editor: numbered gutter, vertical scroll and horizontal pan for long lines.
-        Surface(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 230.dp, max = 340.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(Modifier.fillMaxSize().verticalScroll(editorScrollState), verticalAlignment = Alignment.Top) {
-                Text(
-                    lineNumbers,
-                    modifier = Modifier.padding(start = 9.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End
-                )
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                BasicTextField(
-                    value = source,
-                    onValueChange = onSourceChange,
-                    enabled = sourceLoadValid && !building && !flashing && !libraryBusy,
-                    modifier = Modifier.widthIn(min = 680.dp).horizontalScroll(editorHorizontalScroll)
-                        .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { innerTextField ->
-                        Box {
-                            if (source.isEmpty()) Text("Write firmware code…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall)
-                            innerTextField()
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box {
+                        OutlinedButton(onClick = { mcuMenu = true }, enabled = unlocked) { Text("MCU ▾") }
+                        DropdownMenu(mcuMenu, { mcuMenu = false }) {
+                            targetOptions.forEach { target -> DropdownMenuItem(
+                                text = { Text(target.displayName + " • " + target.architecture) },
+                                onClick = { mcuMenu = false; if (target.id != targetId) onTargetChange(target.id) }, enabled = unlocked) }
                         }
                     }
-                )
-            }
-        }
-
-        // Output is always visible directly below the code editor.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("OUTPUT", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.weight(1f))
-            Text(outputStatus, style = MaterialTheme.typography.labelSmall,
-                color = when (outputStatus) {
-                    "ERROR" -> MaterialTheme.colorScheme.error
-                    "PASS" -> MaterialTheme.colorScheme.tertiary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                })
-            if (building) {
-                Spacer(Modifier.width(8.dp))
-                CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-            }
-        }
-        Surface(Modifier.fillMaxWidth().height(145.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-            if (output.isBlank()) {
-                Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.CenterStart) {
-                    Text("Build, flash and diagnostic output appears here.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onNewProject, enabled = unlocked) { Text("New") }
+                    OutlinedButton(onClick = onSave, enabled = unlocked && sourceLoadValid) { Text(if (saving) "Saving…" else "Save") }
+                    Box {
+                        OutlinedButton(onClick = { onProjectMenuChange(true) }, enabled = unlocked) { Text("Project ▾") }
+                        DropdownMenu(projectMenuExpanded, { onProjectMenuChange(false) }) {
+                            projectNames.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { onSelectProject(name) }, enabled = unlocked) }
+                        }
+                    }
                 }
-            } else {
-                SelectionContainer {
-                    Text(outputPreview, Modifier.fillMaxSize().verticalScroll(consoleScrollState).padding(10.dp),
-                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (building) OutlinedButton(onClick = onCancelBuild, enabled = !flashing) { Text("Stop") }
+                    else Button(onClick = onBuild, enabled = unlocked && !libraryBusy && sourceLoadValid) { Text("Build") }
+                    Button(onClick = { flashOpen = true; if (devices.isEmpty()) onScan() },
+                        enabled = firmwareReady && McuTargetProfiles.find(targetId)?.programmerSupported == true && unlocked) { Text("Flash") }
+                    OutlinedButton(onClick = onExport, enabled = unlocked && sourceLoadValid) { Text("Export") }
+                    OutlinedButton(onClick = onImportProject, enabled = unlocked) { Text("Import") }
+                    OutlinedButton(onClick = onCopySource, enabled = sourceLoadValid && !flashing) { Text("Copy") }
+                    Box {
+                        IconButton(onClick = { moreMenu = true }, enabled = unlocked) { Icon(Icons.Default.MoreVert, "More actions") }
+                        DropdownMenu(moreMenu, { moreMenu = false }) {
+                            DropdownMenuItem(text = { Text("Open source") }, onClick = { moreMenu = false; onImport() })
+                            DropdownMenuItem(text = { Text("Export project ZIP") }, onClick = { moreMenu = false; onExportProject() })
+                            DropdownMenuItem(text = { Text("Build settings") }, onClick = { moreMenu = false; onBuildSettings() })
+                            DropdownMenuItem(text = { Text("Export HEX") }, onClick = { moreMenu = false; onExportHex() }, enabled = firmwareReady)
+                            DropdownMenuItem(text = { Text("Export BIN") }, onClick = { moreMenu = false; onExportBin() }, enabled = firmwareReady)
+                            DropdownMenuItem(text = { Text("Export output log") }, onClick = { moreMenu = false; onExportOutput() }, enabled = output.isNotEmpty())
+                        }
+                    }
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onClearOutput, enabled = output.isNotEmpty() && !building && !flashing) { Text("Clear all") }
-            TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy") }
-            TextButton(onClick = onCopyErrors, enabled = errorOutput.isNotBlank()) { Text("Copy error") }
-            TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export log") }
-        }
-
-        // Secondary project/file actions stay below the code and output panels.
-        HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Project files & tools", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = { filesExpanded = !filesExpanded }) { Text(if (filesExpanded) "Hide" else "Manage") }
-        }
-        if (filesExpanded) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onNewFile, enabled = workspaceActionsEnabled) { Text("New file") }
-                TextButton(onClick = onNewFolder, enabled = workspaceActionsEnabled) { Text("New folder") }
-                TextButton(onClick = onRenameFile, enabled = workspaceActionsEnabled && selectedEntryPath != "main.c") { Text("Rename") }
-                TextButton(onClick = onDeleteFile, enabled = workspaceActionsEnabled && selectedEntryPath != "main.c") { Text("Delete") }
+            Column(Modifier.weight(1f)) {
+                Text(activeFilePath, style = MaterialTheme.typography.titleMedium)
+                Text(lineCount.toString() + " lines • " + source.length + " chars • " + saveStatus,
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            projectEntries.forEach { entry ->
-                Surface(Modifier.fillMaxWidth(),
-                    color = if (entry.path == selectedEntryPath) MaterialTheme.colorScheme.secondaryContainer
-                        else MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.small) {
-                    Row(Modifier.fillMaxWidth().padding(start = (entry.depth * 10 + 8).dp, end = 5.dp, top = 2.dp, bottom = 2.dp),
+            Text(if (sourceLoadValid) "SOURCE READY" else "SOURCE ERROR", style = MaterialTheme.typography.labelSmall)
+        }
+        Surface(Modifier.fillMaxWidth().height(320.dp), color = Color(0xFF101820),
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF293845))) {
+            Row(Modifier.fillMaxSize().verticalScroll(codeY), verticalAlignment = Alignment.Top) {
+                Text((1..lineCount).joinToString("\n"), Modifier.padding(start = 10.dp, end = 8.dp, top = 12.dp),
+                    fontFamily = FontFamily.Monospace, color = Color(0xFF78909C),
+                    style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                VerticalDivider(color = Color(0xFF293845))
+                BasicTextField(source, onSourceChange, enabled = sourceLoadValid && !building && !flashing && !libraryBusy,
+                    modifier = Modifier.widthIn(min = 720.dp).horizontalScroll(codeX).padding(12.dp),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = Color(0xFFE3EDF2)),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF55D6BE)),
+                    decorationBox = { inner -> Box {
+                        if (source.isEmpty()) Text("/* Start writing firmware */", color = Color(0xFF78909C), fontFamily = FontFamily.Monospace)
+                        inner()
+                    } })
+            }
+        }
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("BUILD OUTPUT", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.weight(1f))
+                    Text(outputStatus, style = MaterialTheme.typography.labelSmall)
+                    if (building || flashing) { Spacer(Modifier.width(8.dp)); CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp) }
+                }
+                Surface(Modifier.fillMaxWidth().height(150.dp), color = Color(0xFF101820), shape = RoundedCornerShape(9.dp)) {
+                    SelectionContainer {
+                        Text(output.ifBlank { "Build, flash and diagnostic output appears here." },
+                            Modifier.fillMaxSize().verticalScroll(outScroll).padding(10.dp),
+                            fontFamily = FontFamily.Monospace, color = Color(0xFFD7E3EA), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = onClearOutput, enabled = output.isNotEmpty() && !building && !flashing) { Text("Clear all") }
+                    TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy") }
+                    TextButton(onClick = onCopyErrors, enabled = errorOutput.isNotBlank()) { Text("Copy error") }
+                    TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export log") }
+                }
+            }
+        }
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Project explorer", style = MaterialTheme.typography.titleMedium)
+                        Text(projectEntries.size.toString() + " entries • " + buildArtifacts.size + " artifacts",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { filesOpen = !filesOpen }) { Text(if (filesOpen) "Hide" else "Open") }
+                }
+                if (filesOpen) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        TextButton(onClick = onNewFile, enabled = unlocked) { Text("New file") }
+                        TextButton(onClick = onNewFolder, enabled = unlocked) { Text("New folder") }
+                        TextButton(onClick = onRenameFile, enabled = unlocked && selectedEntryPath != "main.c") { Text("Rename") }
+                        TextButton(onClick = onDeleteFile, enabled = unlocked && selectedEntryPath != "main.c") { Text("Delete") }
+                    }
+                    projectEntries.forEach { entry -> Row(Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(if (entry.isDirectory) "▸" else "·", color = MaterialTheme.colorScheme.primary)
-                        Text(entry.name, Modifier.weight(1f).padding(start = 7.dp),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                        TextButton(onClick = { onSelectEntry(entry) }, enabled = workspaceActionsEnabled) {
-                            Text(if (entry.path == selectedEntryPath) "Open" else "Select")
-                        }
-                    }
+                        Text(entry.name, Modifier.weight(1f).padding(start = 7.dp), maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { onSelectEntry(entry) }, enabled = unlocked) { Text("Open") }
+                    } }
                 }
             }
         }
-        Text(
-            when {
-                !McuTargetProfiles.isBuildSupported(targetId) -> "No compiler backend is installed for " + targetId + "."
-                McuTargetProfiles.find(targetId)?.programmerSupported != true && firmwareReady -> "Build verified • flashing is not enabled for " + targetId + "."
-                !firmwareReady -> "Target: " + targetId + " • Build current source to prepare verified firmware."
-                !targetIdentified -> "Firmware verified • Connect and identify the WCH-LinkE target from Flash."
-                else -> "Ready • " + targetId + " • Firmware and target identity verified."
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text(when {
+            !McuTargetProfiles.isBuildSupported(targetId) -> "Compiler backend is not installed for " + targetId + "."
+            McuTargetProfiles.find(targetId)?.programmerSupported != true && firmwareReady -> "Firmware verified • flashing is not enabled for " + targetId + "."
+            !firmwareReady -> "Build the current source to prepare verified firmware."
+            !targetIdentified -> "Firmware verified • identify WCH-LinkE before flashing."
+            else -> "Ready • firmware and target identity verified."
+        }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-
-    if (showFlashDevices) {
-        AlertDialog(
-            onDismissRequest = { if (!flashing) showFlashDevices = false },
-            title = { Text("Connect programmer") },
-            text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("Available USB devices • grant Android access, then identify the target. This works without opening Hardware.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (flashOpen) {
+        AlertDialog(onDismissRequest = { if (!flashing) flashOpen = false }, title = { Text("Connect programmer") },
+            text = { Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("USB discovery and target verification", color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (scanning) "Scanning…" else devices.size.toString() + " USB device(s)", Modifier.weight(1f))
+                    TextButton(onClick = onScan, enabled = !scanning && !flashing) { Text("Rescan") }
+                }
+                if (devices.isEmpty()) Text("Connect WCH-LinkE through USB OTG, then rescan.")
+                devices.forEach { item -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
+                    Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleSmall)
+                    Text(item.displayName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                    Text(item.interfaceDetails, style = MaterialTheme.typography.labelSmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (scanning) "Scanning USB…" else devices.size.toString() + " device(s) found",
-                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                        TextButton(onClick = onScan, enabled = !scanning && !flashing) { Text("Rescan") }
+                        Text(if (item.hasPermission) "Permission granted" else "Permission required", Modifier.weight(1f))
+                        if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
+                            if (item.hasPermission) OutlinedButton(onClick = { onIdentifyTarget(item.device) }, enabled = !identifyingTarget && !flashing) {
+                                Text(if (identifyingTarget) "Identifying…" else "Identify")
+                            } else Button(onClick = { onRequestPermission(item.device) }) { Text("Grant access") }
+                        } else Text("Unsupported")
                     }
-                    if (devices.isEmpty()) Text("No USB device detected. Connect WCH-LinkE using USB OTG, then rescan.",
-                        style = MaterialTheme.typography.bodySmall)
-                    devices.forEach { item ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleSmall)
-                                Text(item.displayName, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                                Text(item.interfaceDetails, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (item.hasPermission) "USB access granted" else "Permission required",
-                                        Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-                                        color = if (item.hasPermission) MaterialTheme.colorScheme.tertiary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (!item.hasPermission && item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
-                                        Button(onClick = { onRequestPermission(item.device) }) { Text("Grant access") }
-                                    } else if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
-                                        OutlinedButton(onClick = { onIdentifyTarget(item.device) },
-                                            enabled = !identifyingTarget && !flashing) {
-                                            Text(if (identifyingTarget) "Identifying…" else "Connect & identify")
-                                        }
-                                    } else {
-                                        Text("Not a supported WCH-LinkE programmer",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                if (targetIdentity?.deviceId == item.device.deviceId) {
-                                    Text("Verified: " + targetIdentity.partName + " • Chip ID 0x" +
-                                        targetIdentity.chipId.toString(16).padStart(8, '0'),
-                                        color = MaterialTheme.colorScheme.tertiary,
-                                        style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                    if (targetIdentified && targetIdentity != null) {
-                        Text("Target verified: " + targetIdentity.partName,
-                            color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showFlashDevices = false; onFlash() },
-                    enabled = targetIdentified && !identifyingTarget && !flashing && firmwareReady) {
-                    Text("Continue to flash")
-                }
-            },
-            dismissButton = { TextButton(onClick = { showFlashDevices = false }) { Text("Cancel") } }
-        )
+                    if (targetIdentity?.deviceId == item.device.deviceId) Text("Verified " + targetIdentity.partName +
+                        " • Chip ID 0x" + targetIdentity.chipId.toString(16).padStart(8, '0'), color = MaterialTheme.colorScheme.primary)
+                } } }
+            } },
+            confirmButton = { Button(onClick = { flashOpen = false; onFlash() },
+                enabled = targetIdentified && !identifyingTarget && !flashing && firmwareReady) { Text("Continue to flash") } },
+            dismissButton = { TextButton(onClick = { flashOpen = false }) { Text("Cancel") } })
     }
 }
-
 @Composable
 private fun HardwareScreen(
     modifier: Modifier,
