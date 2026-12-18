@@ -1714,7 +1714,8 @@ private fun CH32StudioApp() {
                     Text(if (serialSession != null) "Serial connected" else "CH32 Studio",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }                NavigationBar {
+                }
+                NavigationBar {
                     NavigationBarItem(
                         selected = tab == StudioTab.DASHBOARD,
                         onClick = { tab = StudioTab.DASHBOARD },
