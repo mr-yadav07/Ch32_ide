@@ -2,6 +2,8 @@ package com.ch32studio
 
 import java.io.File
 import java.nio.file.Files
+import java.net.URL
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +80,40 @@ class McuResourceInstallerTest {
             assertTrue(result.message.contains("Required offline SDK resource is missing"))
         } finally {
             root.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun sdkRedirectsMustStayOnCredentialFreeHttps() {
+        val current = URL("https://downloads.example.com/sdk.zip")
+        assertEquals(
+            "https://cdn.example.com/sdk.zip",
+            resolveMcuResourceRedirect(current, "https://cdn.example.com/sdk.zip").toString()
+        )
+        assertEquals(
+            "https://downloads.example.com/next.zip",
+            resolveMcuResourceRedirect(current, "/next.zip").toString()
+        )
+        expectFailure { resolveMcuResourceRedirect(current, "http://downloads.example.com/sdk.zip") }
+        expectFailure { resolveMcuResourceRedirect(current, "https://user:pass@downloads.example.com/sdk.zip") }
+    }
+
+    @Test
+    fun sdkDownloadAcceptsUnknownLengthButRejectsInvalidOrOversizedLength() {
+        validateMcuResourceContentLength(-1L)
+        validateMcuResourceContentLength(1L)
+        validateMcuResourceContentLength(8L * 1024L * 1024L)
+        expectFailure { validateMcuResourceContentLength(0L) }
+        expectFailure { validateMcuResourceContentLength(8L * 1024L * 1024L + 1L) }
+    }
+
+    private fun expectFailure(block: () -> Unit) {
+        try {
+            block()
+            throw AssertionError("Expected validation to reject the input.")
+        } catch (_: IllegalArgumentException) {
+            // Expected validation failure.
         }
     }
 
