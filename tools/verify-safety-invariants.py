@@ -215,6 +215,10 @@ assert "AssistChip(onClick = {})" not in library_screen
 
 android_workflow = read(".github/workflows/android-build.yml")
 assert "audit/deep-completion" in android_workflow, "Android build workflow must run for the audit branch."
+android_pr = android_workflow.split("pull_request:", 1)[1].split("concurrency:", 1)[0]
+assert "audit/deep-completion" in android_pr and "feature/universal-mcu-environments" in android_pr, (
+    "Android build checks must run for the final stacked PR base and head branches."
+)
 assert ":app:assembleRelease" in android_workflow, "Android release variant must be compiled in CI."
 assert "app-release-unsigned.apk" in android_workflow, "Release APK output must be checked explicitly."
 
@@ -222,6 +226,11 @@ toolchain_workflow = read(".github/workflows/android-toolchain-build.yml")
 assert "pull_request:" in toolchain_workflow and "feature/global-libraries-mcu-ui" in toolchain_workflow, (
     "Compiler-enabled APK workflow must validate pull requests targeting the integration branch."
 )
+toolchain_pr = toolchain_workflow.split("pull_request:", 1)[1].split("workflow_dispatch:", 1)[0]
+assert "audit/deep-completion" in toolchain_pr and "feature/universal-mcu-environments" in toolchain_pr, (
+    "Compiler-enabled APK checks must run for the final stacked PR base and head branches."
+)
+assert "tools/test-ch32v004-target.sh" in toolchain_pr, "VM00X matrix script changes must trigger compiler validation."
 assert "workflow_dispatch:" in toolchain_workflow, (
     "Compiler-enabled APK workflow must remain manually dispatchable."
 )
