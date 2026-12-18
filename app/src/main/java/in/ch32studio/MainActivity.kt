@@ -1702,7 +1702,19 @@ private fun CH32StudioApp() {
                 )
             }
                 }
-                NavigationBar {
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (building) "Building firmware…" else if (flashing) "Programming target…" else "READY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (serialSession != null) "Serial connected" else "CH32 Studio",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }                NavigationBar {
                     NavigationBarItem(
                         selected = tab == StudioTab.DASHBOARD,
                         onClick = { tab = StudioTab.DASHBOARD },
@@ -1728,19 +1740,7 @@ private fun CH32StudioApp() {
                         label = { Text("More") }
                     )
                 }
-                HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(if (building) "Building firmware…" else if (flashing) "Programming target…" else "READY",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (serialSession != null) "Serial connected" else "CH32 Studio",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+
             }
         }
 
