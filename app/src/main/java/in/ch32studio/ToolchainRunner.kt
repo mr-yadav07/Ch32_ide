@@ -51,7 +51,7 @@ class ToolchainRunner(context: Context) {
     private val sizeTool = executable(SIZE_NAME)
     private val readelf = executable(READELF_NAME)
     private val toolchainRoot = File(appContext.filesDir, "toolchain")
-    private val cancelRequested = AtomicBoolean(false)
+    private val cancellation = BuildCancellationToken()
     @Volatile private var activeProcess: Process? = null
 
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
@@ -161,11 +161,11 @@ class ToolchainRunner(context: Context) {
 
     /** Stop the active compiler/linker process without touching an attached MCU. */
     fun prepareBuild() {
-        cancelRequested.set(false)
+        cancellation.reset()
     }
 
     fun cancelBuild() {
-        cancelRequested.set(true)
+        cancellation.requestCancellation()
         activeProcess?.let { process ->
             runCatching { process.destroy() }
             Thread {
@@ -283,7 +283,7 @@ class ToolchainRunner(context: Context) {
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
-        if (cancelRequested.get()) return Result(false, null, "BUILD CANCELLED before compilation started.")
+        if (cancellation.isCancellationRequested()) return Result(false, null, "BUILD CANCELLED before compilation started.")
         onOutput("[Build] Checking Android compiler and $targetId environment...\n")
         val installed = ensureToolchainAssets(environment)
         if (!installed.success) {
