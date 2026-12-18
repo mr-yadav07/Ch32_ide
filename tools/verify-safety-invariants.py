@@ -37,8 +37,13 @@ def field(block: str, name: str):
 
 buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
 flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
-assert len(buildable) == 32, "All 32 catalogued CH32 targets must have build profiles."
-assert '"CH32V003F4P6"' in [field(b, "targetId") for b in buildable]
+assert len(buildable) == 1 and field(buildable[0], "targetId") == '"CH32V003F4P6"', (
+    "The single inline production profile must remain CH32V003F4P6."
+)
+build_only_targets = re.findall(r'v003VariantTarget\("(CH32V003[A-Z0-9]+)"\)', target_section)
+build_only_targets += re.findall(r'vm00xTarget\("(CH32[A-Z0-9]+)"', target_section)
+assert len(build_only_targets) == 31, "The 3 V003 variants and 28 VM00X targets must be registered as build-only."
+assert len(buildable) + len(build_only_targets) == 32, "All 32 catalogued targets must have build paths."
 assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
