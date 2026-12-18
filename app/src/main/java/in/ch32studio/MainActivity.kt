@@ -723,27 +723,17 @@ private fun CH32StudioApp() {
         StudioThemeMode.LIGHT -> false
         StudioThemeMode.DARK -> true
     }
-    val studioColorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> darkColorScheme(
-            primary = Color(0xFF7DD3C7),
-            secondary = Color(0xFFA5B4FC),
-            background = Color(0xFF0B1220),
-            surface = Color(0xFF111B2E),
-            surfaceVariant = Color(0xFF1E2B40),
-            primaryContainer = Color(0xFF164E49)
-        )
-        else -> lightColorScheme(
-            primary = Color(0xFF006B63),
-            secondary = Color(0xFF465C99),
-            background = Color(0xFFF4F7FB),
-            surface = Color(0xFFFFFFFF),
-            surfaceVariant = Color(0xFFE8EEF5),
-            primaryContainer = Color(0xFFD7F5EF)
-        )
-    }
-
+    val studioColorScheme = if (darkTheme) darkColorScheme(
+        primary = Color(0xFF55D6BE), secondary = Color(0xFF9AB5FF),
+        background = Color(0xFF0A1117), surface = Color(0xFF121D25),
+        surfaceVariant = Color(0xFF1C2B35), primaryContainer = Color(0xFF16463F),
+        onBackground = Color(0xFFE7F1F5), onSurface = Color(0xFFE7F1F5)
+    ) else lightColorScheme(
+        primary = Color(0xFF007B6B), secondary = Color(0xFF465C99),
+        background = Color(0xFFF2F6F7), surface = Color(0xFFFFFFFF),
+        surfaceVariant = Color(0xFFE6EEF0), primaryContainer = Color(0xFFD6F5EE),
+        onBackground = Color(0xFF14252B), onSurface = Color(0xFF14252B)
+    )
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
     val pageTitle = when (tab) {
@@ -840,83 +830,46 @@ private fun CH32StudioApp() {
             }
         ) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { scope.launch { drawerState.open() } }, enabled = !building && !flashing) {
-                        Icon(Icons.Default.Menu, contentDescription = "Open navigation")
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(pageTitle, style = MaterialTheme.typography.titleLarge)
-                        Text("$projectName  •  $selectedTargetId",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1)
-                    }
-                    AssistChip(
-                        onClick = { tab = StudioTab.HARDWARE },
-                        label = { Text(if (devices.isEmpty()) "USB" else "${devices.size} USB") }
-                    )
-                    Box {
-                        IconButton(onClick = { themeMenuExpanded = true }) {
-                            Icon(Icons.Default.Palette, contentDescription = "Appearance")
-                        }
-                        DropdownMenu(expanded = themeMenuExpanded, onDismissRequest = { themeMenuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Follow system") },
-                                leadingIcon = { Icon(Icons.Default.BrightnessAuto, null) },
-                                onClick = {
-                                    themeMode = StudioThemeMode.SYSTEM
-                                    themePreferences.edit().putString("theme_mode", "SYSTEM").apply()
-                                    themeMenuExpanded = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Light theme") },
-                                leadingIcon = { Icon(Icons.Default.LightMode, null) },
-                                onClick = {
-                                    themeMode = StudioThemeMode.LIGHT
-                                    themePreferences.edit().putString("theme_mode", "LIGHT").apply()
-                                    themeMenuExpanded = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Dark theme") },
-                                leadingIcon = { Icon(Icons.Default.DarkMode, null) },
-                                onClick = {
-                                    themeMode = StudioThemeMode.DARK
-                                    themePreferences.edit().putString("theme_mode", "DARK").apply()
-                                    themeMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
                 Surface(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    color = when (outputStatus) {
-                        "ERROR" -> MaterialTheme.colorScheme.errorContainer
-                        "PASS" -> MaterialTheme.colorScheme.primaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    }
+                    Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(if (building) "BUILD" else outputStatus,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (outputStatus == "ERROR") MaterialTheme.colorScheme.onErrorContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(latestOutputLine, Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1)
-                        TextButton(onClick = { tab = StudioTab.EDITOR }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                            Text("Output")
+                        IconButton(onClick = { scope.launch { drawerState.open() } }, enabled = !building && !flashing) {
+                            Icon(Icons.Default.Menu, contentDescription = "Open navigation")
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("CH32 / STUDIO", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                            Text(pageTitle, style = MaterialTheme.typography.titleLarge)
+                        }
+                        Surface(
+                            color = if (devices.isEmpty()) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(9.dp)
+                        ) {
+                            Text(if (devices.isEmpty()) "USB 0" else "USB " + devices.size,
+                                Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                        Box {
+                            IconButton(onClick = { themeMenuExpanded = true }) {
+                                Icon(Icons.Default.Palette, contentDescription = "Appearance")
+                            }
+                            DropdownMenu(expanded = themeMenuExpanded, onDismissRequest = { themeMenuExpanded = false }) {
+                                DropdownMenuItem(text = { Text("Follow system") },
+                                    leadingIcon = { Icon(Icons.Default.BrightnessAuto, null) },
+                                    onClick = { themeMode = StudioThemeMode.SYSTEM; themePreferences.edit().putString("theme_mode", "SYSTEM").apply(); themeMenuExpanded = false })
+                                DropdownMenuItem(text = { Text("Light theme") },
+                                    leadingIcon = { Icon(Icons.Default.LightMode, null) },
+                                    onClick = { themeMode = StudioThemeMode.LIGHT; themePreferences.edit().putString("theme_mode", "LIGHT").apply(); themeMenuExpanded = false })
+                                DropdownMenuItem(text = { Text("Dark theme") },
+                                    leadingIcon = { Icon(Icons.Default.DarkMode, null) },
+                                    onClick = { themeMode = StudioThemeMode.DARK; themePreferences.edit().putString("theme_mode", "DARK").apply(); themeMenuExpanded = false })
+                            }
                         }
                     }
                 }
