@@ -26,7 +26,7 @@ Evidence labels:
 - Active PR: [#7](https://github.com/mr-yadav07/Ch32_ide/pull/7), open draft.
 - Branch: feature/universal-mcu-environments
 - PR base: audit/deep-completion
-- Latest code checkpoint: 57e523d9e431715d770071c615ae6eb478bf99ca
+- Latest code checkpoint: 5a51731e25b07cb2187379b26710897ff9451d2d
 - PR #7 includes the preceding compiler, workspace, library-manager and audit branches in its ancestry. The stacked PR chain has not been merged into main.
 
 ## Target support boundary
@@ -42,9 +42,11 @@ A passing target compile/link probe is evidence for build generation only. It do
 
 The latest code commit is 57e523d9e431715d770071c615ae6eb478bf99ca.
 
-- Android build run [#50243767484](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50243767484): in progress; safety-invariant step passed, remaining JVM tests and APK/release steps pending.
-- Android compiler/toolchain run [#50243767487](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50243767487): pending.
-- CH32V003 target compiler validation [#50243773998](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50243773998): in progress.
+- Android push build [#50244287542](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50244287542): in progress; safety guards passed, JVM tests running.
+- Android PR build [#50244293301](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50244293301): in progress; safety guards passed, JVM tests running.
+- Compiler/toolchain push build [#50244287555](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50244287555): pending.
+- Compiler/toolchain PR build [#50244293233](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50244293233): pending.
+- CH32V003 target compiler validation [#50244293253](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50244293253): success.
 
 Earlier fully passing baseline: commit 2905c5efe19f1ebd3dfd1761aeab08a34108fd33. Android debug build and compiler-enabled debug/unsigned-release APK workflows passed there. Do not treat that older evidence as validation of the latest test/code additions.
 
@@ -59,6 +61,8 @@ Completed in source or covered by existing/new JVM tests:
 - [x] Dependency-first library install ordering with shared-dependency de-duplication and missing/cyclic dependency rejection tests.
 - [x] Credential-free HTTPS library redirects and package file SHA-256 validation tests.
 - [x] Pure firmware manifest comparison tests for missing/changed target, project, library, compiler and toolchain fingerprints.
+- [x] Build-input fingerprint tests cover project, library, SDK, runtime, resources, native tools and Studio changes.
+- [x] Compiler cancellation token lifecycle tests and target-specific linker-template generation tests for all build-only profiles.
 - [x] Optional release signing configuration; signed output still requires the owner's private keystore.
 
 Still to complete:
