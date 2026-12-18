@@ -9,6 +9,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * Return the first absent or changed manifest field. Keeping this comparison
+ * pure makes firmware freshness rules independently regression-testable.
+ */
+internal fun firstBuildManifestMismatch(
+    actual: Map<String, String>,
+    expected: Map<String, String>
+): String? = expected.entries.firstOrNull { (key, value) -> actual[key] != value }?.key
+
+/**
  * CH32 Studio toolchain host.
  *
  * Executable tools are launched only from Android's APK-extracted
@@ -595,31 +604,40 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "5" || fields["target"] != targetId ||
-                fields["flash_base"] != "0x${targetProfile.flashBase.toString(16).padStart(8, '0')}") {
-                return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
+            val identityMismatch = firstBuildManifestMismatch(
+                fields,
+                linkedMapOf(
+                    "format" to "5",
+                    "target" to targetId,
+                    "flash_base" to "0x${targetProfile.flashBase.toString(16).padStart(8, '0')}"
+                )
+            )
+            if (identityMismatch != null) {
+                return Result(false, null, "Firmware manifest is invalid or targets a different MCU ($identityMismatch).")
             }
-            if (fields["studio_fingerprint"] != studioFingerprint()) {
-                return Result(false, null, "CH32 Studio app was updated after this build. Rebuild before flashing.")
-            }
-            if (fields["project_sha256"] != digestTree(listOf(projectRoot))) {
-                return Result(false, null, "Project files changed after the last successful build. Build again before flashing.")
-            }
-            if (fields["libraries_sha256"] != digestTree(safeLibraries)) {
-                return Result(false, null, "Installed library contents changed after the last build. Build again before flashing.")
-            }
-            if (fields["build_config_sha256"] != buildConfigDigest(buildConfig)) {
-                return Result(false, null, "Project build settings changed after the last build. Build again before flashing.")
-            }
-            if (fields["backend_recipe_sha256"] != backendRecipeDigest(targetId, buildConfig)) {
-                return Result(false, null, "Compiler/linker backend recipe changed after the last build. Build again before flashing.")
-            }
-            if (fields["sdk_sha256"] != digestTree(listOf(sdkRoot)) ||
-                fields["runtime_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))) ||
-                fields["resource_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang/23"))) ||
-                fields["compiler_sha256"] != sha256(clang) ||
-                fields["tools_sha256"] != nativeToolsDigest()) {
-                return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
+            val freshnessMismatch = firstBuildManifestMismatch(
+                fields,
+                linkedMapOf(
+                    "studio_fingerprint" to studioFingerprint(),
+                    "project_sha256" to digestTree(listOf(projectRoot)),
+                    "libraries_sha256" to digestTree(safeLibraries),
+                    "build_config_sha256" to buildConfigDigest(buildConfig),
+                    "backend_recipe_sha256" to backendRecipeDigest(targetId, buildConfig),
+                    "sdk_sha256" to digestTree(listOf(sdkRoot)),
+                    "runtime_sha256" to digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))),
+                    "resource_sha256" to digestTree(listOf(File(toolchainRoot, "lib/clang/23"))),
+                    "compiler_sha256" to sha256(clang),
+                    "tools_sha256" to nativeToolsDigest()
+                )
+            )
+            when (freshnessMismatch) {
+                "studio_fingerprint" -> return Result(false, null, "CH32 Studio app was updated after this build. Rebuild before flashing.")
+                "project_sha256" -> return Result(false, null, "Project files changed after the last successful build. Build again before flashing.")
+                "libraries_sha256" -> return Result(false, null, "Installed library contents changed after the last build. Build again before flashing.")
+                "build_config_sha256" -> return Result(false, null, "Project build settings changed after the last build. Build again before flashing.")
+                "backend_recipe_sha256" -> return Result(false, null, "Compiler/linker backend recipe changed after the last build. Build again before flashing.")
+                "sdk_sha256", "runtime_sha256", "resource_sha256", "compiler_sha256", "tools_sha256" ->
+                    return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
             }
             val elf = File(outputRoot, "firmware.elf")
             val hex = File(outputRoot, "firmware.hex")
