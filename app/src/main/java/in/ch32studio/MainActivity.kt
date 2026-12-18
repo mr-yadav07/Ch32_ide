@@ -2626,314 +2626,139 @@ private fun HardwareMetric(
 
 @Composable
 private fun SerialMonitorCard(
-    connected: Boolean,
-    connecting: Boolean,
-    status: String,
-    portDescription: String,
-    baudRate: Int,
-    lineEnding: String,
-    command: String,
-    log: String,
-    onBaudChange: (Int) -> Unit,
-    onLineEndingChange: (String) -> Unit,
-    onCommandChange: (String) -> Unit,
-    onSend: (String) -> Unit,
-    onClear: () -> Unit,
-    onCopy: () -> Unit
+    connected: Boolean, connecting: Boolean, status: String, portDescription: String,
+    baudRate: Int, lineEnding: String, command: String, log: String,
+    onBaudChange: (Int) -> Unit, onLineEndingChange: (String) -> Unit,
+    onCommandChange: (String) -> Unit, onSend: (String) -> Unit,
+    onClear: () -> Unit, onCopy: () -> Unit
 ) {
     val scroll = rememberScrollState()
-    var baudMenuExpanded by remember { mutableStateOf(false) }
-    var endingMenuExpanded by remember { mutableStateOf(false) }
-
-    LaunchedEffect(log) {
-        if (log.isNotEmpty()) scroll.animateScrollTo(scroll.maxValue)
-    }
-
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var baudMenu by remember { mutableStateOf(false) }
+    var endingMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(log) { if (log.isNotEmpty()) scroll.animateScrollTo(scroll.maxValue) }
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Serial monitor", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        if (connected) "USB CDC-ACM • 8-N-1" else "USB CDC-ACM UART console",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("SERIAL CONSOLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Live UART monitor", style = MaterialTheme.typography.titleMedium)
                 }
-                Text(
-                    if (connected) "LIVE" else if (connecting) "OPENING" else "OFFLINE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (connected) MaterialTheme.colorScheme.tertiary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                status,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (status.contains("failed", true) || status.contains("error", true))
-                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (portDescription.isNotBlank()) {
-                Text(portDescription, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            // Live serial output stays at the top of this workspace.
-            Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 280.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.medium
-            ) {
-                if (log.isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(
-                            if (connected) "Waiting for serial data…" else "Connect a CDC-ACM device to start monitoring.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    SelectionContainer {
-                        Text(
-                            log,
-                            modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp),
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                Surface(color = if (connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(8.dp)) {
+                    Text(if (connected) "CONNECTED" else if (connecting) "CONNECTING" else "OFFLINE",
+                        Modifier.padding(horizontal = 9.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall)
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCopy, enabled = log.isNotEmpty()) { Text("Copy output") }
-                OutlinedButton(onClick = onClear, enabled = log.isNotEmpty()) { Text("Clear output") }
+            Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (portDescription.isNotBlank()) Text(portDescription, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(Modifier.fillMaxWidth().height(210.dp), color = Color(0xFF101820), shape = RoundedCornerShape(10.dp)) {
+                if (log.isEmpty()) Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(if (connected) "Waiting for serial data…" else "Connect a CDC serial interface to begin.",
+                        color = Color(0xFF78909C), style = MaterialTheme.typography.bodySmall)
+                } else SelectionContainer {
+                    Text(log, Modifier.fillMaxSize().verticalScroll(scroll).padding(11.dp),
+                        fontFamily = FontFamily.Monospace, color = Color(0xFFD7E3EA), style = MaterialTheme.typography.bodySmall)
+                }
             }
-
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                TextButton(onClick = onCopy, enabled = log.isNotEmpty()) { Text("Copy output") }
+                TextButton(onClick = onClear, enabled = log.isNotEmpty()) { Text("Clear output") }
+            }
             HorizontalDivider()
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Baud rate", style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("BAUD", style = MaterialTheme.typography.labelSmall)
                 Box {
-                    OutlinedButton(onClick = { baudMenuExpanded = true }) { Text("$baudRate baud") }
-                    DropdownMenu(expanded = baudMenuExpanded, onDismissRequest = { baudMenuExpanded = false }) {
+                    OutlinedButton(onClick = { baudMenu = true }) { Text(baudRate.toString()) }
+                    DropdownMenu(baudMenu, { baudMenu = false }) {
                         WchLinkSerialTransport.SUPPORTED_BAUD_RATES.forEach { rate ->
-                            DropdownMenuItem(text = { Text("$rate baud") }, onClick = {
-                                baudMenuExpanded = false
-                                onBaudChange(rate)
-                            })
+                            DropdownMenuItem(text = { Text(rate.toString()) }, onClick = { baudMenu = false; onBaudChange(rate) })
                         }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Text("8-N-1", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            Text("Command console", style = MaterialTheme.typography.titleMedium)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = command,
-                    onValueChange = onCommandChange,
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    enabled = connected,
-                    label = { Text("Send command") },
-                    placeholder = { Text("Enter UART text…") }
-                )
-                Button(onClick = { onSend(command) }, enabled = connected && command.isNotEmpty()) {
-                    Text("Send")
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Line ending", Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ENDING", style = MaterialTheme.typography.labelSmall)
                 Box {
-                    OutlinedButton(onClick = { endingMenuExpanded = true }) { Text(lineEnding) }
-                    DropdownMenu(expanded = endingMenuExpanded, onDismissRequest = { endingMenuExpanded = false }) {
-                        listOf("CRLF", "LF", "CR", "None").forEach { ending ->
-                            DropdownMenuItem(text = { Text(ending) }, onClick = {
-                                endingMenuExpanded = false
-                                onLineEndingChange(ending)
-                            })
+                    OutlinedButton(onClick = { endingMenu = true }) { Text(lineEnding) }
+                    DropdownMenu(endingMenu, { endingMenu = false }) {
+                        listOf("CRLF", "LF", "CR", "None").forEach { item ->
+                            DropdownMenuItem(text = { Text(item) }, onClick = { endingMenu = false; onLineEndingChange(item) })
                         }
                     }
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = command, onValueChange = onCommandChange, modifier = Modifier.weight(1f),
+                    enabled = connected, singleLine = true, label = { Text("Command") })
+                Button(onClick = { onSend(command) }, enabled = connected && command.isNotEmpty()) { Text("Send") }
+            }
         }
     }
 }
-
 @Composable
-private fun MoreScreen(
-    modifier: Modifier,
-    onLibraries: () -> Unit,
-    onTools: () -> Unit
-) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+private fun MoreScreen(modifier: Modifier, onLibraries: () -> Unit, onTools: () -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("More", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "Additional features that are useful occasionally, kept out of the main workspace navigation.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Card(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Icon(Icons.Default.Build, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Libraries", style = MaterialTheme.typography.titleMedium)
-                    Text("Browse, import, install and manage MCU libraries.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                OutlinedButton(onClick = onLibraries) { Text("Open") }
-            }
-        }
-
-        Card(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Icon(Icons.Default.Terminal, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Tools & diagnostics", style = MaterialTheme.typography.titleMedium)
-                    Text("Check the native toolchain and run compiler environment tests.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                OutlinedButton(onClick = onTools) { Text("Open") }
-            }
-        }
-
-        Text(
-            "Appearance and theme preferences remain available from the palette icon in the top bar.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Additional development tools and workspace controls.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DashboardActionButton(Modifier.fillMaxWidth(), "Libraries", "Browse, import, install and manage MCU packages", onLibraries)
+        DashboardActionButton(Modifier.fillMaxWidth(), "Tools & diagnostics", "Inspect compiler, SDK and native environment", onTools)
     }
 }
-
 @Composable
-private fun StudioSettingsScreen(
-    modifier: Modifier,
-    themeMode: StudioThemeMode,
-    onThemeChange: (StudioThemeMode) -> Unit
-) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("Appearance", style = MaterialTheme.typography.titleLarge)
-        Text("Choose how CH32 Studio looks on this device.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        listOf(
-            StudioThemeMode.SYSTEM to "Follow system",
-            StudioThemeMode.LIGHT to "Light",
-            StudioThemeMode.DARK to "Dark"
-        ).forEach { (mode, label) ->
-            NavigationDrawerItem(
-                label = { Text(label) },
-                selected = themeMode == mode,
-                onClick = { onThemeChange(mode) },
-                icon = {
-                    Icon(
-                        when (mode) {
-                            StudioThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
-                            StudioThemeMode.LIGHT -> Icons.Default.LightMode
-                            StudioThemeMode.DARK -> Icons.Default.DarkMode
-                        }, contentDescription = null
-                    )
+private fun StudioSettingsScreen(modifier: Modifier, themeMode: StudioThemeMode, onThemeChange: (StudioThemeMode) -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        Text("Appearance", style = MaterialTheme.typography.titleMedium)
+        Text("Choose the interface theme.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        listOf(StudioThemeMode.SYSTEM to "Follow system", StudioThemeMode.LIGHT to "Light", StudioThemeMode.DARK to "Dark").forEach { pair ->
+            val selected = themeMode == pair.first
+            Surface(Modifier.fillMaxWidth(), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(pair.second, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    RadioButton(selected = selected, onClick = { onThemeChange(pair.first) })
                 }
-            )
+            }
         }
         HorizontalDivider()
-        Text("Workspace", style = MaterialTheme.typography.titleMedium)
-        Text("Project files, compiler, USB programmer and installed libraries keep their existing data and operation flows during the interface redesign.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("CH32 Studio", style = MaterialTheme.typography.titleMedium)
+        Text("Compiler, project data, USB programmer and installed libraries are managed locally on this device.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-
 @Composable
-private fun ToolsScreen(
-    modifier: Modifier,
-    status: String,
-    running: Boolean,
-    onCheck: () -> Unit,
-    onRun: () -> Unit
-) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Surface(
-            Modifier.fillMaxWidth(),
-            color = if (status.contains("failed", true) || status.contains("error", true))
-                MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ToolsScreen(modifier: Modifier, status: String, running: Boolean, onCheck: () -> Unit, onRun: () -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Diagnostics", style = MaterialTheme.typography.headlineMedium)
+        Text("Validate the native compiler and SDK environment.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(Modifier.fillMaxWidth(), color = Color(0xFF101820), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("TOOLCHAIN DIAGNOSTICS", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (running) "RUNNING" else if (status.contains("failed", true)) "ERROR" else "STATUS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (status.contains("failed", true)) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary)
+                    Text("TOOLCHAIN STATUS", Modifier.weight(1f), color = Color(0xFF63D7C2), style = MaterialTheme.typography.labelSmall)
+                    Text(if (running) "RUNNING" else if (status.contains("failed", true) || status.contains("error", true)) "ERROR" else "READY",
+                        color = Color(0xFFB8CBD3), style = MaterialTheme.typography.labelSmall)
                 }
-                SelectionContainer {
-                    Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                }
+                SelectionContainer { Text(status, fontFamily = FontFamily.Monospace, color = Color(0xFFD7E3EA),
+                    style = MaterialTheme.typography.bodySmall) }
             }
         }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onCheck, enabled = !running,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Check package") }
-            Button(onClick = onRun, enabled = !running,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(if (running) "Running…" else "Run test")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onCheck, enabled = !running, modifier = Modifier.weight(1f)) { Text("Check package") }
+            Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) { Text(if (running) "Running…" else "Run test") }
+        }
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Build pipeline", style = MaterialTheme.typography.titleMedium)
+                Text("The Android ARM64 compiler, RV32EC/ILP32E target ABI and offline CH32 SDK are checked locally. Firmware output includes ELF, Intel HEX and BIN. Flashing uses the separate WCH-LinkE integration.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
-        Text("Native toolchain", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "The Android ARM64 compiler, target ABI and offline CH32 SDK are checked locally.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        HorizontalDivider()
-        Text("Offline build pipeline", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "CH32 Studio verifies its bundled compiler and RV32EC/ILP32E support, extracts checksum-verified SDK/runtime data, then builds ELF, Intel HEX and BIN locally. Flashing uses the separate WCH-LinkE integration.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
-
 @Composable
 private fun EmptyState(title: String, body: String) {
     Card(
