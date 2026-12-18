@@ -125,7 +125,7 @@ fun LibraryManagerScreen(
                 )
             }
             Text(
-                "${installed.size} installed",
+                "${installed.size} versions installed",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.tertiary
             )
