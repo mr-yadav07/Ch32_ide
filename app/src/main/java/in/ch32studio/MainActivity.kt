@@ -1,6 +1,7 @@
 package com.ch32studio
 
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -12,10 +13,18 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -92,7 +101,8 @@ private data class StartupSnapshot(
     val installed: List<LibraryPackage>
 )
 
-private enum class StudioTab { EDITOR, HARDWARE, LIBRARIES, TOOLS }
+private enum class StudioTab { DASHBOARD, EDITOR, HARDWARE, LIBRARIES, TOOLS }
+private enum class StudioThemeMode { SYSTEM, LIGHT, DARK }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,6 +123,9 @@ private fun CH32StudioApp() {
     val programmer = remember { WchLinkEProgrammer(usb) }
     val serialTransport = remember { WchLinkSerialTransport(usb) }
     val scope = rememberCoroutineScope()
+    val themePreferences = remember { context.getSharedPreferences("ch32_studio_ui", android.content.Context.MODE_PRIVATE) }
+    var themeMode by remember { mutableStateOf(runCatching { StudioThemeMode.valueOf(themePreferences.getString("theme_mode", "SYSTEM") ?: "SYSTEM") }.getOrDefault(StudioThemeMode.SYSTEM)) }
+    var themeMenuExpanded by remember { mutableStateOf(false) }
 
     DisposableEffect(toolchain) {
         onDispose {
@@ -131,7 +144,7 @@ private fun CH32StudioApp() {
     var serialCommand by remember { mutableStateOf("") }
     var serialLog by remember { mutableStateOf("") }
 
-    var tab by remember { mutableStateOf(StudioTab.EDITOR) }
+    var tab by remember { mutableStateOf(StudioTab.DASHBOARD) }
     val initialProject = remember { runCatching { store.ensureDefaultProject() } }
     var projectName by rememberSaveable { mutableStateOf(initialProject.getOrDefault("CH32V003_Project")) }
     var activeFilePath by rememberSaveable { mutableStateOf("main.c") }
