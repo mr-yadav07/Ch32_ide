@@ -2396,7 +2396,7 @@ private fun EditorScreen(
                         TextButton(onClick = onRenameFile, enabled = unlocked && selectedEntryPath != "main.c") { Text("Rename") }
                         TextButton(onClick = onDeleteFile, enabled = unlocked && selectedEntryPath != "main.c") { Text("Delete") }
                     }
-                    projectEntries.forEach { entry -> Row(Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp, vertical = 2.dp),
+                    projectEntries.forEach { entry -> Row(Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(if (entry.isDirectory) "▸" else "·", color = MaterialTheme.colorScheme.primary)
                         Text(entry.name, Modifier.weight(1f).padding(start = 7.dp), maxLines = 1, style = MaterialTheme.typography.bodySmall)
