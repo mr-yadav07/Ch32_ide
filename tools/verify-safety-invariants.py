@@ -109,7 +109,7 @@ assert "projectDigestAtStart = digestTree(listOf(projectRoot))" in runner
 assert "libraryDigestAtStart = digestTree(safeLibraries)" in runner
 assert "sdkDigestAtStart = digestTree(listOf(sdkRoot))" in runner
 assert "resourceDigestAtStart = digestTree(listOf(resourceRoot))" in runner
-assert "currentToolsDigest != nativeToolsDigestAtStart" in runner
+assert "buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)" in runner
 assert "BUILD INVALIDATED:" in runner, "Build inputs must not change while compilation is running."
 assert "BUILD CANCELLED before manifest creation." in runner
 assert "BUILD CANCELLED before build finalization." in runner
