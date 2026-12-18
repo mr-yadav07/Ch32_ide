@@ -24,7 +24,7 @@ class ProjectWorkspaceArchivePathTest {
             "src/../main.c",
             "src\\main.c",
             "src/\\\\server",
-            "src/\u0000main.c",
+            "src/" + 0.toChar() + "main.c",
             "",
             "   "
         ).forEach { path -> expectFailure { normalizeProjectArchiveEntryPath(path, false) } }
