@@ -279,7 +279,7 @@ int main(void) {
                         require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
                         FileOutputStream(destination).use { stream ->
                             stream.write(bytes)
-                            stream.fd.sync()
+                            if (syncWrites) stream.fd.sync()
                         }
                     }
                     zip.closeEntry()
