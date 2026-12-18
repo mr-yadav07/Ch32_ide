@@ -754,78 +754,49 @@ private fun CH32StudioApp() {
             gesturesEnabled = !building && !flashing,
             drawerContent = {
                 ModalDrawerSheet(
-                    drawerContainerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.widthIn(max = 340.dp)
+                    drawerContainerColor = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.widthIn(max = 320.dp)
                 ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text("CH32 STUDIO", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary)
-                        Text(projectName, style = MaterialTheme.typography.titleLarge)
-                        Text(selectedTargetId, style = MaterialTheme.typography.bodySmall,
+                    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(Modifier.fillMaxWidth(), color = Color(0xFF13242C), shape = RoundedCornerShape(18.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("CH32 / STUDIO", color = Color(0xFF63D7C2), style = MaterialTheme.typography.labelMedium)
+                                Text(projectName, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                                Text(selectedTargetId, color = Color(0xFFB8CBD3), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("WORKSPACE", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        NavigationDrawerItem(label = { Text("Home") }, selected = tab == StudioTab.DASHBOARD,
+                            icon = { Icon(Icons.Default.Home, null) }, onClick = { tab = StudioTab.DASHBOARD; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        NavigationDrawerItem(label = { Text("Editor") }, selected = tab == StudioTab.EDITOR,
+                            icon = { Icon(Icons.Default.Code, null) }, onClick = { tab = StudioTab.EDITOR; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        NavigationDrawerItem(label = { Text("Hardware") }, selected = tab == StudioTab.HARDWARE,
+                            icon = { Icon(Icons.Default.DeveloperBoard, null) }, onClick = { tab = StudioTab.HARDWARE; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        HorizontalDivider(Modifier.padding(vertical = 7.dp))
+                        Text("TOOLS & SETTINGS", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        NavigationDrawerItem(label = { Text("Libraries") }, selected = tab == StudioTab.LIBRARIES,
+                            icon = { Icon(Icons.Default.Build, null) }, onClick = { tab = StudioTab.LIBRARIES; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        NavigationDrawerItem(label = { Text("Diagnostics") }, selected = tab == StudioTab.TOOLS,
+                            icon = { Icon(Icons.Default.Terminal, null) }, onClick = { tab = StudioTab.TOOLS; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        NavigationDrawerItem(label = { Text("More") }, selected = tab == StudioTab.MORE,
+                            icon = { Icon(Icons.Default.MoreVert, null) }, onClick = { tab = StudioTab.MORE; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        NavigationDrawerItem(label = { Text("Settings") }, selected = tab == StudioTab.SETTINGS,
+                            icon = { Icon(Icons.Default.Palette, null) }, onClick = { tab = StudioTab.SETTINGS; scope.launch { drawerState.close() } },
+                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.weight(1f))
+                        Text("Android embedded development environment",
+                            Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("WORKSPACE", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    NavigationDrawerItem(
-                        label = { Text("Home") }, selected = tab == StudioTab.DASHBOARD,
-                        icon = { Icon(Icons.Default.Home, null) },
-                        onClick = { tab = StudioTab.DASHBOARD; scope.launch { drawerState.close() } },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-                    NavigationDrawerItem(
-                        label = { Text("Editor") }, selected = tab == StudioTab.EDITOR,
-                        icon = { Icon(Icons.Default.Code, null) },
-                        onClick = { tab = StudioTab.EDITOR; scope.launch { drawerState.close() } },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-                    NavigationDrawerItem(
-                        label = { Text("Hardware") }, selected = tab == StudioTab.HARDWARE,
-                        icon = { Icon(Icons.Default.DeveloperBoard, null) },
-                        onClick = { tab = StudioTab.HARDWARE; scope.launch { drawerState.close() } },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                         )
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("ADDITIONAL", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    NavigationDrawerItem(
-                        label = { Text("More tools") },
-                        selected = tab == StudioTab.MORE || tab == StudioTab.LIBRARIES || tab == StudioTab.TOOLS,
-                        icon = { Icon(Icons.Default.MoreVert, null) },
-                        badge = { Text(if (moreExpanded) "−" else "+") },
-                        onClick = { moreExpanded = !moreExpanded; tab = StudioTab.MORE },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-                    if (moreExpanded || tab == StudioTab.LIBRARIES || tab == StudioTab.TOOLS) {
-                        NavigationDrawerItem(
-                            label = { Text("Libraries") }, selected = tab == StudioTab.LIBRARIES,
-                            icon = { Icon(Icons.Default.Build, null) },
-                            onClick = { tab = StudioTab.LIBRARIES; scope.launch { drawerState.close() } },
-                            modifier = Modifier.padding(start = 28.dp, end = 12.dp)
-                        )
-                        NavigationDrawerItem(
-                            label = { Text("Tools & diagnostics") }, selected = tab == StudioTab.TOOLS,
-                            icon = { Icon(Icons.Default.Terminal, null) },
-                            onClick = { tab = StudioTab.TOOLS; scope.launch { drawerState.close() } },
-                            modifier = Modifier.padding(start = 28.dp, end = 12.dp)
-                        )
-                    }
-                    NavigationDrawerItem(
-                        label = { Text("Settings") }, selected = tab == StudioTab.SETTINGS,
-                        icon = { Icon(Icons.Default.Palette, null) },
-                        onClick = { tab = StudioTab.SETTINGS; scope.launch { drawerState.close() } },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text("CH32 Studio • Android IDE",
-                        Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         ) {
