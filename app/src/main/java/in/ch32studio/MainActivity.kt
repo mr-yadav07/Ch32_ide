@@ -2231,6 +2231,12 @@ private fun EditorScreen(
     var targetMenuExpanded by remember { mutableStateOf(false) }
     var projectActionsExpanded by remember { mutableStateOf(false) }
 
+    // Open the compiler console as soon as a build starts so build output
+    // is never hidden behind the Code tab on compact phone screens.
+    LaunchedEffect(building) {
+        if (building) selectedPanel = 2
+    }
+
     LaunchedEffect(output, selectedPanel) {
         if (selectedPanel == 2) consoleScrollState.scrollTo(consoleScrollState.maxValue)
     }
