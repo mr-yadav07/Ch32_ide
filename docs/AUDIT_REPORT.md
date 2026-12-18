@@ -7,38 +7,38 @@
 
 ## Verified implementation boundary
 
-- All 32 registered CH32V003/CH32VM00X ordering codes are build-enabled after CI compile/link matrix validation.
-- CH32V003F4P6 is the only programmer-enabled target; the other 31 targets remain build-only.
-- Compiler path supports C and assembly, not C++/libc++.
-- Project workspace, app-wide library manager, build manifests, compiler packaging, USB programmer and CDC serial paths are implemented in source. Their physical/device coverage is not inferred from source presence.
+- All 32 registered CH32V003/CH32VM00X ordering codes have build profiles and are included in the target compile/link validation.
+- CH32V003F4P6 is the only programmer-enabled target; the other 31 remain build-only.
+- Project compiler path supports C and assembly, not C++/libc++.
+- Project workspace, library manager, MCU resource installer, build manifests, compiler packaging, USB programmer and CDC serial paths are implemented in source.
+- Source implementation, JVM tests, CI, APK production, phone testing and physical hardware evidence remain separate claims.
 
-## Current automated work
+## New regression coverage in the current work
 
-Recent changes on this branch:
-- SDK downloads now follow redirects manually, enforce credential-free HTTPS at every hop, cap redirects, accept unknown content length while enforcing a streaming size limit, and clean up partial downloads.
-- Added JVM tests for HTTPS redirect validation and download size boundaries.
-- Added JVM tests for project archive path normalization, traversal and reserved-path rejection.
+- Dependency-first library installation order, shared dependency de-duplication, missing dependencies and cycles.
+- Credential-free HTTPS library download redirects.
+- Library file SHA-256 verification.
+- Firmware manifest comparison for missing or modified project/library/build/compiler/toolchain fields.
 
-These changes require successful CI on the exact final branch SHA before they are labelled CI-verified.
+The latest changes must pass CI on their exact final branch SHA before being labelled CI-verified.
 
-## Remaining P0 source/release gates
+## Remaining P0 software/repository gates
 
-- Finish MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility sweep.
-- Add adversarial end-to-end project ZIP import/export coverage.
-- Add library dependency resolution, rollback, offline cache and corrupt-package regression tests.
-- Add firmware manifest freshness, cancellation and input-mutation tests where logic can be isolated from Android services.
-- Verify latest compiler-enabled APK contains the intended ARM64 compiler, linker wrapper, runtime archives, Clang resources and notices.
-- Decide/add Gradle wrapper and make clean developer builds reproducible.
-- Complete release signing configuration, clean-install verification, vendor licence review and checksum publication.
-- Reconcile all guides with current implementation and evidence.
+- Complete MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility sweep.
+- Add offline catalogue/cache fallback and corrupt-package integration tests.
+- Add isolated firmware build-cancellation and mid-build input-mutation tests.
+- Complete latest-head Android and compiler-enabled workflows and inspect both APK artifacts, compiler/linker wrapper, runtime archives, Clang resources and notices.
+- Decide/add a checked-in Gradle wrapper and verify clean developer builds.
+- Complete source-to-documentation and stacked-PR integration review.
+- Complete vendor licence/redistribution review, signed release configuration, clean-install validation and checksum publication.
 
 ## Hardware-only gates
 
 - Install the exact final APK and exercise offline compiler, project ZIP, library and cancellation workflows on the Realme C55 (user task).
-- Physical WCH-LinkE mismatch/protection refusal, repeated program/readback/reset, disconnect recovery and CDC UART loopback (hardware task).
+- Physical WCH-LinkE wrong-target/protection refusal, repeated program/readback/reset, disconnect recovery and CDC UART loopback (hardware task).
 
 ## Multi-MCU boundary
 
-VM00X compile/link validation authorizes build generation only. It does not prove physical peripheral behaviour or authorize programming. Keep all 31 non-F4P6 programmer gates disabled until exact device identification, flash geometry, protection handling, loader and physical readback tests pass.
+The current build matrix is not a programmer support matrix. Keep every target except CH32V003F4P6 programmer-disabled until exact ordering-code identity, flash geometry, protection handling, loader behaviour and physical readback are validated.
 
 See [PROJECT_CONTROL.md](PROJECT_CONTROL.md) for the active checkpoint and evidence labels.
