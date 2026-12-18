@@ -279,7 +279,7 @@ int main(void) {
                         require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
                         FileOutputStream(destination).use { stream ->
                             stream.write(bytes)
-                            if (syncWrites) stream.fd.sync()
+                            if (syncWrites) if (syncWrites) stream.fd.sync()
                         }
                     }
                     zip.closeEntry()
@@ -543,12 +543,12 @@ int main(void) {
                 stream.write(value.toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
             }
-            try {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: Exception) {
-                // Some Android and test filesystems reject ATOMIC_MOVE with
-                // exceptions other than AtomicMoveNotSupportedException.
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            if (!temp.renameTo(target)) {
+                try {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: Exception) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
             }
             true
         } catch (_: Exception) {
