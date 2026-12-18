@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,7 +102,7 @@ private data class StartupSnapshot(
     val installed: List<LibraryPackage>
 )
 
-private enum class StudioTab { DASHBOARD, EDITOR, HARDWARE, LIBRARIES, TOOLS }
+private enum class StudioTab { DASHBOARD, EDITOR, HARDWARE, MORE, LIBRARIES, TOOLS }
 private enum class StudioThemeMode { SYSTEM, LIGHT, DARK }
 
 class MainActivity : ComponentActivity() {
@@ -826,18 +827,11 @@ private fun CH32StudioApp() {
                         label = { Text("Hardware") }
                     )
                     NavigationBarItem(
-                        selected = tab == StudioTab.LIBRARIES,
-                        onClick = { tab = StudioTab.LIBRARIES },
+                        selected = tab == StudioTab.MORE || tab == StudioTab.LIBRARIES || tab == StudioTab.TOOLS,
+                        onClick = { tab = StudioTab.MORE },
                         enabled = !building && !flashing,
-                        icon = { Icon(Icons.Default.Build, contentDescription = "Libraries") },
-                        label = { Text("Libraries") }
-                    )
-                    NavigationBarItem(
-                        selected = tab == StudioTab.TOOLS,
-                        onClick = { tab = StudioTab.TOOLS },
-                        enabled = !building && !flashing,
-                        icon = { Icon(Icons.Default.Terminal, contentDescription = "Tools") },
-                        label = { Text("Tools") }
+                        icon = { Icon(Icons.Default.MoreVert, contentDescription = "More") },
+                        label = { Text("More") }
                     )
                 }
             }
@@ -1519,6 +1513,11 @@ private fun CH32StudioApp() {
                         }
                     }
                 )
+                StudioTab.MORE -> MoreScreen(
+                    modifier = Modifier.padding(padding),
+                    onLibraries = { tab = StudioTab.LIBRARIES },
+                    onTools = { tab = StudioTab.TOOLS }
+                )
                 StudioTab.TOOLS -> ToolsScreen(
                     modifier = Modifier.padding(padding),
                     status = toolchainStatus,
@@ -2103,11 +2102,6 @@ private fun DashboardScreen(
             DashboardActionButton(Modifier.weight(1f), "Editor", "Code and build", onOpenEditor)
             DashboardActionButton(Modifier.weight(1f), "Hardware", "USB and programmer", onOpenHardware)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashboardActionButton(Modifier.weight(1f), "Libraries", "Manage packages", onOpenLibraries)
-            DashboardActionButton(Modifier.weight(1f), "Toolchain", "Compiler diagnostics", onOpenTools)
-        }
-
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -2920,6 +2914,68 @@ private fun SerialMonitorCard(
                     MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Composable
+private fun MoreScreen(
+    modifier: Modifier,
+    onLibraries: () -> Unit,
+    onTools: () -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("More", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            "Additional features that are useful occasionally, kept out of the main workspace navigation.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Icon(Icons.Default.Build, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Libraries", style = MaterialTheme.typography.titleMedium)
+                    Text("Browse, import, install and manage MCU libraries.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = onLibraries) { Text("Open") }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Icon(Icons.Default.Terminal, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Tools & diagnostics", style = MaterialTheme.typography.titleMedium)
+                    Text("Check the native toolchain and run compiler environment tests.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = onTools) { Text("Open") }
+            }
+        }
+
+        Text(
+            "Appearance and theme preferences remain available from the palette icon in the top bar.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
