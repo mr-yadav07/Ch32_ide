@@ -26,9 +26,9 @@ Evidence labels:
 - Active PR: [#7](https://github.com/mr-yadav07/Ch32_ide/pull/7), open draft.
 - Branch: feature/universal-mcu-environments
 - PR base: audit/deep-completion
-- Latest code checkpoint: 9c367a18efa5bbbc3efb34733121a8646bbb5765
-- Latest branch HEAD after documentation reconciliation: 7ea2b18716d6ed0eb60bfc12473620cb7f818f45
-- Documentation-only commits followed the code checkpoint; no application or toolchain source changed after 9c367a1.
+- Latest code checkpoint: 7566bc8ef6c3872dbf1fb24999f410bbfa043e29
+- Latest branch HEAD: 7566bc8ef6c3872dbf1fb24999f410bbfa043e29
+- Application changes after 9c367a1 add activity-recreation restoration for the active project/file and recovery of orphaned library-install backups. The latest code checkpoint is 7566bc8.
 
 ## Current target boundary
 
@@ -41,9 +41,9 @@ Evidence labels:
 ## Current CI evidence
 
 For code checkpoint 9c367a18efa5bbbc3efb34733121a8646bbb5765:
-- CH32V003 target compiler validation run [#83](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50224684498): **success**.
-- Android build run [#511](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50224679584): in progress at last check.
-- Android compiler/toolchain run [#347](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50224679562): in progress at last check.
+- CH32V003 target compiler validation run [#89](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50225081305): **success** (code checkpoint 8be8141).
+- Android build run [#515](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50225125991): queued at last check.
+- Android compiler/toolchain run [#351](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50225125817): in progress at last check.
 - Earlier checkpoint c9d1158 had Android build, compiler/toolchain and CH32V003 target validation all pass. Do not substitute that earlier evidence for the newer code changes.
 
 Re-fetch these runs before changing their status. Inspect artifacts after successful compiler packaging; an unsigned release variant is not a signed release.
