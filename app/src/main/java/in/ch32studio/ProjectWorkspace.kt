@@ -59,7 +59,7 @@ internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean
  */
 class ProjectWorkspace private constructor(private val root: File, private val syncWrites: Boolean) {
     constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"), true)
-    internal constructor(rootDirectory: File, @Suppress("UNUSED_PARAMETER") forTesting: Boolean) : this(rootDirectory, false)
+    internal constructor(rootDirectory: File) : this(rootDirectory, false)
     init { root.mkdirs() }
 
     fun listProjects(): List<String> =

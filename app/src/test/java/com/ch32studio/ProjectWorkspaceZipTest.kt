@@ -17,7 +17,7 @@ class ProjectWorkspaceZipTest {
     fun exportImportRoundTripPreservesNestedFilesAndBuildOnlyTarget() {
         val temp = Files.createTempDirectory("ch32-project-zip").toFile()
         try {
-            val store = ProjectWorkspace(File(temp, "projects"), true)
+            val store = ProjectWorkspace(File(temp, "projects"))
             val project = requireNotNull(store.createProject("Original"))
             assertTrue(store.createFolder(project, "src"))
             val code = "int driver(void) { return 7; }\n"
@@ -40,7 +40,7 @@ class ProjectWorkspaceZipTest {
     fun importRejectsTraversalWithoutWritingOutsideWorkspace() {
         val temp = Files.createTempDirectory("ch32-project-zip-slip").toFile()
         try {
-            val store = ProjectWorkspace(File(temp, "projects"), true)
+            val store = ProjectWorkspace(File(temp, "projects"))
             val archive = zip(
                 "../escape.c" to "outside",
                 "main.c" to "int main(void) { return 0; }\n"
@@ -58,7 +58,7 @@ class ProjectWorkspaceZipTest {
     fun importRejectsUnknownTargetMetadataWithoutCreatingProject() {
         val temp = Files.createTempDirectory("ch32-project-invalid-target").toFile()
         try {
-            val store = ProjectWorkspace(File(temp, "projects"), true)
+            val store = ProjectWorkspace(File(temp, "projects"))
             val metadata = """{"schema":2,"name":"Bad","target":"CH32V999","libraryVersions":{},"staticArchives":[],"linkerFlags":[]}"""
             val archive = zip(
                 "Bad/main.c" to "int main(void) { return 0; }\n",
