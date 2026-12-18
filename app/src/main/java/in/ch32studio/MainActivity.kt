@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -789,15 +790,13 @@ private fun CH32StudioApp() {
                         icon = { Icon(Icons.Default.Code, null) },
                         onClick = { tab = StudioTab.EDITOR; scope.launch { drawerState.close() } },
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                        enabled = !building && !flashing && !flashConfirmation
-                    )
+                         )
                     NavigationDrawerItem(
                         label = { Text("Hardware") }, selected = tab == StudioTab.HARDWARE,
                         icon = { Icon(Icons.Default.DeveloperBoard, null) },
                         onClick = { tab = StudioTab.HARDWARE; scope.launch { drawerState.close() } },
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                        enabled = !building && !flashing
-                    )
+                         )
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text("ADDITIONAL", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp),
                         style = MaterialTheme.typography.labelSmall,
@@ -817,8 +816,7 @@ private fun CH32StudioApp() {
                             icon = { Icon(Icons.Default.Build, null) },
                             onClick = { tab = StudioTab.LIBRARIES; scope.launch { drawerState.close() } },
                             modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                            enabled = !building && !flashing
-                        )
+                             )
                         NavigationDrawerItem(
                             label = { Text("Tools & diagnostics") }, selected = tab == StudioTab.TOOLS,
                             icon = { Icon(Icons.Default.Terminal, null) },
@@ -1662,7 +1660,6 @@ private fun CH32StudioApp() {
                 }
             }
         }
-    }
 
 
         if (buildSettingsDialog) {
@@ -2377,7 +2374,7 @@ private fun EditorScreen(
     var selectedPanel by rememberSaveable { mutableStateOf(0) }
     var targetMenuExpanded by remember { mutableStateOf(false) }
     var projectActionsExpanded by remember { mutableStateOf(false) }
-    val outputPreview = output.lineSequence().filter { it.isNotBlank() }.takeLast(2)
+    val outputPreview = output.lineSequence().filter { it.isNotBlank() }.toList().takeLast(2)
         .joinToString("\n").takeLast(360).ifBlank { "Build output and diagnostics will appear here." }
 
     LaunchedEffect(building) {
