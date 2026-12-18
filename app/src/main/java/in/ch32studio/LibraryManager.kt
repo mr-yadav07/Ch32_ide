@@ -123,13 +123,6 @@ internal fun compareLibraryVersions(left: String, right: String): Int {
     return 0
 }
 
-/**
- * Offline-first library manager.
- *
- * Online packages are fetched from a HTTPS JSON registry. Every file has a
- * mandatory SHA-256 digest. Files are staged, path-validated and atomically
- * installed only after the complete package has passed verification.
- */
 internal fun commitLibraryPackageStaging(staging: File, destination: File, backup: File) {
     if (backup.exists()) {
         if (!destination.exists()) {
@@ -155,6 +148,14 @@ internal fun commitLibraryPackageStaging(staging: File, destination: File, backu
     // catalogue; cleanup failure must not hide the committed destination package.
     if (backup.exists()) backup.deleteRecursively()
 }
+
+/**
+ * Offline-first library manager.
+ *
+ * Online packages are fetched from an HTTPS JSON registry. Every file has a
+ * mandatory SHA-256 digest. Files are staged, path-validated and atomically
+ * installed only after the complete package has passed verification.
+ */
 class LibraryManager(context: Context) {
     private val app = context.applicationContext
     private val assets = app.assets
