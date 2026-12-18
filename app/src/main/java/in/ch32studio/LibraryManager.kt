@@ -38,6 +38,20 @@ data class LibraryActionResult(val success: Boolean, val message: String)
  * Explicit pins are resolved first and must be target-compatible. Without a
  * pin, incompatible versions are filtered out before semantic-version sorting.
  */
+internal fun resolveLibraryDownloadRedirect(currentUrl: URL, location: String): URL {
+    val resolved = URL(currentUrl, location)
+    require(resolved.protocol.equals("https", true) && resolved.userInfo == null) {
+        "Library downloads must remain on credential-free HTTPS URLs."
+    }
+    return resolved
+}
+
+internal fun verifyLibraryFileDigest(expected: String, actual: String) {
+    require(Regex("^[a-fA-F0-9]{64}$").matches(expected) && expected.equals(actual, true)) {
+        "Library file SHA-256 verification failed."
+    }
+}
+
 internal fun normalizeLibraryArchiveEntryPath(path: String, isDirectory: Boolean): String {
     val normalized = if (isDirectory) path.removeSuffix("/") else path
     require(
@@ -411,8 +425,10 @@ class LibraryManager(context: Context) {
             for (entry in pkg.files) {
                 val bytes = load(entry)
                 val actual = sha256(bytes)
-                require(actual.equals(entry.sha256, ignoreCase = true)) {
-                    "SHA-256 mismatch for ${entry.path}; package was not installed."
+                try {
+                    verifyLibraryFileDigest(entry.sha256, actual)
+                } catch (_: IllegalArgumentException) {
+                    error("SHA-256 mismatch for ${entry.path}; package was not installed.")
                 }
                 val output = safePackagePath(staging, entry.path)
                 val outputParent = output.parentFile ?: error("Invalid package output path.")
@@ -510,8 +526,11 @@ class LibraryManager(context: Context) {
         for (file in pkg.files) {
             validateRelativePath(file.path)
             require(SHA_PATTERN.matches(file.sha256)) { "Invalid SHA-256 for ${file.path}." }
-            if (file.url != null) require(URL(file.url).protocol.equals("https", true)) {
-                "Only HTTPS package URLs are allowed."
+            if (file.url != null) {
+                val packageUrl = URL(file.url)
+                require(packageUrl.protocol.equals("https", true) && packageUrl.userInfo == null) {
+                    "Only credential-free HTTPS package URLs are allowed."
+                }
             }
         }
         require(pkg.dependencies.all { ID_PATTERN.matches(it) }) { "Invalid dependency identifier." }
@@ -543,7 +562,9 @@ class LibraryManager(context: Context) {
 
     private fun download(url: String, maxBytes: Int): ByteArray {
         var current = URL(url)
-        require(current.protocol.equals("https", true)) { "Only HTTPS downloads are supported." }
+        require(current.protocol.equals("https", true) && current.userInfo == null) {
+            "Only credential-free HTTPS downloads are supported."
+        }
 
         for (redirect in 0..MAX_REDIRECTS) {
             require(current.protocol.equals("https", true)) { "HTTPS redirect to an insecure URL was blocked." }
@@ -561,11 +582,7 @@ class LibraryManager(context: Context) {
                     require(redirect < MAX_REDIRECTS) { "Too many HTTPS redirects while downloading package data." }
                     val location = connection.getHeaderField("Location")
                         ?: error("HTTPS redirect did not include a Location header.")
-                    val next = URL(current, location)
-                    require(next.protocol.equals("https", true)) {
-                        "HTTPS redirect to an insecure URL was blocked."
-                    }
-                    current = next
+                    current = resolveLibraryDownloadRedirect(current, location)
                     continue
                 }
                 require(status in 200..299) { "HTTP $status while downloading package data." }
