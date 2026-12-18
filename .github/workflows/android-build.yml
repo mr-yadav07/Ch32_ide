@@ -15,7 +15,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
   pull_request:
-    branches: [ main, audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
+    branches: [ main, audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
   workflow_dispatch:
 
 concurrency:
