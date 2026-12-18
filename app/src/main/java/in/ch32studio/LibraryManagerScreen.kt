@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,11 +84,42 @@ fun LibraryManagerScreen(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Surface(
+            Modifier.fillMaxWidth(),
+            color = if (status.contains("failed", true) || status.contains("error", true))
+                MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (busy) "LIBRARY OPERATION" else "LIBRARY STATUS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (busy) "Updating library store…" else status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(onClick = onRefresh, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Text(if (busy) "Working…" else "Refresh catalogue")
+            }
+            OutlinedButton(onClick = onImportOffline, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Import ZIP")
+            }
+        }
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Libraries", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "One app-wide library store • shared across all projects",
+                    "Shared app-wide package store",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -96,35 +129,6 @@ fun LibraryManagerScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.tertiary
             )
-        }
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Library sources", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Install packages once into CH32 Studio. Any project can use compatible packages through #include. The build compiles selected package C sources and links project-local static archives.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(onClick = onRefresh, enabled = !busy, modifier = Modifier.weight(1f)) {
-                        Text(if (busy) "Working…" else "Refresh online catalogue")
-                    }
-                    OutlinedButton(onClick = onImportOffline, enabled = !busy) {
-                        Text("Import ZIP")
-                    }
-                }
-                HorizontalDivider()
-                Text(
-                    if (busy) "Updating library store…" else status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
 
         OutlinedTextField(
@@ -260,7 +264,7 @@ fun LibraryManagerScreen(
 
         Spacer(Modifier.height(1.dp))
         Text(
-            "Installation is app-wide, not project-specific. Multiple versions can remain installed; project Build Settings pins the exact version to use. Versions incompatible with the selected MCU are excluded from that project's build.",
+            "Install packages once into CH32 Studio. Compatible projects can include their headers; project Build Settings pins exact package versions. Incompatible versions are excluded from the selected MCU build.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
