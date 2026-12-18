@@ -100,7 +100,7 @@ for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
                    "compiler_sha256", "tools_sha256"):
     assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
     assert f'"{digest_key}" to' in runner, f"Build verification does not compare {digest_key}."
-assert "firstBuildManifestMismatch(fields," in runner, "Firmware freshness checks must use the tested manifest comparator."
+assert "firstBuildManifestMismatch(" in runner and "\n                fields," in runner, "Firmware freshness checks must use the tested manifest comparator."
 assert 'atomicWrite(manifest, manifestContents)' in runner, "Build manifest must be written atomically."
 assert '"studio_fingerprint=$currentStudioFingerprint\\n" +' in runner, "Manifest must bind the exact validated Studio fingerprint."
 assert '"studio_fingerprint" to studioFingerprint()' in runner, "App updates must invalidate stale firmware."
