@@ -830,23 +830,7 @@ class ToolchainRunner(context: Context) {
                 val targetLinker = File(staging, environment.target.sdkRoot + "/" + environment.target.linkerScript)
                 if (targetLinker.canonicalFile != template.canonicalFile) {
                     require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
-                    val flashKiB = environment.target.flashBytes / 1024L
-                    val ramKiB = environment.target.ramBytes / 1024L
-                    val templateFlashKiB = if (isV003Variant) 16L else 32L
-                    val templateRamKiB = if (isV003Variant) 2L else 6L
-                    var script = template.readText()
-                    script = script.replace("LENGTH = ${templateFlashKiB}K", "LENGTH = ${flashKiB}K")
-                        .replace("LENGTH = ${templateRamKiB}K", "LENGTH = ${ramKiB}K")
-                    if (isV003Variant) {
-                        script = script.replace("CH32V003F4P6", environment.target.targetId)
-                    } else {
-                        script = script.replace("CH32V004F6P1", environment.target.targetId)
-                            .replace("CH32V004", environment.target.compilerDefines.first())
-                    }
-                    require(script.contains("LENGTH = ${flashKiB}K") &&
-                        script.contains("LENGTH = ${ramKiB}K")) {
-                        "Generated linker memory layout failed validation for ${environment.target.targetId}."
-                    }
+                    val script = generateTargetLinkerScript(template.readText(), environment.target)
                     targetLinker.writeText(script)
                 }
             }
