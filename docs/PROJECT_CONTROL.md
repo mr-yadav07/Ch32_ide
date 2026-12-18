@@ -1,20 +1,20 @@
 # CH32 Studio — Project control and recovery
 
-**Purpose:** Keep the project resumable and evidence-driven. Source, tests, CI and physical evidence outrank documentation or prior assistant statements.
+**Purpose:** Keep work resumable and evidence-driven. Source, tests, CI and physical evidence outrank documentation or previous status messages.
 
 ## Authority and evidence rules
 
 1. Fetch the current PR, branch head, base head and compare diff before status claims.
-2. Inspect actual call paths: UI → state → service → storage/toolchain/USB.
-3. Check workflow jobs, logs and artifacts for the code SHA being discussed.
+2. Inspect actual UI → state → service → storage/toolchain/USB call paths.
+3. Check workflow jobs, logs and artifacts for the exact code SHA being discussed.
 4. Separate source implementation, unit tests, CI, APK production, phone testing and physical hardware testing.
-5. A selector entry or generic compile probe never enables production build or programming.
-6. Phone installation and phone workflow testing are reserved for the user. Software/repository work remains the assistant's responsibility.
+5. A selector entry or generic compile probe never enables production programming.
+6. Phone installation and phone workflow testing are reserved for the user. Repository/software completion remains the assistant's responsibility.
 
 Evidence labels:
 - **Implemented:** wired source path exists.
-- **Unit-tested:** relevant tests pass.
-- **CI-verified:** named workflow passes on the code checkpoint.
+- **Unit-tested:** relevant JVM tests pass.
+- **CI-verified:** named workflow passes on the exact code checkpoint.
 - **APK-produced:** artifact exists; not a phone test.
 - **Device-tested:** user confirms the named APK and workflow.
 - **Hardware-validated:** physical probe/MCU/peripheral behaviour is tested.
@@ -26,57 +26,75 @@ Evidence labels:
 - Active PR: [#7](https://github.com/mr-yadav07/Ch32_ide/pull/7), open draft.
 - Branch: feature/universal-mcu-environments
 - PR base: audit/deep-completion
-- Latest code checkpoint: 713be0296684f0dc5fe24462d2c0e01b7fab2d32
-- Latest branch HEAD: c25018f78762a4f323d1335ee45f1419015868d3
-- Application changes after 9c367a1 add activity-recreation restoration for the active project/file and recovery of orphaned library-install backups. The duplicate path test was removed in favour of the existing comprehensive ProjectArchivePathTest. Documentation-only commits followed code checkpoint 713be02.
+- Latest code checkpoint: 57e523d9e431715d770071c615ae6eb478bf99ca
+- PR #7 includes the preceding compiler, workspace, library-manager and audit branches in its ancestry. The stacked PR chain has not been merged into main.
 
-## Current target boundary
+## Target support boundary
 
-- **Build-enabled:** all 32 registered CH32V003/CH32VM00X ordering codes.
-- **Programmer-enabled:** CH32V003F4P6 only; the other 31 targets are build-only.
+- **Build-enabled:** 32 registered CH32V003/CH32VM00X ordering codes, subject to the target matrix compiler/linker checks.
+- **Programmer-enabled:** CH32V003F4P6 only; the other 31 targets remain build-only.
 - Project compiler languages: C and assembly. C++/libc++ is not enabled.
 - No signed release APK has been published.
 
-## Current CI evidence
+A passing target compile/link probe is evidence for build generation only. It does not validate exact-silicon peripheral behaviour or authorize programming.
 
-For code checkpoint 9c367a18efa5bbbc3efb34733121a8646bbb5765:
-- CH32V003 target compiler validation run [#92](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50225286283): **success** (code checkpoint 713be02).
-- Android build run [#516](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50225281139): **success**. JVM tests, debug APK, host-probe verification and unsigned release APK passed. Debug APK artifact: 16,247,672 bytes.
-- Android compiler/toolchain run [#352](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50225281186): in progress at last check.
-- Earlier checkpoint c9d1158 had Android build, compiler/toolchain and CH32V003 target validation all pass. Do not substitute that earlier evidence for the newer code changes.
+## Latest CI checkpoint
 
-Re-fetch these runs before changing their status. Inspect artifacts after successful compiler packaging; an unsigned release variant is not a signed release.
+The latest code commit is 57e523d9e431715d770071c615ae6eb478bf99ca.
 
-## Active plan
+- Android build run [#50243767484](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50243767484): in progress; safety-invariant step passed, remaining JVM tests and APK/release steps pending.
+- Android compiler/toolchain run [#50243767487](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50243767487): pending.
+- CH32V003 target compiler validation [#50243773998](https://github.com/mr-yadav07/Ch32_ide/actions/runs/50243773998): in progress.
 
-### P0 — Finish software/repository completion
+Earlier fully passing baseline: commit 2905c5efe19f1ebd3dfd1761aeab08a34108fd33. Android debug build and compiler-enabled debug/unsigned-release APK workflows passed there. Do not treat that older evidence as validation of the latest test/code additions.
 
-- [x] Add secure manual HTTPS redirect validation, redirect cap and bounded streaming download handling for SDK resources.
-- [x] Add unit tests for SDK redirect and content-length validation.
-- [x] Add JVM tests for project ZIP path normalization, traversal and reserved-path rejection.
-- [x] Reconcile README, engineering plan, audit report, multi-MCU notes and technical decisions with the current target boundary.
-- [ ] Complete MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility sweep.
-- [x] Add adversarial end-to-end project ZIP import/export tests for round-trip, traversal and unknown-target metadata.
-- [ ] Add library dependency resolution, rollback, offline cache and corrupt-package regression tests.
-- [ ] Add firmware manifest freshness, cancellation and input-mutation tests where logic can be isolated from Android services.
-- [ ] Complete Android and compiler-enabled workflows for the latest code checkpoint; inspect the packaged compiler, linker wrapper, runtimes, Clang resources and notices.
+## P0 — Remaining software/repository completion
+
+Completed in source or covered by existing/new JVM tests:
+- [x] Secure SDK download redirect validation, redirect cap and bounded streaming download.
+- [x] Project ZIP path normalization, traversal, duplicate and reserved-path tests.
+- [x] Project ZIP import/export round-trip, traversal and unknown-target metadata tests.
+- [x] Library package replacement/rollback tests.
+- [x] Library version selection, project pins and target compatibility tests.
+- [x] Dependency-first library install ordering with shared-dependency de-duplication and missing/cyclic dependency rejection tests.
+- [x] Credential-free HTTPS library redirects and package file SHA-256 validation tests.
+- [x] Pure firmware manifest comparison tests for missing/changed target, project, library, compiler and toolchain fingerprints.
+- [x] Optional release signing configuration; signed output still requires the owner's private keystore.
+
+Still to complete:
+- [ ] Complete MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility audit.
+- [ ] Add offline catalogue/cache fallback and corrupt-package integration regression tests.
+- [ ] Add isolated firmware build cancellation and mid-build input-mutation regression tests.
+- [ ] Complete the exact latest-head Android and compiler-enabled workflows; inspect both APK artifacts and packaged compiler/runtime/notices.
 - [ ] Decide/add a checked-in Gradle wrapper and make clean developer builds reproducible.
-- [x] Add optional release signing configuration; signed output still requires the owner's private keystore.
-- [ ] Complete clean-install verification, vendor licence review and checksum publication.
-- [ ] Finish a final source-to-documentation audit and mark each remaining item passed or explicitly deferred.
+- [ ] Complete source-to-documentation and PR-stack integration review; resolve or explicitly supersede obsolete stacked PRs.
+- [ ] Complete vendor licence/redistribution review, signed release, clean-install checks and checksum publication.
 
-### P1 — User phone testing (reserved for the user)
+## P1 — User phone testing (reserved for the user)
 
-Install the exact final APK on the Realme C55. Test offline compilation, ELF/HEX/BIN output, project creation/edit/import/export, offline/online libraries, version pins, static archives, cancellation and USB/serial workflows. Do not ask the user to do this until P0 software work is complete.
+Only after P0 software work is complete, install the exact final APK on the Realme C55 and test:
+- Offline compilation and ELF/HEX/BIN output.
+- Project create/open/edit/save, file/folder operations and ZIP import/export.
+- Offline/online libraries, dependency resolution, version pins and static archives.
+- Build cancellation and recovery.
+- USB permission, WCH-LinkE identification and serial UI.
 
-### P2 — Physical hardware validation
+Do not ask the user to test an interim APK while P0 work remains.
 
-WCH-LinkE wrong-target/protection refusal, repeated program/readback/reset, disconnect/reconnect recovery and CDC UART loopback at multiple baud rates. These require the physical probe, MCU and test setup; CI cannot satisfy them.
+## P2 — Physical hardware validation
 
-### P3 — Additional MCU production support
+Requires the physical WCH-LinkE, MCU and UART wiring:
+- Wrong-target and protected-target refusal.
+- Repeated program/readback/reset.
+- USB unplug/reconnect recovery.
+- CDC UART loopback at multiple baud rates.
 
-Keep all non-V003F4P6 production build and programming gates disabled until exact-ordering-code SDK/SystemInit, ISA/runtime, linker/memory, peripheral, device-ID, flash geometry, protection and physical readback gates pass.
+CI cannot satisfy these checks.
+
+## P3 — Additional MCU programming support
+
+Keep programming disabled for every target except CH32V003F4P6 until exact-ordering-code datasheet/SDK, ISA/runtime, memory/linker, peripheral, chip-ID, flash geometry, protection, loader and physical readback gates pass.
 
 ## Session handoff
 
-At every continuation, fetch the latest PR/branch head and exact-head workflow runs. Make the smallest coherent changes, add regression tests, avoid unrelated refactors, and update this plan after each substantial task. Never claim phone or hardware success from CI.
+At every continuation, fetch the latest PR/branch head and exact-head workflow runs. Make small coherent changes, add regression tests, update this file after substantial work, and never claim phone or hardware success from CI.
