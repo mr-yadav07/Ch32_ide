@@ -21,8 +21,9 @@ class TargetLinkerScriptTest {
             if (target.sdkRoot == "sdk/ch32v003") {
                 assertFalse(generated.contains("CH32V003F4P6"))
             } else {
-                assertTrue(generated.contains(target.compilerDefines.single()))
-                assertFalse(generated.contains("CH32V004"))
+                val deviceDefine = target.compilerDefines.single()
+                assertTrue(generated.contains(deviceDefine))
+                if (deviceDefine != "CH32V004") assertFalse(generated.contains("CH32V004"))
             }
         }
     }
