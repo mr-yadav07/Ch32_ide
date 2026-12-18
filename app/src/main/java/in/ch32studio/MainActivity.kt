@@ -2333,45 +2333,109 @@ private fun EditorScreen(
     val workspaceActionsEnabled = !building && !flashing && !saving && !flashConfirmation && !probeRunning
     val buildActionEnabled = workspaceActionsEnabled && !libraryBusy && sourceLoadValid
     val saveActionEnabled = workspaceActionsEnabled && sourceLoadValid
-    var selectedPanel by remember { mutableStateOf(0) }
+    var selectedPanel by rememberSaveable { mutableStateOf(0) }
     var targetMenuExpanded by remember { mutableStateOf(false) }
     var projectActionsExpanded by remember { mutableStateOf(false) }
+    val outputPreview = output.lineSequence().filter { it.isNotBlank() }.takeLast(2)
+        .joinToString("\n").takeLast(360).ifBlank { "Build output and diagnostics will appear here." }
 
-    // Open the compiler console as soon as a build starts so build output
-    // is never hidden behind the Code tab on compact phone screens.
     LaunchedEffect(building) {
         if (building) selectedPanel = 2
     }
-
     LaunchedEffect(output, selectedPanel) {
         if (selectedPanel == 2) consoleScrollState.scrollTo(consoleScrollState.maxValue)
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
+        // Output is the first workspace region, never buried below project controls.
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            color = when (outputStatus) {
+                "ERROR" -> MaterialTheme.colorScheme.errorContainer
+                "PASS" -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceVariant
+            },
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (building) "BUILDING" else outputStatus,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = when (outputStatus) {
+                            "ERROR" -> MaterialTheme.colorScheme.onErrorContainer
+                            "PASS" -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = { selectedPanel = 2 },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("Open full output") }
+                }
+                SelectionContainer {
+                    Text(
+                        outputPreview,
+                        modifier = Modifier.fillMaxWidth(),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2
+                    )
+                }
+                if (building) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+
+        // Primary actions follow the output region.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (building) {
+                OutlinedButton(
+                    onClick = onCancelBuild,
+                    enabled = !flashing,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Stop build") }
+            } else {
+                Button(
+                    onClick = onBuild,
+                    enabled = buildActionEnabled,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Build firmware") }
+            }
+            OutlinedButton(
+                onClick = onFlash,
+                enabled = firmwareReady && targetIdentified && !building && !saving && !flashing,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            ) { Text(if (flashing) "Flashing…" else "Flash target") }
+        }
+
+        // Project, target and file operations are secondary workspace controls.
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("WORKSPACE", style = MaterialTheme.typography.labelSmall,
+                Text("PROJECT", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box {
                     OutlinedButton(
                         onClick = { onProjectMenuChange(true) },
                         enabled = workspaceActionsEnabled,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        Text(projectName, maxLines = 1)
-                        Text("  ▾")
+                        Text(projectName, Modifier.weight(1f), maxLines = 1)
+                        Text("⌄")
                     }
-                    DropdownMenu(
-                        expanded = projectMenuExpanded,
-                        onDismissRequest = { onProjectMenuChange(false) }
-                    ) {
+                    DropdownMenu(expanded = projectMenuExpanded, onDismissRequest = { onProjectMenuChange(false) }) {
                         projectNames.forEach { name ->
                             DropdownMenuItem(
                                 text = { Text(name) },
@@ -2382,75 +2446,66 @@ private fun EditorScreen(
                     }
                 }
             }
-            Box {
-                OutlinedButton(
-                    onClick = { targetMenuExpanded = true },
-                    enabled = workspaceActionsEnabled,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(targetId, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        Text("MCU target", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text("TARGET MCU", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    OutlinedButton(
+                        onClick = { targetMenuExpanded = true },
+                        enabled = workspaceActionsEnabled,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(targetId, Modifier.weight(1f), maxLines = 1)
+                        Text("⌄")
                     }
-                    Text(" ▾")
-                }
-                DropdownMenu(
-                    expanded = targetMenuExpanded,
-                    onDismissRequest = { targetMenuExpanded = false }
-                ) {
-                    targetOptions.forEach { target ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(target.displayName)
-                                    Text(
-                                        "${target.architecture} / ${target.abi} • " +
-                                            if (target.buildSupported) "compiler available" else "SDK resources • build pending",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            },
-                            onClick = {
-                                targetMenuExpanded = false
-                                if (workspaceActionsEnabled && target.id != targetId) onTargetChange(target.id)
-                            },
-                            enabled = workspaceActionsEnabled
-                        )
+                    DropdownMenu(expanded = targetMenuExpanded, onDismissRequest = { targetMenuExpanded = false }) {
+                        targetOptions.forEach { target ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(target.displayName)
+                                        Text(
+                                            "${target.architecture} / ${target.abi} • " +
+                                                if (target.buildSupported) "compiler available" else "SDK resources • build pending",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    targetMenuExpanded = false
+                                    if (workspaceActionsEnabled && target.id != targetId) onTargetChange(target.id)
+                                },
+                                enabled = workspaceActionsEnabled
+                            )
+                        }
                     }
                 }
             }
             Box {
-                TextButton(
-                    onClick = { projectActionsExpanded = true },
-                    enabled = workspaceActionsEnabled
-                ) { Text("Project ▾") }
-                DropdownMenu(
-                    expanded = projectActionsExpanded,
-                    onDismissRequest = { projectActionsExpanded = false }
-                ) {
-                    DropdownMenuItem(text = { Text("New project") }, enabled = workspaceActionsEnabled, onClick = {
-                        projectActionsExpanded = false
-                        onNewProject()
-                    })
-                    DropdownMenuItem(text = { Text("Import project ZIP") }, enabled = workspaceActionsEnabled, onClick = {
-                        projectActionsExpanded = false
-                        onImportProject()
-                    })
-                    DropdownMenuItem(text = { Text("Export project ZIP") }, enabled = workspaceActionsEnabled, onClick = {
-                        projectActionsExpanded = false
-                        onExportProject()
-                    })
-                    DropdownMenuItem(text = { Text("Build settings") }, enabled = workspaceActionsEnabled, onClick = {
-                        projectActionsExpanded = false
-                        onBuildSettings()
-                    })
+                IconButton(onClick = { projectActionsExpanded = true }, enabled = workspaceActionsEnabled) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Project actions")
+                }
+                DropdownMenu(expanded = projectActionsExpanded, onDismissRequest = { projectActionsExpanded = false }) {
+                    DropdownMenuItem(text = { Text("New project") }, onClick = {
+                        projectActionsExpanded = false; onNewProject()
+                    }, enabled = workspaceActionsEnabled)
+                    DropdownMenuItem(text = { Text("Import project ZIP") }, onClick = {
+                        projectActionsExpanded = false; onImportProject()
+                    }, enabled = workspaceActionsEnabled)
+                    DropdownMenuItem(text = { Text("Export project ZIP") }, onClick = {
+                        projectActionsExpanded = false; onExportProject()
+                    }, enabled = workspaceActionsEnabled)
+                    DropdownMenuItem(text = { Text("Build settings") }, onClick = {
+                        projectActionsExpanded = false; onBuildSettings()
+                    }, enabled = workspaceActionsEnabled)
                 }
             }
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2459,18 +2514,18 @@ private fun EditorScreen(
             TextButton(onClick = onExport, enabled = saveActionEnabled) { Text("Export source") }
             TextButton(onClick = onCopySource, enabled = sourceLoadValid && !flashing) { Text("Copy code") }
             Text(
-                "$saveStatus • App-wide libraries are resolved automatically when compatible with this MCU.",
+                saveStatus,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         TabRow(selectedTabIndex = selectedPanel) {
-            listOf("Code", "Files", "Build output").forEachIndexed { index, title ->
+            listOf("Code", "Files", "Output").forEachIndexed { index, label ->
                 Tab(
                     selected = selectedPanel == index,
                     onClick = { if (!building && !flashing) selectedPanel = index },
-                    text = { Text(title) }
+                    text = { Text(label) }
                 )
             }
         }
@@ -2495,15 +2550,15 @@ private fun EditorScreen(
                     placeholder = { Text("Write firmware code…") },
                     supportingText = {
                         Text(
-                            if (sourceLoadValid) "Saved locally in this project. Libraries are installed once for the whole app."
-                            else "This file could not be loaded (possibly over the 2 MiB editor limit). Use Open source to replace it, or export the project ZIP to preserve the original."
+                            if (sourceLoadValid) "Saved locally • app-wide libraries resolve automatically for this MCU."
+                            else "Source unavailable. Open another source or export the project ZIP to preserve existing files."
                         )
                     }
                 )
             }
             1 -> {
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     TextButton(onClick = onNewFile, enabled = workspaceActionsEnabled) { Text("New file") }
@@ -2512,42 +2567,31 @@ private fun EditorScreen(
                     TextButton(onClick = onDeleteFile, enabled = workspaceActionsEnabled && selectedEntryPath != "main.c") { Text("Delete") }
                 }
                 Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (projectEntries.isEmpty()) {
                         EmptyState("No project files", "Create a source file or folder to begin.")
                     }
                     projectEntries.forEach { entry ->
                         Surface(
-                            color = if (entry.path == selectedEntryPath)
-                                MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surface,
+                            color = if (entry.path == selectedEntryPath) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.surface,
                             shape = MaterialTheme.shapes.small
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(start = (entry.depth * 10 + 8).dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                                Modifier.fillMaxWidth().padding(start = (entry.depth * 10 + 10).dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(if (entry.isDirectory) "▸" else "·",
-                                    color = MaterialTheme.colorScheme.primary)
-                                Text(
-                                    entry.name,
-                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1
+                                Text(if (entry.isDirectory) "▸" else "·", color = MaterialTheme.colorScheme.primary)
+                                Text(entry.name, Modifier.weight(1f).padding(start = 8.dp),
+                                    style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                if (!entry.isDirectory) Text(
+                                    "${entry.sizeBytes} B",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (!entry.isDirectory) {
-                                    Text("${entry.sizeBytes} B",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                TextButton(
-                                    onClick = { onSelectEntry(entry) },
-                                    enabled = workspaceActionsEnabled
-                                ) {
+                                TextButton(onClick = { onSelectEntry(entry) }, enabled = workspaceActionsEnabled) {
                                     Text(if (entry.path == selectedEntryPath) "Open" else "Select")
                                 }
                             }
@@ -2558,23 +2602,22 @@ private fun EditorScreen(
             else -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Compiler console", style = MaterialTheme.typography.titleSmall)
+                        Text("Build diagnostics", style = MaterialTheme.typography.titleSmall)
                         Text(outputStatus, style = MaterialTheme.typography.labelSmall,
                             color = when (outputStatus) {
                                 "PASS" -> MaterialTheme.colorScheme.tertiary
                                 "ERROR" -> MaterialTheme.colorScheme.error
-                                "BUILDING" -> MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             })
                     }
-                    TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy all") }
+                    TextButton(onClick = onCopyAllOutput, enabled = output.isNotEmpty()) { Text("Copy") }
                     TextButton(onClick = onCopyErrors, enabled = errorOutput.isNotBlank()) { Text("Errors") }
                     TextButton(onClick = onExportOutput, enabled = output.isNotEmpty()) { Text("Export") }
                     TextButton(onClick = onClearOutput, enabled = output.isNotEmpty() && !building && !flashing) { Text("Clear") }
                 }
                 if (building) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Surface(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    Modifier.fillMaxWidth().weight(1f),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = MaterialTheme.shapes.medium
                 ) {
@@ -2587,7 +2630,7 @@ private fun EditorScreen(
                         SelectionContainer {
                             Text(
                                 output,
-                                modifier = Modifier.fillMaxSize().verticalScroll(consoleScrollState).padding(12.dp),
+                                Modifier.fillMaxSize().verticalScroll(consoleScrollState).padding(12.dp),
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -2595,39 +2638,16 @@ private fun EditorScreen(
                     }
                 }
                 if (firmwareReady && buildArtifacts.isNotEmpty()) {
-                    Text(
-                        "Verified: " + buildArtifacts.joinToString("  •  ") { "${it.name} ${it.sizeBytes} B" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary
-                    )
+                    Text("Verified artifacts", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.tertiary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onExportHex, enabled = !building && !flashing, modifier = Modifier.weight(1f)) { Text("Export HEX") }
-                        OutlinedButton(onClick = onExportBin, enabled = !building && !flashing, modifier = Modifier.weight(1f)) { Text("Export BIN") }
+                        OutlinedButton(onClick = onExportHex, enabled = !building && !flashing,
+                            modifier = Modifier.weight(1f)) { Text("Export HEX") }
+                        OutlinedButton(onClick = onExportBin, enabled = !building && !flashing,
+                            modifier = Modifier.weight(1f)) { Text("Export BIN") }
                     }
                 }
             }
-        }
-
-        if (building) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (building) {
-                OutlinedButton(onClick = onCancelBuild, enabled = !flashing, modifier = Modifier.weight(1f)) {
-                    Text("Stop build")
-                }
-            } else {
-                Button(onClick = onBuild, enabled = buildActionEnabled, modifier = Modifier.weight(1f)) {
-                    Text("Build")
-                }
-            }
-            OutlinedButton(
-                onClick = onFlash,
-                enabled = firmwareReady && targetIdentified && !building && !saving && !flashing,
-                modifier = Modifier.weight(1f)
-            ) { Text(if (flashing) "Flashing…" else "Flash") }
         }
         Text(
             when {
