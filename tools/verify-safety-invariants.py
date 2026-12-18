@@ -20,6 +20,7 @@ def read(path: str) -> str:
 profiles = read("app/src/main/java/in/ch32studio/McuTargetProfiles.kt")
 environments = read("app/src/main/java/in/ch32studio/McuEnvironmentCatalog.kt")
 runner = read("app/src/main/java/in/ch32studio/ToolchainRunner.kt")
+linker_generation = read("app/src/main/java/in/ch32studio/TargetLinkerScript.kt")
 programmer = read("app/src/main/java/in/ch32studio/WchLinkEProgrammer.kt")
 main = read("app/src/main/java/in/ch32studio/MainActivity.kt")
 workspace = read("app/src/main/java/in/ch32studio/ProjectWorkspace.kt")
@@ -118,6 +119,10 @@ assert "projectDigestAtStart" in runner and "libraryDigestAtStart" in runner
 assert "studioFingerprintAtStart = studioFingerprint()" in runner
 assert "resource_sha256" in runner, "Clang resource headers must be part of firmware freshness verification."
 assert "hasCompleteToolchainData" in runner, "Incomplete toolchain installs must be detected and recovered safely."
+assert "generateTargetLinkerScript(template.readText(), environment.target)" in runner
+assert "LENGTH = ${flashKiB}K" in linker_generation and "LENGTH = ${ramKiB}K" in linker_generation
+assert "compilerDefines.singleOrNull()" in linker_generation
+assert "generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
 
 assert "0x00300500L" in programmer and "fun isF4P6" in programmer, (
     "WCH-Link target identity must stay restricted to the validated CH32V003F4P6 mask."
