@@ -1,9 +1,14 @@
-// Minimal freestanding CH32V003F4P6 target smoke test.
-// CI verifies that the selected Android/NDK compiler has a working RV32EC backend.
-volatile unsigned int smoke_counter;
+/* Offline target compile/link smoke test for CH32V003F4P6. */
+#include <ch32v00x.h>
 
-int main(void) {
+volatile uint32_t initialized_probe_value = 0x13579BDFu;
+volatile uint32_t zero_initialized_probe_value;
+
+int main(void)
+{
     for (;;) {
-        smoke_counter++;
+        initialized_probe_value ^= 0x00000001u;
+        zero_initialized_probe_value++;
+        __NOP();
     }
 }

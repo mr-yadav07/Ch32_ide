@@ -24,7 +24,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -100,9 +103,23 @@ private class ProjectStore(context: android.content.Context) {
     private fun writeAtomically(target: File, value: String): Boolean {
         return try {
             val temporary = File(target.parentFile, target.name + ".tmp")
-            temporary.writeText(value)
-            if (target.exists() && !target.delete()) return false
-            temporary.renameTo(target)
+            java.io.FileOutputStream(temporary).use { stream ->
+                stream.write(value.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            true
         } catch (_: Exception) {
             false
         }
@@ -117,7 +134,18 @@ private fun CH32StudioApp() {
     val store = remember { ProjectStore(context) }
     val usb = remember { UsbProbeRepository(context) }
     val toolchain = remember { ToolchainRunner(context) }
+    val programmer = remember { WchLinkEProgrammer(usb) }
+    val serialTransport = remember { WchLinkSerialTransport(usb) }
     val scope = rememberCoroutineScope()
+
+    var serialSession by remember { mutableStateOf<WchLinkSerialTransport.Session?>(null) }
+    var serialDeviceId by remember { mutableStateOf<Int?>(null) }
+    var serialConnecting by remember { mutableStateOf(false) }
+    var serialStatus by remember { mutableStateOf("Disconnected") }
+    var serialBaudRate by remember { mutableStateOf(115200) }
+    var serialLineEnding by remember { mutableStateOf("CRLF") }
+    var serialCommand by remember { mutableStateOf("") }
+    var serialLog by remember { mutableStateOf("") }
 
     var tab by remember { mutableStateOf(StudioTab.EDITOR) }
     var projectNames by remember { mutableStateOf(store.listProjects()) }
@@ -131,8 +159,47 @@ private fun CH32StudioApp() {
     var devices by remember { mutableStateOf(usb.devices()) }
     var toolchainStatus by remember { mutableStateOf(toolchain.checkInstalled().output) }
     var probeRunning by remember { mutableStateOf(false) }
+    var identifyingTarget by remember { mutableStateOf(false) }
+    var identifiedTarget by remember { mutableStateOf<WchLinkEProgrammer.TargetIdentity?>(null) }
+    var identifiedDevice by remember { mutableStateOf<android.hardware.usb.UsbDevice?>(null) }
+    var flashConfirmation by remember { mutableStateOf(false) }
+    var flashing by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var building by remember { mutableStateOf(false) }
+    var firmwareReady by remember { mutableStateOf(toolchain.verifyBuiltFirmware(projectName, source).success) }
+    var lastBuiltProject by remember { mutableStateOf(projectName.takeIf { firmwareReady }) }
+
+    LaunchedEffect(serialSession) {
+        val activeSession = serialSession ?: return@LaunchedEffect
+        while (isActive && serialSession === activeSession) {
+            val chunk = try {
+                withContext(Dispatchers.IO) { activeSession.readAvailable() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                serialStatus = "Disconnected: ${error.message ?: "USB read failed"}"
+                runCatching { withContext(Dispatchers.IO) { activeSession.close() } }
+                if (serialSession === activeSession) {
+                    serialSession = null
+                    serialDeviceId = null
+                }
+                return@LaunchedEffect
+            }
+            if (chunk.isNotEmpty()) {
+                val received = String(chunk, Charsets.UTF_8)
+                serialLog = (serialLog + received).takeLast(40000)
+            }
+            delay(8)
+        }
+    }
+
+    DisposableEffect(serialSession) {
+        val sessionToClose = serialSession
+        onDispose {
+            sessionToClose?.let { runCatching { it.close() } }
+        }
+    }
 
     fun report(message: String, status: String = "INFO") {
         output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(50000)
@@ -152,6 +219,8 @@ private fun CH32StudioApp() {
                 }
                 imported.onSuccess { text ->
                     source = text
+                    firmwareReady = false
+                    lastBuiltProject = null
                     saving = true
                     val saved = withContext(Dispatchers.IO) { store.saveSource(projectName, text) }
                     saving = false
@@ -199,6 +268,48 @@ private fun CH32StudioApp() {
                 }
                 result.onSuccess { report("Build log exported.", "PASS") }
                     .onFailure { report("Log export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
+    val exportHexLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val builtProject = lastBuiltProject
+        if (uri != null && builtProject != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = File(context.filesDir, "build/$builtProject/firmware.hex")
+                        require(input.isFile) { "HEX file is no longer available." }
+                        context.contentResolver.openOutputStream(uri, "w")?.use { outputStream ->
+                            input.inputStream().use { it.copyTo(outputStream) }
+                        } ?: error("Could not open the destination file.")
+                    }
+                }
+                result.onSuccess { report("Intel HEX exported.", "PASS") }
+                    .onFailure { report("HEX export failed: ${it.message}", "ERROR") }
+            }
+        }
+    }
+
+    val exportBinLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val builtProject = lastBuiltProject
+        if (uri != null && builtProject != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val input = File(context.filesDir, "build/$builtProject/firmware.bin")
+                        require(input.isFile) { "BIN file is no longer available." }
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { outputStream ->
+                            input.inputStream().use { it.copyTo(outputStream) }
+                        } ?: error("Could not open the destination file.")
+                    }
+                }
+                result.onSuccess { report("Raw BIN exported.", "PASS") }
+                    .onFailure { report("BIN export failed: ${it.message}", "ERROR") }
             }
         }
     }
@@ -267,13 +378,19 @@ private fun CH32StudioApp() {
                     projectMenuExpanded = projectMenu,
                     onProjectMenuChange = { projectMenu = it },
                     source = source,
-                    onSourceChange = { source = it },
+                    onSourceChange = { source = it; firmwareReady = false; lastBuiltProject = null },
                     output = output,
                     outputStatus = outputStatus,
                     saving = saving,
+                    building = building,
+                    firmwareReady = firmwareReady,
+                    targetIdentified = identifiedTarget != null,
+                    flashing = flashing,
                     onSelectProject = { name ->
                         projectName = name
                         source = store.loadSource(name)
+                        firmwareReady = toolchain.verifyBuiltFirmware(name, source).success
+                        lastBuiltProject = name.takeIf { firmwareReady }
                         projectMenu = false
                         report("Opened project '$name'.", "INFO")
                     },
@@ -296,17 +413,47 @@ private fun CH32StudioApp() {
                     },
                     onExport = { exportSourceLauncher.launch("main.c") },
                     onCopySource = { clipboard.setText(AnnotatedString(source)); report("Source copied to clipboard.", "PASS") },
+                    onExportHex = { exportHexLauncher.launch("firmware.hex") },
+                    onExportBin = { exportBinLauncher.launch("firmware.bin") },
                     onBuild = {
-                        report(
-                            "BUILD NOT AVAILABLE\nThe Android ARM64 native execution test passed, but CH32-aware Clang/LLD, CH32V003 startup files and target runtime are not bundled yet. No firmware was produced.",
-                            "PENDING"
-                        )
+                        if (!store.saveSource(projectName, source)) {
+                            report("Could not save source before build.", "ERROR")
+                        } else {
+                            building = true
+                            firmwareReady = false
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        toolchain.buildProject(projectName, source)
+                                    }
+                                    val verified = if (result.success) {
+                                        withContext(Dispatchers.IO) {
+                                            toolchain.verifyBuiltFirmware(projectName, source)
+                                        }
+                                    } else null
+                                    firmwareReady = result.success && verified?.success == true
+                                    lastBuiltProject = if (firmwareReady) projectName else null
+                                    report(
+                                        if (result.success && verified?.success != true) {
+                                            result.output + "\n" + (verified?.output ?: "Build verification failed.")
+                                        } else result.output,
+                                        if (firmwareReady) "PASS" else "ERROR"
+                                    )
+                                    toolchainStatus = toolchain.checkInstalled().output
+                                } finally {
+                                    building = false
+                                }
+                            }
+                        }
                     },
                     onFlash = {
-                        report(
-                            "FLASH NOT AVAILABLE\nUSB permission and descriptor discovery are implemented. WCH-LinkE transport, chip identification, erase/program and readback verification are still pending.",
-                            "PENDING"
-                        )
+                        if (!firmwareReady || lastBuiltProject != projectName) {
+                            report("Build the current project before flashing.", "ERROR")
+                        } else if (identifiedTarget == null || identifiedDevice == null) {
+                            report("Identify the CH32V003F4P6 target in Hardware before flashing.", "ERROR")
+                        } else {
+                            flashConfirmation = true
+                        }
                     },
                     onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
                     onClearOutput = { output = ""; outputStatus = "CLEARED" },
@@ -316,7 +463,102 @@ private fun CH32StudioApp() {
                     modifier = Modifier.padding(padding),
                     devices = devices,
                     scanning = scanning,
+                    serialCapableDeviceIds = devices.filter { serialTransport.supports(it.device) }
+                        .map { it.device.deviceId }.toSet(),
+                    serialDeviceId = serialDeviceId,
+                    serialConnecting = serialConnecting,
+                    serialConnected = serialSession != null,
+                    serialStatus = serialStatus,
+                    serialBaudRate = serialBaudRate,
+                    serialLineEnding = serialLineEnding,
+                    serialCommand = serialCommand,
+                    serialLog = serialLog,
+                    serialPortDescription = serialSession?.portDescription.orEmpty(),
+                    onSerialConnect = { device ->
+                        serialConnecting = true
+                        serialStatus = "Opening CDC-ACM serial port…"
+                        scope.launch {
+                            val previousSession = serialSession
+                            serialSession = null
+                            serialDeviceId = null
+                            if (previousSession != null) {
+                                withContext(Dispatchers.IO) { runCatching { previousSession.close() } }
+                            }
+                            val opened = withContext(Dispatchers.IO) {
+                                runCatching { serialTransport.open(device, serialBaudRate) }
+                            }
+                            opened.onSuccess { session ->
+                                serialSession = session
+                                serialDeviceId = device.deviceId
+                                serialStatus = "Connected • $serialBaudRate baud • 8-N-1"
+                                serialLog = (serialLog + "\n[Connected: ${session.portDescription}]\n").takeLast(40000)
+                                report("Serial monitor connected to ${device.productName ?: device.deviceName}.", "PASS")
+                            }.onFailure { error ->
+                                serialStatus = "Serial connection failed: ${error.message}"
+                                report(serialStatus, "ERROR")
+                            }
+                            serialConnecting = false
+                        }
+                    },
+                    onSerialDisconnect = {
+                        val active = serialSession
+                        serialSession = null
+                        serialDeviceId = null
+                        serialStatus = "Disconnected"
+                        if (active != null) {
+                            scope.launch { withContext(Dispatchers.IO) { runCatching { active.close() } } }
+                        }
+                    },
+                    onSerialBaudChange = { baud ->
+                        serialBaudRate = baud
+                        val active = serialSession
+                        if (active != null) {
+                            scope.launch {
+                                val changed = withContext(Dispatchers.IO) {
+                                    runCatching { active.setBaudRate(baud) }
+                                }
+                                changed.onSuccess {
+                                    serialStatus = "Connected • $baud baud • 8-N-1"
+                                    serialLog = (serialLog + "\n[Baud rate changed to $baud]\n").takeLast(40000)
+                                }.onFailure { error ->
+                                    serialStatus = "Baud change failed: ${error.message}"
+                                }
+                            }
+                        }
+                    },
+                    onSerialLineEndingChange = { serialLineEnding = it },
+                    onSerialCommandChange = { serialCommand = it },
+                    onSerialSend = { command ->
+                        val active = serialSession
+                        if (active == null) {
+                            serialStatus = "Connect a CDC serial port before sending commands."
+                        } else {
+                            val ending = when (serialLineEnding) {
+                                "CRLF" -> "\r\n"
+                                "CR" -> "\r"
+                                "LF" -> "\n"
+                                else -> ""
+                            }
+                            val payload = (command + ending).toByteArray(Charsets.UTF_8)
+                            serialLog = (serialLog + "\n> $command\n").takeLast(40000)
+                            serialCommand = ""
+                            scope.launch {
+                                val sent = withContext(Dispatchers.IO) {
+                                    runCatching { active.write(payload) }
+                                }
+                                sent.onSuccess {
+                                    serialStatus = "Connected • TX ${payload.size} bytes"
+                                }.onFailure { error ->
+                                    serialStatus = "Serial write failed: ${error.message}"
+                                }
+                            }
+                        }
+                    },
+                    onSerialClear = { serialLog = "" },
+                    onSerialCopy = { clipboard.setText(AnnotatedString(serialLog)) },
                     onScan = {
+                        identifiedTarget = null
+                        identifiedDevice = null
                         scanning = true
                         scope.launch {
                             devices = withContext(Dispatchers.IO) { usb.devices() }
@@ -325,13 +567,36 @@ private fun CH32StudioApp() {
                         }
                     },
                     onRequestPermission = { device ->
+                        identifiedTarget = null
+                        identifiedDevice = null
                         usb.requestPermission(device) { granted ->
                             devices = usb.devices()
                             report(
-                                if (granted) "Android USB permission granted. Device identity/protocol still needs validation."
+                                if (granted) "Android USB permission granted. Identify the target to verify WCH-LinkE communication."
                                 else "Android USB permission denied or unavailable.",
                                 if (granted) "PASS" else "ERROR"
                             )
+                        }
+                    },
+                    identifyingTarget = identifyingTarget,
+                    targetIdentity = identifiedTarget,
+                    onIdentifyTarget = { device ->
+                        identifyingTarget = true
+                        identifiedTarget = null
+                        identifiedDevice = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                programmer.identify(device)
+                            }
+                            if (result.success && result.target != null) {
+                                identifiedTarget = result.target
+                                identifiedDevice = device
+                                report(result.message, "PASS")
+                            } else {
+                                report(result.message, "ERROR")
+                            }
+                            devices = withContext(Dispatchers.IO) { usb.devices() }
+                            identifyingTarget = false
                         }
                     }
                 )
@@ -356,6 +621,66 @@ private fun CH32StudioApp() {
             }
         }
 
+        if (flashConfirmation) {
+            val targetSnapshot = identifiedTarget
+            val deviceSnapshot = identifiedDevice
+            AlertDialog(
+                onDismissRequest = { if (!flashing) flashConfirmation = false },
+                title = { Text("Confirm firmware flash") },
+                text = {
+                    Text(
+                        "This will program the current BIN to CH32V003F4P6 at 0x08000000. " +
+                            "Code Flash may be erased/rewritten. Keep the programmer, target and phone connected. " +
+                            "The app will refuse mismatched or protected targets, then read back and compare the firmware.\n\n" +
+                            "Target: ${targetSnapshot?.partName ?: "not identified"}\n" +
+                            "Chip ID: 0x${targetSnapshot?.chipId?.toString(16)?.padStart(8, '0') ?: "unknown"}\n" +
+                            "Project: $projectName"
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !flashing && targetSnapshot != null && deviceSnapshot != null,
+                        onClick = {
+                            val device = deviceSnapshot
+                            val target = targetSnapshot
+                            val projectSnapshot = projectName
+                            val sourceSnapshot = source
+                            if (device != null && target != null) {
+                                flashConfirmation = false
+                                flashing = true
+                                scope.launch {
+                                    val outcome = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val verification = toolchain.verifyBuiltFirmware(projectSnapshot, sourceSnapshot)
+                                            if (!verification.success) {
+                                                WchLinkEProgrammer.Outcome(false, verification.output)
+                                            } else {
+                                                val bin = File(context.filesDir, "build/$projectSnapshot/firmware.bin")
+                                                require(bin.isFile && bin.length() in 1..(16L * 1024L)) {
+                                                    "Verified firmware BIN is missing or outside the 16 KB Flash limit."
+                                                }
+                                                programmer.flash(device, target, bin.readBytes())
+                                            }
+                                        }.getOrElse {
+                                            WchLinkEProgrammer.Outcome(false, "Flash preparation failed: ${it.message}")
+                                        }
+                                    }
+                                    report(outcome.message, if (outcome.success) "PASS" else "ERROR")
+                                    flashing = false
+                                }
+                            }
+                        }
+                    ) { Text(if (flashing) "Flashing…" else "Flash and verify") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !flashing,
+                        onClick = { flashConfirmation = false }
+                    ) { Text("Cancel") }
+                }
+            )
+        }
+
         if (newProjectDialog) {
             AlertDialog(
                 onDismissRequest = { newProjectDialog = false },
@@ -378,6 +703,8 @@ private fun CH32StudioApp() {
                             projectNames = store.listProjects()
                             projectName = created
                             source = store.loadSource(created)
+                            firmwareReady = false
+                            lastBuiltProject = null
                             report("Created project '$created'.", "PASS")
                         }
                         newProjectDialog = false
@@ -403,12 +730,18 @@ private fun EditorScreen(
     output: String,
     outputStatus: String,
     saving: Boolean,
+    building: Boolean,
+    firmwareReady: Boolean,
+    targetIdentified: Boolean,
+    flashing: Boolean,
     onSelectProject: (String) -> Unit,
     onNewProject: () -> Unit,
     onImport: () -> Unit,
     onSave: () -> Unit,
     onExport: () -> Unit,
     onCopySource: () -> Unit,
+    onExportHex: () -> Unit,
+    onExportBin: () -> Unit,
     onBuild: () -> Unit,
     onFlash: () -> Unit,
     onCopyAllOutput: () -> Unit,
@@ -469,6 +802,7 @@ private fun EditorScreen(
         OutlinedTextField(
             value = source,
             onValueChange = onSourceChange,
+            enabled = !flashing,
             modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 440.dp),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             label = { Text("main.c") },
@@ -477,8 +811,35 @@ private fun EditorScreen(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onBuild, modifier = Modifier.weight(1f)) { Text("Build") }
-            OutlinedButton(onClick = onFlash, modifier = Modifier.weight(1f)) { Text("Flash") }
+            Button(
+                onClick = onBuild,
+                enabled = !building && !saving && !flashing,
+                modifier = Modifier.weight(1f)
+            ) { Text(if (building) "Building…" else "Build") }
+            OutlinedButton(
+                onClick = onFlash,
+                enabled = firmwareReady && targetIdentified && !building && !saving && !flashing,
+                modifier = Modifier.weight(1f)
+            ) { Text(if (flashing) "Flashing…" else "Flash firmware") }
+        }
+        Text(
+            when {
+                !firmwareReady -> "Build current source to prepare verified firmware."
+                !targetIdentified -> "Identify the WCH-LinkE target in Hardware to enable flashing."
+                else -> "Ready: source and BIN integrity verified; CH32V003F4P6 target identified."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (firmwareReady) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onExportHex, modifier = Modifier.weight(1f)) {
+                    Text("Export HEX")
+                }
+                OutlinedButton(onClick = onExportBin, modifier = Modifier.weight(1f)) {
+                    Text("Export BIN")
+                }
+            }
         }
 
         HorizontalDivider()
@@ -529,21 +890,109 @@ private fun HardwareScreen(
     modifier: Modifier,
     devices: List<UsbProbeRepository.DeviceInfo>,
     scanning: Boolean,
+    identifyingTarget: Boolean,
+    targetIdentity: WchLinkEProgrammer.TargetIdentity?,
+    serialCapableDeviceIds: Set<Int>,
+    serialDeviceId: Int?,
+    serialConnecting: Boolean,
+    serialConnected: Boolean,
+    serialStatus: String,
+    serialBaudRate: Int,
+    serialLineEnding: String,
+    serialCommand: String,
+    serialLog: String,
+    serialPortDescription: String,
     onScan: () -> Unit,
-    onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit
+    onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit,
+    onIdentifyTarget: (android.hardware.usb.UsbDevice) -> Unit,
+    onSerialConnect: (android.hardware.usb.UsbDevice) -> Unit,
+    onSerialDisconnect: () -> Unit,
+    onSerialBaudChange: (Int) -> Unit,
+    onSerialLineEndingChange: (String) -> Unit,
+    onSerialCommandChange: (String) -> Unit,
+    onSerialSend: (String) -> Unit,
+    onSerialClear: () -> Unit,
+    onSerialCopy: () -> Unit
 ) {
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Programmer connection", style = MaterialTheme.typography.headlineSmall)
+        Text("Hardware", style = MaterialTheme.typography.headlineSmall)
+
+        // Keep every connection/target status display together at the top.
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Connection overview", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HardwareMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "USB devices",
+                        value = devices.size.toString()
+                    )
+                    HardwareMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "Permission",
+                        value = if (devices.any { it.hasPermission }) "Granted" else "Needed"
+                    )
+                    HardwareMetric(
+                        modifier = Modifier.weight(1f),
+                        label = "Target",
+                        value = if (targetIdentity != null) "Identified" else "Unknown"
+                    )
+                }
+                HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("MCU", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        targetIdentity?.partName ?: "Not identified",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (targetIdentity != null) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (targetIdentity != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Chip ID", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "0x${targetIdentity.chipId.toString(16).padStart(8, '0')}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Serial port", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        when {
+                            serialConnected -> "Connected"
+                            serialConnecting -> "Connecting…"
+                            else -> "Disconnected"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (serialConnected) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    serialStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (serialStatus.contains("failed", true) || serialStatus.contains("error", true))
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Text("USB devices", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Connect WCH-LinkE to your phone using a USB-C OTG adapter, then scan. Grant Android permission for the detected device.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            "Connect WCH-LinkE through USB-C OTG. The programmer interface and CDC serial interface are handled separately.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
         )
         Button(onClick = onScan, enabled = !scanning, modifier = Modifier.fillMaxWidth()) {
             Text(if (scanning) "Scanning…" else "Scan USB devices")
         }
+
         if (devices.isEmpty()) {
             EmptyState(
                 title = "No USB device detected",
@@ -551,8 +1000,9 @@ private fun HardwareScreen(
             )
         } else {
             devices.forEach { item ->
+                val hasSerial = item.device.deviceId in serialCapableDeviceIds
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleMedium)
                         SelectionContainer {
                             Text(item.displayName, style = MaterialTheme.typography.bodySmall,
@@ -563,7 +1013,11 @@ private fun HardwareScreen(
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 if (item.hasPermission) "Permission granted" else "Permission required",
                                 modifier = Modifier.weight(1f),
@@ -575,16 +1029,243 @@ private fun HardwareScreen(
                                 Button(onClick = { onRequestPermission(item.device) }) {
                                     Text("Grant access")
                                 }
+                            } else if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
+                                OutlinedButton(
+                                    onClick = { onIdentifyTarget(item.device) },
+                                    enabled = !identifyingTarget
+                                ) {
+                                    Text(if (identifyingTarget) "Identifying…" else "Identify target")
+                                }
                             }
+                        }
+                        if (hasSerial) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "CDC-ACM serial interface detected",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                if (serialDeviceId == item.device.deviceId && serialConnected) {
+                                    OutlinedButton(onClick = onSerialDisconnect) { Text("Disconnect") }
+                                } else {
+                                    Button(
+                                        onClick = { onSerialConnect(item.device) },
+                                        enabled = item.hasPermission && !serialConnecting
+                                    ) { Text(if (serialConnecting) "Opening…" else "Connect serial") }
+                                }
+                            }
+                        }
+                        if (targetIdentity?.deviceId == item.device.deviceId) {
+                            Text(
+                                "Verified target: ${targetIdentity.partName} • Chip ID 0x${targetIdentity.chipId.toString(16).padStart(8, '0')}",
+                                color = MaterialTheme.colorScheme.tertiary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     }
                 }
             }
         }
-        EmptyState(
-            title = "Programming protocol pending",
-            body = "USB discovery and Android permission are available. WCH-LinkE mode detection, chip identification and safe flash/readback verification still need implementation and hardware testing."
+
+        HorizontalDivider()
+        SerialMonitorCard(
+            connected = serialConnected,
+            connecting = serialConnecting,
+            status = serialStatus,
+            portDescription = serialPortDescription,
+            baudRate = serialBaudRate,
+            lineEnding = serialLineEnding,
+            command = serialCommand,
+            log = serialLog,
+            onBaudChange = onSerialBaudChange,
+            onLineEndingChange = onSerialLineEndingChange,
+            onCommandChange = onSerialCommandChange,
+            onSend = onSerialSend,
+            onClear = onSerialClear,
+            onCopy = onSerialCopy
         )
+
+        EmptyState(
+            title = "WCH-LinkE programmer",
+            body = "The WCH-LinkE programming interface is independent from the CDC serial interface. Flashing is available for the currently supported target only; serial UART data requires the MCU's UART TX/RX pins to be wired to the probe's serial pins."
+        )
+    }
+}
+
+@Composable
+private fun HardwareMetric(
+    modifier: Modifier,
+    label: String,
+    value: String
+) {
+    Card(modifier) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+private fun SerialMonitorCard(
+    connected: Boolean,
+    connecting: Boolean,
+    status: String,
+    portDescription: String,
+    baudRate: Int,
+    lineEnding: String,
+    command: String,
+    log: String,
+    onBaudChange: (Int) -> Unit,
+    onLineEndingChange: (String) -> Unit,
+    onCommandChange: (String) -> Unit,
+    onSend: (String) -> Unit,
+    onClear: () -> Unit,
+    onCopy: () -> Unit
+) {
+    val scroll = rememberScrollState()
+    var baudMenuExpanded by remember { mutableStateOf(false) }
+    var endingMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(log) {
+        if (log.isNotEmpty()) scroll.animateScrollTo(scroll.maxValue)
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Serial monitor", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (connected) "USB CDC-ACM • 8 data bits • no parity • 1 stop bit"
+                        else "USB CDC-ACM UART console",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AssistChip(
+                    onClick = {},
+                    label = { Text(if (connected) "LIVE" else if (connecting) "OPENING" else "OFFLINE") }
+                )
+            }
+
+            if (portDescription.isNotBlank()) {
+                Text(portDescription, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    OutlinedButton(onClick = { baudMenuExpanded = true }) {
+                        Text("$baudRate baud")
+                    }
+                    DropdownMenu(
+                        expanded = baudMenuExpanded,
+                        onDismissRequest = { baudMenuExpanded = false }
+                    ) {
+                        WchLinkSerialTransport.SUPPORTED_BAUD_RATES.forEach { rate ->
+                            DropdownMenuItem(
+                                text = { Text("$rate baud") },
+                                onClick = {
+                                    baudMenuExpanded = false
+                                    onBaudChange(rate)
+                                }
+                            )
+                        }
+                    }
+                }
+                Text("8-N-1", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onCopy, enabled = log.isNotEmpty()) { Text("Copy") }
+                TextButton(onClick = onClear, enabled = log.isNotEmpty()) { Text("Clear") }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 280.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.medium
+            ) {
+                if (log.isEmpty()) {
+                    Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(
+                            if (connected) "Waiting for serial data…" else "Connect a CDC-ACM device to start monitoring.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    SelectionContainer {
+                        Text(
+                            log,
+                            modifier = Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            Text("Command console", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = command,
+                    onValueChange = onCommandChange,
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    enabled = connected,
+                    label = { Text("Send command") },
+                    placeholder = { Text("Enter UART text…") }
+                )
+                Button(
+                    onClick = { onSend(command) },
+                    enabled = connected && command.isNotEmpty()
+                ) { Text("Send") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Line ending", modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    OutlinedButton(onClick = { endingMenuExpanded = true }) {
+                        Text(lineEnding)
+                    }
+                    DropdownMenu(
+                        expanded = endingMenuExpanded,
+                        onDismissRequest = { endingMenuExpanded = false }
+                    ) {
+                        listOf("CRLF", "LF", "CR", "None").forEach { ending ->
+                            DropdownMenuItem(
+                                text = { Text(ending) },
+                                onClick = {
+                                    endingMenuExpanded = false
+                                    onLineEndingChange(ending)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                status,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (status.contains("failed", true) || status.contains("error", true))
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -601,7 +1282,7 @@ private fun ToolsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Native toolchain", style = MaterialTheme.typography.headlineSmall)
-        Text("Checks the Android ARM64 executable bundled inside this APK.",
+        Text("Checks the Android ARM64 compiler, target ABI and offline CH32V003 SDK.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -618,8 +1299,8 @@ private fun ToolsScreen(
             }
         }
         EmptyState(
-            title = "RISC-V compiler not integrated",
-            body = "Android ARM64 execution is verified on this phone. CH32-aware Clang, LLD, target headers and runtime are the next compiler milestone."
+            title = "Offline build pipeline",
+            body = "The app verifies its bundled compiler and RV32EC/ILP32E support, extracts checksum-verified SDK/runtime data, then builds ELF, Intel HEX and BIN locally. Flashing requires the separate WCH-LinkE integration."
         )
     }
 }

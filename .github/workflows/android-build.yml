@@ -4,11 +4,13 @@ on:
   push:
     branches: [ main, audit/target-toolchain ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, audit/target-toolchain ]
   workflow_dispatch:
 
 concurrency:
-  group: ch32-studio-${{ github.run_id }}
+  # One up-to-date Android APK check per PR/branch; run_id would create a
+  # unique group every time and therefore never cancel stale runs.
+  group: ch32-studio-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

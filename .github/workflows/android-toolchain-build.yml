@@ -1,0 +1,95 @@
+name: Build Android CH32 compiler toolchain
+
+on:
+  # Build this expensive native toolchain only when relevant files are pushed
+  # to the development branch. PR synchronize events otherwise match the full
+  # PR diff and can repeatedly restart the multi-hour LLVM build.
+  push:
+    branches: [ audit/target-toolchain ]
+    paths:
+      - 'tools/build-android-ch32-toolchain.sh'
+      - 'tools/build-android-host-probe.sh'
+      - 'app/src/main/cpp/ld_lld_wrapper.c'
+      - 'app/src/main/**'
+      - 'app/build.gradle.kts'
+      - '.github/workflows/android-toolchain-build.yml'
+      - 'toolchain/ch32v003/**'
+      - 'toolchain/probe/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ch32-android-toolchain-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned CH32 LLVM build scripts and patches
+        uses: actions/checkout@v4
+        with:
+          repository: ch32-riscv-ug/ch32rv-toolchain
+          ref: 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
+          path: upstream
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build patch curl xz-utils python3 python3-pip python3-venv file
+      - name: Install pinned Android NDK
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n1)"
+          test -x "$SDKMANAGER"
+          if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
+            yes | "$SDKMANAGER" --install 'ndk;27.2.12479018'
+          fi
+          test -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+      - name: Restore LLVM build cache
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/android-ch32-toolchain
+          key: ch32-llvm-23.1.7-ndk27-${{ runner.os }}-${{ hashFiles('tools/build-android-ch32-toolchain.sh', '.github/workflows/android-toolchain-build.yml', 'upstream/patches/*.patch') }}
+          restore-keys: |
+            ch32-llvm-23.1.7-ndk27-${{ runner.os }}-
+
+      - name: Build Android Bionic CH32-aware compiler and package runtime data
+        run: bash tools/build-android-ch32-toolchain.sh
+
+      - name: Save LLVM build cache
+        if: always() && steps.llvm-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/android-ch32-toolchain
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+      - name: Build native ARM64 probe
+        run: bash tools/build-android-host-probe.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build APK with integrated compiler
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify compiler and target runtime are in the APK
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32clang.so'
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32ldwrapper.so'
+          unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/multilib.yaml'
+          unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ch32-studio-android-compiler-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

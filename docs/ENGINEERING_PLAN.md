@@ -1,72 +1,68 @@
 # CH32 Studio — Evidence-based engineering plan
 
-**Baseline:** 2026-12-12  |  **First device:** Realme C55 / Android arm64  |  **MCU:** CH32V003F4P6  |  **Probe:** WCH-LinkE
+**Baseline:** 2026-12-13  |  **Phone:** Realme C55 / Android 15 / arm64  |  **MCU:** CH32V003F4P6  |  **Probe:** WCH-LinkE
 
 ## Goal
-Ship one reliable vertical slice: edit C → offline compile → produce ELF/HEX/BIN → detect WCH-LinkE over OTG → identify CH32V003F4P6 → program → read back and verify → reset/run.
+Deliver a safe vertical slice: edit C → offline compile → ELF/HEX/BIN → WCH-LinkE RV-mode detection → exact MCU identification → explicitly confirmed programming → byte-for-byte readback → reset/run.
 
-## Android host execution — verified
+## M1 — Android-native compiler — device-tested
 
-An NDK-built Android ARM64 PIE executable is packaged in the APK native-library directory and launched from Android's installed `nativeLibraryDir`. The user installed the test APK on the Realme C55 and confirmed:
+The Android APK bundles Bionic/AArch64 compiler tools under `nativeLibraryDir`; target-side runtime and WCH SDK data are installed into app-private storage and SHA-256 verified.
 
-```
-PASS: APK-bundled ARM64 executable launched from nativeLibraryDir.
-CH32_ANDROID_HOST_PROBE_OK
-abi=arm64-v8a
-android_api=26
-compiler=Android_NDK_Clang
-```
+The user ran the compiler with internet disabled on the Realme C55 and supplied this output:
+- Android ARM64 executable launched.
+- Clang accepted RV32EC / ILP32E and emitted an object file.
+- WCH startup, SystemInit, RCC and project `main.c` compiled and linked.
+- ELF32 RISC-V with RVE/RVC flags generated.
+- ELF: 9,144 bytes; HEX: 1,429 bytes; BIN: 500 bytes.
+- Memory report: 500 bytes text, 0 data, 256 bytes BSS.
+- Linker assertions for 16 KB Flash and 2 KB SRAM passed.
 
-This proves the app can launch APK-bundled ARM64 native command-line tools on the actual phone. It does not prove that Clang/LLD have been ported yet.
+Compiler `-L` warning cleanup moved the runtime library search path to the link step only. Each successful build now records SHA-256 digests for source, ELF, HEX and BIN. The app only enables export/flash when the current editor source and all build outputs match that manifest.
 
-## Compiler candidate and next proof
+## M2 — CH32V003 target package — CI-tested
 
-The selected candidate is [ch32rv-toolchain](https://github.com/ch32-riscv-ug/ch32rv-toolchain), a CH32-aware LLVM/Clang + LLD toolchain. Its published README confirms RV32EC/ILP32E and RV32EC_XWCHC/ILP32E runtimes for CH32V003-class devices, and documents clang + lld + llvm-objcopy use. Published host binaries are Linux/glibc, macOS or Windows; they are not Android binaries.
+- [x] RV32EC / Zicsr / ILP32E compiler target.
+- [x] Pinned WCH startup, SystemInit, RCC source, headers and linker script.
+- [x] Flash/RAM linker assertions and ELF architecture checks.
+- [x] ELF, Intel HEX and BIN generation on the phone.
+- [ ] GPIO blink / timer / UART application examples and on-target runtime proof.
 
-Build Android-Bionic ARM64 host tools with the Android NDK on CI/build infrastructure, not on the phone. The generated firmware remains RV32EC/ILP32E bare-metal RISC-V. Pin the exact fork commit, LLVM revision, patches, NDK, build flags and dependency checksums.
+## M3 — WCH-LinkE programmer — implemented, physical validation pending
 
-### Compiler go/no-go tests
-1. [x] APK-bundled ARM64 host executable launches on the Realme C55.
-2. [ ] Android-native clang launches and prints its version.
-3. [ ] Compile and link an offline RV32EC/ILP32E C program.
-4. [ ] Validate output ELF as 32-bit RISC-V RV32EC / ILP32E.
-5. [ ] Generate HEX/BIN and verify addresses and lengths.
-6. [ ] Check image fits 16 KB Flash and 2 KB SRAM.
-7. [ ] Repeat after clean install with network disabled.
+Observed from the user's WCH-LinkE screenshot:
+- RV-mode VID:PID `1A86:8010`.
+- Interface 0: class 255, subclass 128, protocol 85.
+- Programming endpoints: command OUT `0x01`, command IN `0x81`, data OUT `0x02`, data IN `0x82`, all bulk with 64-byte max packets.
+- The device also exposes separate serial and additional interfaces; the flash transport claims interface 0 only.
 
-## Target SDK package
-Pin startup/vector code, linker script, headers, runtime/builtins, GPIO/timer/UART examples, license texts and source revisions. Do not claim examples compile until they pass tests.
+Android transport is implemented with `UsbDeviceConnection.bulkTransfer`. Protocol and CH32V003 flash-loader data are pinned to `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`, and the upstream MIT/Apache license texts are bundled.
 
-## WCH-LinkE Android path
-The current screenshot showed no USB device. This is expected if the programmer is not connected through a working OTG adapter; it is not yet evidence of a USB integration defect.
+The app:
+1. Accepts only WCH RV mode `1A86:8010`, WCH-LinkE firmware variant 2 / 0x12, and the expected vendor-specific interface/endpoints.
+2. Sets CH32V003 debug speed and identifies the target.
+3. Requires family `0x09` and CH32V003F4P6 chip-ID mask `0x00300500`.
+4. Rechecks the same USB device and target before flashing.
+5. Requires read protection and write protection to both report unprotected. It never invokes auto-unprotect.
+6. Writes the verified raw BIN to code Flash base `0x08000000), runs the CH32V003 1024-byte write-pack / 64-byte USB packet loader flow, reads back and compares every firmware byte, then sends soft reset.
+7. Reports failure on command, block acknowledgement, target, protection or readback mismatch.
 
-Next sequence:
-1. Connect WCH-LinkE to the phone using a USB-C OTG adapter/cable.
-2. Tap **Scan USB** and record the device name, VID/PID and interface details.
-3. Implement Android USB permission and pass the open connection file descriptor to native transport.
-4. Identify the target before erase/program.
-5. Program and read back verify before reporting success.
+The following still require the physical board/probe test:
+- [ ] Probe variant response and target identification on the user's WCH-LinkE revision.
+- [ ] Confirm exact CH32V003F4P6 ID.
+- [ ] Verify protection queries on the actual target.
+- [ ] Program a simple test image and verify readback.
+- [ ] Confirm reset/run and expected GPIO behaviour.
+- [ ] Repeat disconnect/reconnect and failure recovery tests.
 
-Reference implementations to inspect: [minichlink](https://github.com/cnlohr/ch32fun/tree/master/minichlink) and [wlink](https://github.com/ch32-rs/wlink). Validate exact versions and licenses before reuse.
+Primary CH32V003F4P6 flash/readback and GPIO execution are now user-confirmed on physical hardware (2026-12-13). Keep reconnect/recovery regression and CDC serial loopback marked pending.
 
-## Milestones
-### M1 — Android-native compiler
-- [x] Host executable packaging and on-device execution proof.
-- [ ] Android-Bionic clang / LLD / objcopy built and launched.
-- [ ] Offline RV32EC/ILP32E compile, link and image generation.
-- [ ] Flash/RAM boundary validation.
+## M4 — IDE and release readiness
 
-### M2 — CH32V003 support package
-- [ ] Pin startup, vector table, linker script, headers and runtime.
-- [ ] Compile GPIO blink, timer interrupt and UART examples.
-- [ ] Enforce Flash/RAM overflow checks.
-
-### M3 — WCH-LinkE integration
-- [ ] Android USB permission and descriptor flow works.
-- [ ] Physical F4P6 ID read and matched.
-- [ ] Erase/program/readback verify/reset works repeatedly.
-
-### M4 — usable IDE and release
-- [ ] Project management, editor, diagnostics and build state machine.
-- [ ] Offline clean install and physical flash tests.
-- [ ] Third-party notices, checksums and signed APK.
+- [x] Project/editor, import/export, output console and build action.
+- [x] Source-bound firmware manifest and stale-output protection.
+- [x] Flash action requires a target identity and explicit destructive-operation confirmation.
+- [x] CI builds Android APK and validates target toolchain.
+- [x] User tested the programmer-enabled APK and confirmed CH32V003F4P6 flash/readback plus GPIO execution.
+- [ ] Physical CDC serial monitor / UART command loopback test.
+- [ ] Repeated runtime/device tests, signed release build and size optimization (deferred until functionality is stable).
