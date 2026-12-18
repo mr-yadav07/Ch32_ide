@@ -19,6 +19,8 @@
 - Credential-free HTTPS library download redirects.
 - Library file SHA-256 verification.
 - Firmware manifest comparison for missing or modified project/library/build/compiler/toolchain fields.
+- Build-input fingerprint comparison for project, library, SDK, runtime, resources, native tools and Studio.
+- Build cancellation-token lifecycle and target-specific linker-script generation across every build-only profile.
 
 The latest changes must pass CI on their exact final branch SHA before being labelled CI-verified.
 
