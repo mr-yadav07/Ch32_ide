@@ -2332,18 +2332,34 @@ private fun DashboardScreen(
             }
         }
 
-        Text("Workspace shortcuts", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onOpenEditor, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                Icon(Icons.Default.Code, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Editor")
-            }
-            OutlinedButton(onClick = onOpenHardware, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                Icon(Icons.Default.DeveloperBoard, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Hardware")
-            }
+        Text("Quick access", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DashboardActionButton(
+                modifier = Modifier.weight(1f),
+                title = "Editor",
+                subtitle = "Write and build code",
+                onClick = onOpenEditor
+            )
+            DashboardActionButton(
+                modifier = Modifier.weight(1f),
+                title = "Hardware",
+                subtitle = "USB and serial",
+                onClick = onOpenHardware
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DashboardActionButton(
+                modifier = Modifier.weight(1f),
+                title = "Libraries",
+                subtitle = "Install packages",
+                onClick = onOpenLibraries
+            )
+            DashboardActionButton(
+                modifier = Modifier.weight(1f),
+                title = "Tools",
+                subtitle = "Compiler diagnostics",
+                onClick = onOpenTools
+            )
         }
         Text(
             "$projectCount project(s)  •  $installedLibraries installed library version(s)",
