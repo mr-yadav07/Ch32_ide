@@ -26,7 +26,7 @@ The Files panel supports nested folders/files, open/edit/save, rename and delete
 | Static archive size | 16 MiB each |
 | Custom linker flags | 32 |
 
-Project ZIP export writes a single top-level project folder and includes project metadata. Import accepts that format or a flat archive with root `main.c`; it rejects duplicate paths, backslashes, absolute/traversal paths, unsafe reserved paths and ambiguous multiple project roots. The imported target must have a build-enabled backend. Existing project names receive a collision-free suffix.
+Project ZIP export writes a single top-level project folder and includes project metadata. Import accepts that format or a flat archive with root `main.c`; it rejects duplicate paths, backslashes, absolute/traversal paths, unsafe reserved paths and ambiguous multiple project roots. The imported target must be registered in the MCU catalog. A registered target may still be build/flash gated; importing a project never enables a backend. Existing project names receive a collision-free suffix.
 
 A source file larger than the editor limit cannot be opened in the built-in editor; it is not silently truncated. Use project ZIP export to preserve files that cannot be edited in the text editor.
 
@@ -92,7 +92,7 @@ The index and package files are bounded in size. Every package file must declare
 
 ## MCU compatibility and build integration
 
-The current build-enabled and flash-enabled target is **CH32V003F4P6 only** (RV32EC / ILP32E). Other WCH parts are research candidates, not supported build targets.
+The only production build-enabled and flash-enabled target is **CH32V003F4P6** (RV32EC / ILP32E). The catalog also registers three additional CH32V003 package variants and 28 CH32VM00X ordering codes for resource selection and compile/link diagnostics; their production build and programming gates remain disabled.
 
 Libraries are app-wide and can be installed even when the current project uses another MCU. Target compatibility is enforced during build resolution. For the selected target, the build:
 - Compiles project `.c` and `.s` sources.
