@@ -191,23 +191,33 @@ cp -a "$LINUX_TC/licenses" "$ASSETS/"
 cp "$LINUX_TC/LICENSE.TXT" "$ASSETS/LICENSE.TXT"
 cp "$LINUX_TC/VERSION.txt" "$ASSETS/UPSTREAM_VERSION.txt"
 
-# Include the exact target SDK sources compiled by CI, so the installed app
-# builds the same CH32V003 project offline.
-rm -rf "$ASSETS/sdk/ch32v003"
-mkdir -p "$ASSETS/sdk/ch32v003"
-cp -a "$ROOT/toolchain/ch32v003/include" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/system" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/peripheral" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/startup" "$ASSETS/sdk/ch32v003/"
-cp -a "$ROOT/toolchain/ch32v003/linker" "$ASSETS/sdk/ch32v003/"
+# Package every MCU SDK directory present in the source tree. The runtime
+# catalog selects the required target at project selection/build time; this
+# loop ensures newly validated target SDKs are included without editing the
+# Android compiler build script again.
+mkdir -p "$ASSETS/sdk"
+for TARGET_SDK in "$ROOT"/toolchain/ch32v*; do
+  [[ -d "$TARGET_SDK" ]] || continue
+  TARGET_ID="$(basename "$TARGET_SDK")"
+  DEST="$ASSETS/sdk/$TARGET_ID"
+  rm -rf "$DEST"
+  mkdir -p "$DEST"
+  for resource in include system peripheral startup linker; do
+    [[ -d "$TARGET_SDK/$resource" ]] || continue
+    cp -a "$TARGET_SDK/$resource" "$DEST/"
+  done
+done
+test -s "$ASSETS/sdk/ch32v003/include/ch32v00x.h"
 cp "$ROOT/toolchain/THIRD_PARTY_NOTICES.md" "$ASSETS/THIRD_PARTY_NOTICES.md"
 cp "$ROOT/toolchain/WLINK-LICENSE-MIT" "$ASSETS/WLINK-LICENSE-MIT"
 cp "$ROOT/toolchain/WLINK-LICENSE-APACHE" "$ASSETS/WLINK-LICENSE-APACHE"
 cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
 Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
 Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
-Firmware target: riscv32-unknown-elf, -march=rv32ec_zicsr, -mabi=ilp32e
-Target libraries: official ch32rv-toolchain v23.1.7-1 RISC-V runtime archives
+Build-enabled firmware targets: 32 registered CH32V003/CH32VM00X ordering codes, baseline RV32EC+Zicsr / ILP32E
+Programmer-enabled target: CH32V003F4P6 only; all other targets are build-only
+Additional staged SDK: CH32VM00X family (28 ordering codes; programming remains disabled)
+Target libraries: official ch32rv-toolchain v23.1.7-1 RV32EC/ILP32E runtime archives
 Linux archive is used only as the source of target-side libraries; no Linux executable is packaged.
 EOF
 (

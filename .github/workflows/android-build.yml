@@ -2,15 +2,20 @@ name: Android build
 
 on:
   push:
-    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui ]
+    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
     paths:
       - 'app/**'
+      - 'toolchain/**'
+      - 'tools/test-ch32v004-target.sh'
+      - 'tools/test-ch32rv-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
+      - 'tools/verify-safety-invariants.py'
+      - '.github/workflows/android-build.yml'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
   pull_request:
-    branches: [ main, audit/target-toolchain ]
+    branches: [ main, audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
   workflow_dispatch:
 
 concurrency:
@@ -27,6 +32,8 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
+      - name: Verify CH32 Studio safety invariants
+        run: python3 tools/verify-safety-invariants.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -45,10 +52,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run JVM unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify APK contains packaged host probe
         run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libch32-host-probe.so'
+      - name: Build unsigned release variant
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify unsigned release APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32-host-probe.so'
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

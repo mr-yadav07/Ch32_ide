@@ -1,34 +1,101 @@
 name: Build Android CH32 compiler toolchain
 
+concurrency:
+  group: android-toolchain-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
-  # Build this expensive native toolchain only when relevant files are pushed
-  # to a development branch. The multi-chip/library workspace branch also
-  # needs a compiler-enabled APK, not only the lightweight host-probe APK.
+  # The native compiler is expensive. A small preflight job checks only the
+  # latest commit so documentation-only PR updates do not cancel/rebuild it.
   push:
-    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
+    branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, feature/universal-mcu-environments ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
+      - 'tools/verify-safety-invariants.py'
+      - 'tools/test-ch32rv-toolchain.sh'
+      - 'tools/test-ch32v004-target.sh'
       - 'app/src/main/cpp/ld_lld_wrapper.c'
       - '.github/workflows/android-toolchain-build.yml'
-      - 'toolchain/ch32v003/**'
-      - 'toolchain/probe/**'
+      - 'toolchain/**'
       - 'app/src/main/java/in/ch32studio/**'
-      - 'app/src/main/assets/offline-libraries/**'
+      - 'app/src/test/**'
+      - 'app/src/main/assets/**'
+      - 'app/src/main/jniLibs/**'
+      - 'app/src/main/res/**'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'library-registry/**'
+  pull_request:
+    branches: [ feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
+    paths:
+      - 'tools/build-android-ch32-toolchain.sh'
+      - 'tools/build-android-host-probe.sh'
+      - 'tools/verify-safety-invariants.py'
+      - 'tools/test-ch32rv-toolchain.sh'
+      - 'tools/test-ch32v004-target.sh'
+      - 'app/src/main/cpp/ld_lld_wrapper.c'
+      - '.github/workflows/android-toolchain-build.yml'
+      - 'toolchain/**'
+      - 'app/src/main/java/in/ch32studio/**'
+      - 'app/src/test/**'
+      - 'app/src/main/assets/**'
+      - 'app/src/main/jniLibs/**'
+      - 'app/src/main/res/**'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
       - 'library-registry/**'
   workflow_dispatch:
-
-concurrency:
-  group: ch32-android-toolchain-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  detect-toolchain-changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+      - name: Check latest commit for compiler-affecting changes
+        id: filter
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^ HEAD)"
+          printf '%s\n' "$changed"
+          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|app/|.github/workflows/android-toolchain-build.yml|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/|library-registry/)' <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-android-toolchain:
+    needs: detect-toolchain-changes
+    if: needs.detect-toolchain-changes.outputs.run == 'true'
+    # Give each expensive compiler build its own queue key. A stale run on
+    # this branch must not hold the concurrency lock and block the latest run.
+    concurrency:
+      group: ch32-android-toolchain-${{ github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -36,6 +103,8 @@ jobs:
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
     steps:
       - uses: actions/checkout@v4
+      - name: Verify CH32 Studio safety invariants
+        run: python3 tools/verify-safety-invariants.py
       - name: Checkout pinned CH32 LLVM build scripts and patches
         uses: actions/checkout@v4
         with:
@@ -59,20 +128,24 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/android-ch32-toolchain
-          key: ch32-llvm-23.1.7-ndk27-${{ runner.os }}-${{ hashFiles('tools/build-android-ch32-toolchain.sh', '.github/workflows/android-toolchain-build.yml', 'upstream/patches/*.patch') }}
+          key: ch32-llvm-23.1.7-ndk27-${{ runner.os }}-${{ hashFiles('tools/build-android-ch32-toolchain.sh', 'upstream/patches/*.patch') }}
           restore-keys: |
             ch32-llvm-23.1.7-ndk27-${{ runner.os }}-
 
       - name: Build Android Bionic CH32-aware compiler and package runtime data
         run: bash tools/build-android-ch32-toolchain.sh
 
+      # Save the expensive compiler build before target validation. If a target
+      # check fails, the next run can restore LLVM and rerun validation quickly.
       - name: Save LLVM build cache
-        if: always() && steps.llvm-cache.outputs.cache-hit != 'true'
+        if: success() && steps.llvm-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: build/android-ch32-toolchain
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+      - name: Validate all CH32VM00X build-only SDK, ISA and linker profiles
+        run: bash tools/test-ch32v004-target.sh
       - name: Build native ARM64 probe
         run: bash tools/build-android-host-probe.sh
       - uses: actions/setup-java@v4
@@ -82,11 +155,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run JVM unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build APK with integrated compiler
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify compiler and target runtime are in the APK
+      - name: Verify compiler and target runtime are in the debug APK
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32clang.so'
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libch32ldwrapper.so'
+          unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/multilib.yaml'
+          unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/'
+      - name: Build unsigned release APK with integrated compiler
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify compiler and target runtime are in the release APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$APK"
           unzip -l "$APK" | grep 'lib/arm64-v8a/libch32clang.so'
           unzip -l "$APK" | grep 'lib/arm64-v8a/libch32ldwrapper.so'
           unzip -l "$APK" | grep 'assets/toolchain/lib/clang-runtimes/multilib.yaml'
@@ -95,4 +180,9 @@ jobs:
         with:
           name: ch32-studio-android-compiler-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ch32-studio-android-compiler-release-unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error

@@ -9,7 +9,6 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -22,11 +21,46 @@ data class ProjectEntry(
 )
 
 /**
+ * Per-project build inputs. Library packages remain app-wide; a project pins
+ * exact installed versions and may opt in to project-local static archives
+ * and a deliberately small, validated set of LLD options.
+ */
+data class ProjectBuildConfig(
+    val libraryVersions: Map<String, String> = emptyMap(),
+    val staticArchives: List<String> = emptyList(),
+    val linkerFlags: List<String> = emptyList()
+)
+
+/** Validate and normalize a ZIP entry before it is extracted into a project staging tree. */
+internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean): String {
+    val normalized = if (isDirectory) path.removeSuffix("/") else path
+    require(
+        normalized.isNotBlank() && !normalized.startsWith("/") &&
+            !normalized.contains('\\') && !normalized.contains('\u0000')
+    ) { "Invalid project ZIP path." }
+    val segments = normalized.split('/')
+    require(segments.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
+        "Unsafe project ZIP path: $normalized"
+    }
+    val isMetadata = segments.size in 1..2 && segments.last() == ".ch32project.json"
+    require(!isDirectory || !isMetadata) { "Project metadata path must be a file, not a directory." }
+    require(segments.none {
+        it.startsWith(".import-staging-") || it.startsWith(".staging-") || it.startsWith(".ch32-tmp-")
+    }) { "Project ZIP contains an internal CH32 Studio staging path." }
+    require(segments.none { it.startsWith(".ch32-") } || isMetadata) {
+        "Project ZIP cannot create reserved CH32 Studio metadata paths."
+    }
+    return normalized
+}
+
+/**
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
  */
-class ProjectWorkspace(context: Context) {
-    private val root = File(context.applicationContext.filesDir, "projects").apply { mkdirs() }
+class ProjectWorkspace private constructor(private val root: File, private val syncWrites: Boolean, private val throwOnWorkspaceErrors: Boolean) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"), true, false)
+    internal constructor(rootDirectory: File) : this(rootDirectory, false, true)
+    init { root.mkdirs() }
 
     fun listProjects(): List<String> =
         root.listFiles()?.filter { it.isDirectory && (File(it, "main.c").isFile || File(it, ".ch32project.json").isFile) }
@@ -34,21 +68,27 @@ class ProjectWorkspace(context: Context) {
 
     fun ensureDefaultProject(): String {
         listProjects().firstOrNull()?.let { return it }
-        return createProject("CH32V003_Project", McuTargetProfiles.DEFAULT_ID) ?: "CH32V003_Project"
+        return createProject("CH32V003_Project", McuTargetProfiles.DEFAULT_ID)
+            ?: error("Could not create the default project. Check available app storage and try again.")
     }
 
     fun createProject(rawName: String, targetId: String = McuTargetProfiles.DEFAULT_ID): String? {
-        require(McuTargetProfiles.isBuildSupported(targetId)) { "No complete compiler/SDK backend is available for $targetId." }
+        require(McuTargetProfiles.isRegistered(targetId)) { "No MCU environment is registered for $targetId." }
         val name = rawName.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
         if (!name.matches(Regex("[A-Za-z0-9_-]{1,40}"))) return null
         val dir = File(root, name)
         if (dir.exists() || !dir.mkdirs()) return null
         return try {
             val metadata = JSONObject()
-                .put("schema", 1)
+                .put("schema", 2)
                 .put("name", name)
                 .put("target", targetId)
-            val starter = """#include <ch32v00x.h>
+                .put("libraryVersions", JSONObject())
+                .put("staticArchives", org.json.JSONArray())
+                .put("linkerFlags", org.json.JSONArray())
+            val deviceHeader = McuTargetProfiles.find(targetId)?.deviceHeader
+                ?: error("Target device header is not defined.")
+            val starter = """#include <$deviceHeader>
 
 int main(void) {
     // Target: $targetId
@@ -59,8 +99,9 @@ int main(void) {
             check(writeAtomic(File(dir, ".ch32project.json"), metadata.toString(2)))
             check(writeAtomic(File(dir, "main.c"), starter))
             name
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             dir.deleteRecursively()
+            if (throwOnWorkspaceErrors) throw error
             null
         }
     }
@@ -100,21 +141,30 @@ int main(void) {
     }
 
     fun writeFile(project: String, relativePath: String, contents: String): Boolean {
+        validateUserEntryPath(relativePath)
         val file = resolve(project, relativePath, mustExist = false)
         require(file.name != ".ch32project.json" && !file.name.startsWith(".ch32-")) {
             "This is a reserved CH32 Studio metadata file."
         }
         require(file.parentFile?.isDirectory == true) { "Parent folder does not exist." }
         require(file.exists().not() || file.isFile) { "A folder already exists at this path." }
+        require(contents.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES) {
+            "File exceeds the 2 MiB built-in editor limit."
+        }
         return writeAtomic(file, contents)
     }
 
     fun saveSource(project: String, source: String): Boolean = writeFile(project, "main.c", source)
 
+    /** Load the required entry source without hiding read/size failures as empty code. */
+    fun readMainSource(project: String): Result<String> =
+        runCatching { readFile(project, "main.c") }
+
     fun loadSource(project: String): String =
-        runCatching { readFile(project, "main.c") }.getOrDefault("")
+        readMainSource(project).getOrDefault("")
 
     fun createFolder(project: String, relativePath: String): Boolean {
+        validateUserEntryPath(relativePath)
         val folder = resolve(project, relativePath, mustExist = false)
         require(!folder.exists()) { "An entry with this name already exists." }
         require(folder.parentFile?.isDirectory == true) { "Parent folder does not exist." }
@@ -122,6 +172,10 @@ int main(void) {
     }
 
     fun createFile(project: String, relativePath: String, template: String = ""): Boolean {
+        validateUserEntryPath(relativePath)
+        require(template.toByteArray(Charsets.UTF_8).size.toLong() <= MAX_TEXT_FILE_BYTES) {
+            "New file template exceeds the 2 MiB text editor limit."
+        }
         val file = resolve(project, relativePath, mustExist = false)
         require(!file.exists()) { "An entry with this name already exists." }
         require(file.parentFile?.isDirectory == true) { "Parent folder does not exist." }
@@ -132,6 +186,7 @@ int main(void) {
         require(oldRelativePath != "main.c" && oldRelativePath != ".ch32project.json") {
             "The main source and project metadata cannot be renamed."
         }
+        validateUserEntryPath(newRelativePath)
         val source = resolve(project, oldRelativePath, mustExist = true)
         val target = resolve(project, newRelativePath, mustExist = false)
         require(!target.exists()) { "Destination already exists." }
@@ -140,6 +195,7 @@ int main(void) {
     }
 
     fun deleteEntry(project: String, relativePath: String): Boolean {
+        validateUserEntryPath(relativePath)
         require(relativePath != "main.c" && relativePath != ".ch32project.json") {
             "The main source and project metadata cannot be deleted."
         }
@@ -151,11 +207,32 @@ int main(void) {
     /** Export the complete project folder into a portable ZIP archive. */
     fun exportProject(project: String, output: OutputStream) {
         val base = projectDirectory(project)
+        val children = base.walkTopDown().filter { entry ->
+            if (entry == base) true else {
+                val relative = entry.relativeTo(base).path.replace(File.separatorChar, '/')
+                !isInternalWorkspacePath(relative)
+            }
+        }.toList()
+        require(children.size - 1 <= MAX_PROJECT_ARCHIVE_ENTRIES) {
+            "Project has too many total files and folders to export as a portable CH32 Studio archive."
+        }
+        val exportFiles = children.filter { it.isFile }
+        require(exportFiles.size <= MAX_PROJECT_IMPORT_FILES) {
+            "Project has too many files to export as a portable CH32 Studio archive."
+        }
+        var totalBytes = 0L
+        for (file in exportFiles) {
+            require(file.length() <= MAX_PROJECT_IMPORT_FILE_BYTES) {
+                "Project file is too large for portable export: ${file.relativeTo(base).path}"
+            }
+            totalBytes += file.length()
+            require(totalBytes <= MAX_PROJECT_IMPORT_BYTES) {
+                "Project exceeds the 64 MiB portable archive limit. Remove files or export them separately."
+            }
+        }
         ZipOutputStream(output.buffered()).use { zip ->
-            val children = base.walkTopDown().toList()
             for (entry in children) {
                 if (entry == base) continue
-                if (entry.isFile && (entry.name.endsWith(".tmp") || entry.name.startsWith(".staging-"))) continue
                 val relative = entry.relativeTo(base).path.replace(File.separatorChar, '/')
                 val archivePath = "$project/$relative" + if (entry.isDirectory) "/" else ""
                 zip.putNextEntry(ZipEntry(archivePath))
@@ -175,19 +252,17 @@ int main(void) {
             require(staging.mkdirs()) { "Could not create project import staging folder." }
             var totalBytes = 0L
             var entries = 0
-            ZipInputStream(input.buffered()).use { zip ->
+            var totalEntries = 0
+            val seenPaths = mutableSetOf<String>()
+            ZipInputStream(BoundedInputStream(input, MAX_PROJECT_IMPORT_ARCHIVE_BYTES).buffered()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val name = entry.name
-                    require(!name.startsWith("/") && !name.contains('\\') && !name.contains('\u0000')) {
-                        "Unsafe ZIP entry path."
+                    val normalized = normalizeProjectArchiveEntryPath(entry.name, entry.isDirectory)
+                    totalEntries++
+                    require(totalEntries <= MAX_PROJECT_ARCHIVE_ENTRIES) {
+                        "Project ZIP contains too many files and folders."
                     }
-                    val normalized = if (entry.isDirectory) name.removeSuffix("/") else name
-                    if (normalized.isBlank()) {
-                        zip.closeEntry()
-                        continue
-                    }
-                    validateProjectRelativePath(normalized)
+                    require(seenPaths.add(normalized)) { "Project ZIP contains a duplicate path: $normalized" }
                     val destination = safeProjectPath(staging, normalized)
                     if (entry.isDirectory) {
                         require(destination.mkdirs() || destination.isDirectory) {
@@ -205,7 +280,7 @@ int main(void) {
                         require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
                         FileOutputStream(destination).use { stream ->
                             stream.write(bytes)
-                            stream.fd.sync()
+                            if (syncWrites) stream.fd.sync()
                         }
                     }
                     zip.closeEntry()
@@ -246,18 +321,28 @@ int main(void) {
             val metadataFile = File(projectRoot, ".ch32project.json")
             if (!metadataFile.isFile) {
                 val metadata = JSONObject()
-                    .put("schema", 1)
+                    .put("schema", 2)
                     .put("name", finalName)
                     .put("target", McuTargetProfiles.DEFAULT_ID)
+                    .put("libraryVersions", JSONObject())
+                    .put("staticArchives", org.json.JSONArray())
+                    .put("linkerFlags", org.json.JSONArray())
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             } else {
+                require(metadataFile.length() <= MAX_PROJECT_METADATA_BYTES) {
+                    "Project metadata exceeds the 64 KiB import limit."
+                }
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
                 val importedTarget = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
-                require(importedTarget.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
-                    "Project ZIP contains an invalid target identifier."
+                require(McuTargetProfiles.isRegistered(importedTarget)) {
+                    "Project ZIP references an MCU without a registered environment: '$importedTarget'."
                 }
+                metadata.put("schema", 2)
                 metadata.put("target", importedTarget)
+                if (!metadata.has("libraryVersions")) metadata.put("libraryVersions", JSONObject())
+                if (!metadata.has("staticArchives")) metadata.put("staticArchives", org.json.JSONArray())
+                if (!metadata.has("linkerFlags")) metadata.put("linkerFlags", org.json.JSONArray())
                 check(writeAtomic(metadataFile, metadata.toString(2)))
             }
 
@@ -288,6 +373,33 @@ int main(void) {
         require(segments.none { it.isBlank() || it == "." || it == ".." || it.length > 120 }) {
             "Unsafe project path: $path"
         }
+        require(segments.none { it.startsWith(".import-staging-") || it.startsWith(".staging-") || it.startsWith(".ch32-tmp-") }) {
+            "Project ZIP contains an internal CH32 Studio staging path."
+        }
+        require(segments.none { it.startsWith(".ch32-") } || isProjectMetadataPath(path)) {
+            "Project ZIP cannot create reserved CH32 Studio metadata paths."
+        }
+    }
+
+    private fun validateUserEntryPath(path: String) {
+        validateProjectRelativePath(path)
+        require(!isProjectMetadataPath(path) && path.split('/').none { it.startsWith(".ch32-") }) {
+            "Project path uses a reserved CH32 Studio metadata name."
+        }
+    }
+
+    private fun isProjectMetadataPath(path: String): Boolean {
+        val segments = path.split('/')
+        return segments.size in 1..2 && segments.last() == ".ch32project.json"
+    }
+
+    private fun isInternalWorkspacePath(path: String): Boolean {
+        if (path == ".ch32project.json") return false
+        return path.split('/').any { segment ->
+            segment.startsWith(".import-staging-") ||
+                segment.startsWith(".staging-") ||
+                segment.startsWith(".ch32-")
+        }
     }
 
     private fun readZipEntry(zip: ZipInputStream, maxBytes: Int): ByteArray {
@@ -305,21 +417,107 @@ int main(void) {
     }
 
     fun targetId(project: String): String {
-        val metadata = File(projectDirectory(project), ".ch32project.json")
-        return runCatching { JSONObject(metadata.readText()).optString("target", McuTargetProfiles.DEFAULT_ID) }
-            .getOrDefault(McuTargetProfiles.DEFAULT_ID)
+        val metadata = readProjectMetadata(project)
+        val target = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
+        require(McuTargetProfiles.isRegistered(target)) {
+            "Project '$project' selects an MCU without a registered environment: $target"
+        }
+        return target
     }
 
     /** Change the MCU profile for this project only; libraries remain app-wide. */
     fun setTarget(project: String, targetId: String): Boolean {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) return false
+        if (!McuTargetProfiles.isRegistered(targetId)) return false
         val metadataFile = File(projectDirectory(project), ".ch32project.json")
         return runCatching {
-            val metadata = JSONObject(metadataFile.readText())
+            val metadata = readProjectMetadata(project)
             metadata.put("target", targetId)
             writeAtomic(metadataFile, metadata.toString(2))
         }.getOrDefault(false)
     }
+
+    /** Read version pins and explicit link inputs for the selected project. */
+    fun buildConfiguration(project: String): ProjectBuildConfig {
+        val metadata = readProjectMetadata(project)
+        val pinsJson = metadata.optJSONObject("libraryVersions") ?: JSONObject()
+        val pins = buildMap {
+            val keys = pinsJson.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val version = pinsJson.getString(id)
+                require(LIBRARY_ID_PATTERN.matches(id) && LIBRARY_VERSION_PATTERN.matches(version)) {
+                    "Invalid project library version pin: $id=$version"
+                }
+                put(id, version)
+            }
+        }
+        val archives = jsonArrayStrings(metadata.optJSONArray("staticArchives"))
+        val flags = jsonArrayStrings(metadata.optJSONArray("linkerFlags"))
+        val config = ProjectBuildConfig(pins, archives, flags)
+        validateBuildConfiguration(project, config)
+        return config
+    }
+
+    /** Projects with an explicit version pin that would break if this library is removed. */
+    fun projectsPinningLibrary(libraryId: String): List<String> =
+        listProjects().filter { project ->
+            runCatching {
+                val metadata = readProjectMetadata(project)
+                metadata.optJSONObject("libraryVersions")?.has(libraryId) == true
+            }.getOrDefault(true)
+        }
+
+    /** Persist a project-scoped dependency selection and safe linker inputs. */
+    fun setBuildConfiguration(project: String, config: ProjectBuildConfig): Boolean = runCatching {
+        validateBuildConfiguration(project, config)
+        val metadataFile = File(projectDirectory(project), ".ch32project.json")
+        val metadata = readProjectMetadata(project)
+        val pinJson = JSONObject()
+        config.libraryVersions.toSortedMap().forEach { (id, version) -> pinJson.put(id, version) }
+        metadata.put("schema", 2)
+        metadata.put("libraryVersions", pinJson)
+        metadata.put("staticArchives", org.json.JSONArray(config.staticArchives))
+        metadata.put("linkerFlags", org.json.JSONArray(config.linkerFlags))
+        writeAtomic(metadataFile, metadata.toString(2))
+    }.getOrDefault(false)
+
+    private fun readProjectMetadata(project: String): JSONObject {
+        val file = File(projectDirectory(project), ".ch32project.json")
+        require(file.isFile) { "Project metadata is missing." }
+        require(file.length() <= MAX_PROJECT_METADATA_BYTES) {
+            "Project metadata exceeds the 64 KiB limit."
+        }
+        return JSONObject(file.readText(Charsets.UTF_8))
+    }
+
+    private fun validateBuildConfiguration(project: String, config: ProjectBuildConfig) {
+        require(config.libraryVersions.size <= MAX_PROJECT_LIBRARY_PINS) { "Too many project library pins." }
+        for ((id, version) in config.libraryVersions) {
+            require(LIBRARY_ID_PATTERN.matches(id)) { "Invalid library identifier in project pin: $id" }
+            require(LIBRARY_VERSION_PATTERN.matches(version)) { "Invalid library version for $id." }
+        }
+        require(config.staticArchives.size <= MAX_PROJECT_ARCHIVES) { "Too many static archives." }
+        require(config.staticArchives.distinct().size == config.staticArchives.size) { "Duplicate static archive path." }
+        for (path in config.staticArchives) {
+            require(!path.contains('\\')) { "Static archive paths must use forward slashes only: $path" }
+            require(path.endsWith(".a", ignoreCase = true)) { "Only project-local .a archives can be linked: $path" }
+            val archive = resolve(project, path, mustExist = true)
+            require(archive.isFile && archive.length() in 1..MAX_STATIC_ARCHIVE_BYTES) {
+                "Static archive is missing, empty or exceeds the archive limit: $path"
+            }
+        }
+        require(config.linkerFlags.size <= MAX_PROJECT_LINKER_FLAGS) { "Too many custom linker flags." }
+        require(config.linkerFlags.distinct().size == config.linkerFlags.size) { "Duplicate custom linker flag." }
+        for (flag in config.linkerFlags) {
+            require(SAFE_LINKER_FLAGS.any { it.matches(flag) }) {
+                "Unsupported or unsafe linker flag: $flag"
+            }
+        }
+    }
+
+    private fun jsonArrayStrings(array: org.json.JSONArray?): List<String> =
+        if (array == null) emptyList() else (0 until array.length()).map { array.getString(it) }
+
 
     private fun resolve(project: String, relativePath: String, mustExist: Boolean): File {
         val base = projectDirectory(project)
@@ -339,26 +537,46 @@ int main(void) {
         return candidate
     }
 
-    private fun writeAtomic(target: File, value: String): Boolean = try {
-        val temp = File(target.parentFile, target.name + ".tmp")
-        FileOutputStream(temp).use { stream ->
-            stream.write(value.toByteArray(Charsets.UTF_8))
-            stream.fd.sync()
+    private fun writeAtomic(target: File, value: String): Boolean {
+        val temp = File(target.parentFile, ".ch32-tmp-${target.name}-${System.nanoTime()}")
+        return try {
+            FileOutputStream(temp).use { stream ->
+                stream.write(value.toByteArray(Charsets.UTF_8))
+                if (syncWrites) stream.fd.sync()
+            }
+            if (!temp.renameTo(target)) {
+                try {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: Exception) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+            true
+        } catch (error: Exception) {
+            if (throwOnWorkspaceErrors) throw error
+            false
+        } finally {
+            if (temp.exists()) runCatching { temp.delete() }
         }
-        try {
-            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        true
-    } catch (_: Exception) {
-        false
     }
 
     companion object {
         private const val MAX_TEXT_FILE_BYTES = 2L * 1024L * 1024L
-        private const val MAX_PROJECT_IMPORT_FILE_BYTES = 8 * 1024 * 1024
+        private const val MAX_PROJECT_IMPORT_FILE_BYTES = 16 * 1024 * 1024
         private const val MAX_PROJECT_IMPORT_BYTES = 64L * 1024L * 1024L
+        private const val MAX_PROJECT_IMPORT_ARCHIVE_BYTES = 80L * 1024L * 1024L
         private const val MAX_PROJECT_IMPORT_FILES = 512
+        private const val MAX_PROJECT_ARCHIVE_ENTRIES = 1024
+        private const val MAX_PROJECT_METADATA_BYTES = 64L * 1024L
+        private const val MAX_PROJECT_LIBRARY_PINS = 128
+        private const val MAX_PROJECT_ARCHIVES = 32
+        private const val MAX_PROJECT_LINKER_FLAGS = 32
+        private const val MAX_STATIC_ARCHIVE_BYTES = 16L * 1024L * 1024L
+        private val LIBRARY_ID_PATTERN = Regex("[a-z0-9][a-z0-9._-]{1,63}")
+        private val LIBRARY_VERSION_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}")
+        private val SAFE_LINKER_FLAGS = listOf(
+            Regex("-Wl,--wrap=[A-Za-z][A-Za-z0-9_]{0,95}"),
+            Regex("-Wl,--undefined=[A-Za-z][A-Za-z0-9_]{0,95}")
+        )
     }
 }

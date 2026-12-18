@@ -31,7 +31,7 @@ The WCH-LinkE protocol identifies the probe firmware variant and then attaches t
 Any other family/ID or unknown probe variant is rejected. The USB device ID, serial (when exposed) and probe variant are rechecked before a flash operation.
 
 ## Flash safety
-- Build outputs have SHA-256 metadata tied to the exact current `main.c`.
+- Firmware manifest format 5 binds the full project tree, selected libraries, project build settings, target SDK, compiler runtime, Clang resource headers, packaged native tools, backend recipe and installed app identity/revision. ELF/HEX/BIN outputs are individually SHA-256 checked before flashing.
 - Raw BIN must be non-empty and no larger than 16 KB.
 - Flash address is `0x08000000`; the ELF/HEX linker origin remains the MCU-relative zero address used by the WCH target linker script.
 - Read-protection and write-protection status are queried first. Protected or unknown states abort.
@@ -50,4 +50,4 @@ Any other family/ID or unknown probe variant is rejected. The USB device ID, ser
 7. Verify intended GPIO output on the board.
 8. Repeat replug, permission and mismatch/protection failure tests.
 
-Protocol/flash-loader reference: `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`; attribution and license texts are included in the repository and APK. The implementation has not yet been physically validated; CI only proves Android build/package correctness.
+Protocol/flash-loader reference: `ch32-rs/wlink` commit `97575ad4d1550b576774a5198a645124a3d07eda`; attribution and license texts are included in the repository and APK. One physical CH32V003F4P6 cycle was user-confirmed on 2026-12-13 using a Realme C55 and WCH-LinkE: chip ID `0x00300500`, 804-byte BIN programmed, exact readback match, reset sent, and RGB GPIO execution observed. CI validates APK build and packaging only; repeated protection-abort, wrong-target, disconnect/reconnect recovery and CDC serial loopback tests remain pending.

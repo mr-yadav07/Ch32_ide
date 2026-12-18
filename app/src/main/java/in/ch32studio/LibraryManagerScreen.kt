@@ -6,11 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -45,26 +44,38 @@ fun LibraryManagerScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(0) }
+
     val offlineById = offlineCatalog.associateBy { it.id }
     val onlineById = onlineCatalog.associateBy { it.id }
-    val installedById = installed.associateBy { it.id }
-    val packages = (offlineCatalog + onlineCatalog + installed)
-        .associateBy { it.id }
-        .values
-        .filter { pkg ->
-            val matchesQuery = query.isBlank() ||
-                pkg.name.contains(query, true) ||
-                pkg.id.contains(query, true) ||
-                pkg.description.contains(query, true) ||
-                pkg.targets.any { it.contains(query, true) }
-            val matchesTab = when (selectedTab) {
-                1 -> installedById.containsKey(pkg.id)
-                2 -> !installedById.containsKey(pkg.id)
-                else -> true
-            }
-            matchesQuery && matchesTab
+    val installedById = installed.groupBy { it.id }
+
+    val packageIds = (offlineCatalog.map { it.id } + onlineCatalog.map { it.id } + installed.map { it.id })
+        .distinct()
+        .sortedBy { id ->
+            (onlineById[id] ?: offlineById[id] ?: installedById[id]?.firstOrNull())
+                ?.name?.lowercase() ?: id
         }
-        .sortedBy { it.name.lowercase() }
+
+    val packages = packageIds.mapNotNull { id ->
+        val pkg = onlineById[id] ?: offlineById[id] ?: installedById[id]?.firstOrNull()
+            ?: return@mapNotNull null
+        val installedVersions = installedById[id].orEmpty().map { it.version }.toSet()
+        val hasNewOffline = offlineById[id]?.version?.let { it !in installedVersions } == true
+        val hasNewOnline = onlineById[id]?.version?.let { it !in installedVersions } == true
+        val matchesQuery = query.isBlank() ||
+            pkg.name.contains(query, true) ||
+            pkg.id.contains(query, true) ||
+            pkg.description.contains(query, true) ||
+            pkg.version.contains(query, true) ||
+            pkg.targets.any { it.contains(query, true) } ||
+            installedVersions.any { it.contains(query, true) }
+        val matchesTab = when (selectedTab) {
+            1 -> installedVersions.isNotEmpty()
+            2 -> hasNewOffline || hasNewOnline
+            else -> true
+        }
+        if (matchesQuery && matchesTab) pkg else null
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -74,18 +85,24 @@ fun LibraryManagerScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Libraries", style = MaterialTheme.typography.headlineSmall)
-                Text("One app-wide library store • shared across all projects",
+                Text(
+                    "One app-wide library store • shared across all projects",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            AssistChip(onClick = {}, label = { Text("${installed.size} installed") })
+            Text(
+                "${installed.size} versions installed",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.tertiary
+            )
         }
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Library sources", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Install packages once into CH32 Studio. Any project can use them through #include when the package supports that project's MCU. The build automatically adds compatible headers and compiles packaged C sources.",
+                    "Install packages once into CH32 Studio. Any project can use compatible packages through #include. The build compiles selected package C sources and links project-local static archives.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -116,7 +133,7 @@ fun LibraryManagerScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("Search libraries") },
-            placeholder = { Text("Name, package ID or MCU target") }
+            placeholder = { Text("Name, package ID, version or MCU target") }
         )
 
         TabRow(selectedTabIndex = selectedTab) {
@@ -141,9 +158,14 @@ fun LibraryManagerScreen(
         }
 
         packages.forEach { pkg ->
-            val isInstalled = installedById.containsKey(pkg.id)
-            val hasOffline = offlineById.containsKey(pkg.id)
-            val hasOnline = onlineById.containsKey(pkg.id)
+            val installedVersions = installedById[pkg.id].orEmpty().map { it.version }.distinct().sorted()
+            val hasOffline = offlineById[pkg.id] != null
+            val hasOnline = onlineById[pkg.id] != null
+            val offlineVersion = offlineById[pkg.id]?.version
+            val onlineVersion = onlineById[pkg.id]?.version
+            val offlineInstalled = offlineVersion != null && offlineVersion in installedVersions
+            val onlineInstalled = onlineVersion != null && onlineVersion in installedVersions
+
             Card(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
@@ -152,15 +174,29 @@ fun LibraryManagerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(pkg.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${pkg.id}  •  v${pkg.version}",
+                            Text(
+                                pkg.id,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                Text(if (isInstalled) "INSTALLED" else "AVAILABLE")
-                            }
+                        Text(
+                            if (installedVersions.isEmpty()) "AVAILABLE" else "INSTALLED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (installedVersions.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    Text(
+                        "Catalogue version: ${pkg.version}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (installedVersions.isNotEmpty()) {
+                        Text(
+                            "Installed version(s): ${installedVersions.joinToString()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
                         )
                     }
                     if (pkg.description.isNotBlank()) {
@@ -177,7 +213,8 @@ fun LibraryManagerScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     HorizontalDivider()
-                    if (isInstalled) {
+
+                    if (installedVersions.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "Installed globally • available to compatible projects",
@@ -186,34 +223,44 @@ fun LibraryManagerScreen(
                                 color = MaterialTheme.colorScheme.tertiary
                             )
                             TextButton(onClick = { onUninstall(pkg.id) }, enabled = !busy) {
-                                Text("Uninstall")
+                                Text("Uninstall all")
                             }
                         }
-                    } else {
+                    }
+
+                    val showOfflineInstall = hasOffline && !offlineInstalled
+                    val showOnlineInstall = hasOnline && !onlineInstalled
+                    if (showOfflineInstall || showOnlineInstall) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (hasOffline) {
+                            if (showOfflineInstall) {
                                 OutlinedButton(
                                     onClick = { onInstallOffline(pkg.id) },
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f)
-                                ) { Text("Install offline") }
+                                ) { Text("Install offline v${offlineVersion}") }
                             }
-                            if (hasOnline) {
+                            if (showOnlineInstall) {
                                 Button(
                                     onClick = { onInstallOnline(pkg.id) },
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f)
-                                ) { Text("Install online") }
+                                ) { Text("Install online v${onlineVersion}") }
                             }
                         }
+                    } else if (installedVersions.isNotEmpty() && (hasOffline || hasOnline)) {
+                        Text(
+                            "All listed catalogue versions are already installed.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.width(1.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
-            "Installation is app-wide, not project-specific. A package for another MCU can remain installed; it is excluded from builds until the selected MCU matches its compatibility declaration.",
+            "Installation is app-wide, not project-specific. Multiple versions can remain installed; project Build Settings pins the exact version to use. Versions incompatible with the selected MCU are excluded from that project's build.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

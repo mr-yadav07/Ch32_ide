@@ -68,5 +68,23 @@ grep -q "RISC-V" "$WORK/elf-header.txt"
 grep -q "RVE" "$WORK/elf-header.txt"
 grep -q "_start" "$WORK/firmware.map"
 
+# The remaining package variants share the V003 device SDK and memory map.
+for TARGET_ID in CH32V003A4M6 CH32V003F4U6 CH32V003J4M6; do
+  VARIANT_LINKER="$WORK/$TARGET_ID.ld"
+  sed "s/CH32V003F4P6/$TARGET_ID/g" \
+    "$ROOT/toolchain/ch32v003/linker/ch32v003f4p6.ld" > "$VARIANT_LINKER"
+  "$BIN/clang" "${COMMON[@]}" -nostdlib -fuse-ld=lld \
+    -Wl,-T,"$VARIANT_LINKER" \
+    -Wl,--gc-sections -Wl,--build-id=none -Wl,-Map,"$WORK/$TARGET_ID.map" \
+    "$WORK/startup.o" "$WORK/main.o" "$WORK/system.o" "$WORK/rcc.o" \
+    -lc -lclang_rt.builtins -o "$WORK/$TARGET_ID.elf"
+  "$BIN/llvm-objcopy" -O binary "$WORK/$TARGET_ID.elf" "$WORK/$TARGET_ID.bin"
+  "$BIN/llvm-readelf" --file-header "$WORK/$TARGET_ID.elf" > "$WORK/$TARGET_ID.header"
+  grep -q "RISC-V" "$WORK/$TARGET_ID.header"
+  grep -q "RVE" "$WORK/$TARGET_ID.header"
+  test "$(stat -c %s "$WORK/$TARGET_ID.bin")" -le 16384
+  echo "PASS: $TARGET_ID — shared V003 SDK, 16 KiB Flash / 2 KiB SRAM."
+done
+
 echo "PASS: official WCH startup + SystemInit + RCC implementation linked."
 echo "Output directory: $WORK"

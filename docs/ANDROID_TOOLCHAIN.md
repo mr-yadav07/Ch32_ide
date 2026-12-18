@@ -21,6 +21,10 @@ References:
 - https://developer.android.com/ndk/guides/abis
 - https://developer.android.com/ndk/guides/other_build_systems
 
+## Current MCU boundary
+
+All 32 registered CH32V003/CH32VM00X ordering codes are build-enabled after CI compile/link matrix validation. CH32V003F4P6 is the only programmer-enabled target. VM00X SDK resource installation and compile/link probes validate build generation, not physical peripheral behaviour or flash programming.
+
 ## CH32 compiler candidate
 
 The leading candidate is [ch32rv-toolchain](https://github.com/ch32-riscv-ug/ch32rv-toolchain), a CH32-aware LLVM/Clang + LLD bare-metal toolchain. Its README explicitly includes `rv32ec/ilp32e` and `rv32ec_xwchc/ilp32e` runtimes for CH32V003-class devices, and documents direct clang + lld + llvm-objcopy use.
@@ -62,4 +66,8 @@ If the packaged executable route fails for a later compiler binary, investigate 
 
 ## Firmware freshness and programmer handoff
 
-Each successful build writes `.ch32-build-manifest` containing SHA-256 digests for the exact `main.c`, ELF, HEX and BIN. Before flashing, CH32 Studio rechecks those hashes and refuses stale or modified output. The target must separately be identified through WCH-LinkE before the Flash button is enabled. See [hardware notes](HARDWARE.md) for the programming sequence and still-pending physical test.
+Each successful build writes `.ch32-build-manifest` **format 5**. SHA-256 fingerprints cover the full project tree, selected installed libraries, project build settings, backend recipe, target SDK, compiler runtime, Clang resource headers, packaged compiler/native tools and ELF/HEX/BIN outputs. The manifest also contains a fingerprint of the installed CH32 Studio package identity/revision.
+
+The build records input fingerprints before compilation and checks them again before writing the manifest. If the project, selected libraries, SDK, runtime, Clang resources, native tools or app identity changes while compilation is running, the build is invalidated and no flashable manifest is created. The app checks these fingerprints and output hashes again immediately before programming. Manifest formats older than 5 require a fresh build.
+
+The target must separately be identified through WCH-LinkE before the Flash button is enabled. One physical CH32V003F4P6 program/readback/reset/GPIO cycle is user-confirmed on an earlier APK; repeated safety/recovery checks and current-audit-APK regression remain pending. See [hardware notes](HARDWARE.md).

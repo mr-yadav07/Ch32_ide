@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Projects and installed libraries are user data; keep them in backups. -->
+    <!-- Compiler/runtime and generated firmware can be re-created from the APK/build. -->
+    <exclude domain="file" path="toolchain/"/>
+    <exclude domain="file" path="build/"/>
+</full-backup-content>

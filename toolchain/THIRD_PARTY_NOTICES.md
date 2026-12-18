@@ -22,12 +22,44 @@ WCH's current terms before redistributing a production APK.
 
 Source: https://github.com/openwch/ch32v003/tree/4e1b7437ada5d3ae8831a6f4b811a6320e4e23c7
 
+## WCH CH32V002/004/005/006/007 EVT resources
+
+The initial CH32V004 environment uses WCH source files from the official
+`openwch/ch32v002_004_005_006_007` repository, pinned to commit
+`a835ede9ff3e2dca2c6aa652809b85c9775475d2` (2026-11-02):
+
+- `toolchain/ch32v004/include/`: WCH device header, RISC-V core header, and the CH32V00X standard peripheral headers.
+- `toolchain/ch32v004/peripheral/`: WCH ADC, debug, DMA, EXTI, Flash, GPIO, I2C, IWDG, misc, OPA, PWR, RCC, SPI, TIM, USART and WWDG driver sources.
+- `toolchain/ch32v004/startup/startup_ch32v00X.S`
+
+The minimal `system_ch32v00X.c/.h` and the 32-KiB Flash / 6-KiB SRAM
+linker script are CH32 Studio integration files, not copied WCH files. The
+system layer deliberately leaves the MCU on its reset HSI clock rather than
+reusing a V006 board-specific clock routine.
+
+The upstream device header defaults to `CH32V006` if no device macro is set.
+The CH32V004 build profile therefore passes `-DCH32V004` explicitly. Keep
+that define and the build/programmer gates until the V004 target probe and
+device-level tests pass.
+
+WCH copyright headers and MCU-use notices are retained in vendored source
+files. Review WCH's current terms before redistributing a production APK.
+
+Source: https://github.com/openwch/ch32v002_004_005_006_007/tree/a835ede9ff3e2dca2c6aa652809b85c9775475d2
+
 ## CH32-aware LLVM toolchain
 
-CI downloads the upstream `ch32rv-toolchain v23.1.7-1` x86_64 Linux build
-only as a reference compiler to test generated MCU firmware. It verifies the
-archive SHA-256 before extraction. This Linux/glibc archive is **not** bundled
-into the Android APK and must never be executed on Android.
+CI downloads the upstream `ch32rv-toolchain v23.1.7-1` x86_64 Linux
+distribution and verifies its SHA-256 before extraction. The Android packaging
+script takes only the architecture-neutral RISC-V target runtime archives,
+multilib metadata, upstream version information and the upstream license
+directory from this distribution. The Linux/glibc executables are **not**
+bundled into the Android APK and must never be executed on Android.
+
+The Android host compiler and utilities are built separately from the pinned
+LLVM source with the Android NDK for Bionic arm64. The Linux executables are
+used only by the Linux reference test script to independently compile and
+validate a CH32V003 firmware image.
 
 Upstream: https://github.com/ch32-riscv-ug/ch32rv-toolchain
 Release archive SHA-256:
