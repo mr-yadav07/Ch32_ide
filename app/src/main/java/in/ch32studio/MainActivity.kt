@@ -3207,26 +3207,48 @@ private fun ToolsScreen(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Native toolchain", style = MaterialTheme.typography.headlineSmall)
-        Text("Checks the Android ARM64 compiler, target ABI and offline CH32V003 SDK.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Package status", style = MaterialTheme.typography.titleMedium)
+        Surface(
+            Modifier.fillMaxWidth(),
+            color = if (status.contains("failed", true) || status.contains("error", true))
+                MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("TOOLCHAIN DIAGNOSTICS", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (running) "RUNNING" else if (status.contains("failed", true)) "ERROR" else "STATUS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (status.contains("failed", true)) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary)
+                }
                 SelectionContainer {
                     Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onCheck, enabled = !running, modifier = Modifier.weight(1f)) { Text("Check package") }
-                    Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) {
-                        Text(if (running) "Running…" else "Run test")
-                    }
-                }
             }
         }
-        EmptyState(
-            title = "Offline build pipeline",
-            body = "The app verifies its bundled compiler and RV32EC/ILP32E support, extracts checksum-verified SDK/runtime data, then builds ELF, Intel HEX and BIN locally. Flashing requires the separate WCH-LinkE integration."
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onCheck, enabled = !running,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Check package") }
+            Button(onClick = onRun, enabled = !running,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Text(if (running) "Running…" else "Run test")
+            }
+        }
+
+        Text("Native toolchain", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "The Android ARM64 compiler, target ABI and offline CH32 SDK are checked locally.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        HorizontalDivider()
+        Text("Offline build pipeline", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "CH32 Studio verifies its bundled compiler and RV32EC/ILP32E support, extracts checksum-verified SDK/runtime data, then builds ELF, Intel HEX and BIN locally. Flashing uses the separate WCH-LinkE integration.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
