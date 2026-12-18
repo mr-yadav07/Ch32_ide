@@ -789,8 +789,8 @@ private fun CH32StudioApp() {
                         label = { Text("Editor") }, selected = tab == StudioTab.EDITOR,
                         icon = { Icon(Icons.Default.Code, null) },
                         onClick = { tab = StudioTab.EDITOR; scope.launch { drawerState.close() } },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                         )
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
                     NavigationDrawerItem(
                         label = { Text("Hardware") }, selected = tab == StudioTab.HARDWARE,
                         icon = { Icon(Icons.Default.DeveloperBoard, null) },
@@ -807,22 +807,20 @@ private fun CH32StudioApp() {
                         icon = { Icon(Icons.Default.MoreVert, null) },
                         badge = { Text(if (moreExpanded) "−" else "+") },
                         onClick = { moreExpanded = !moreExpanded; tab = StudioTab.MORE },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-                        enabled = !building && !flashing
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
                     if (moreExpanded || tab == StudioTab.LIBRARIES || tab == StudioTab.TOOLS) {
                         NavigationDrawerItem(
                             label = { Text("Libraries") }, selected = tab == StudioTab.LIBRARIES,
                             icon = { Icon(Icons.Default.Build, null) },
                             onClick = { tab = StudioTab.LIBRARIES; scope.launch { drawerState.close() } },
-                            modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                             )
+                            modifier = Modifier.padding(start = 28.dp, end = 12.dp)
+                        )
                         NavigationDrawerItem(
                             label = { Text("Tools & diagnostics") }, selected = tab == StudioTab.TOOLS,
                             icon = { Icon(Icons.Default.Terminal, null) },
                             onClick = { tab = StudioTab.TOOLS; scope.launch { drawerState.close() } },
-                            modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                            enabled = !building && !flashing
+                            modifier = Modifier.padding(start = 28.dp, end = 12.dp)
                         )
                     }
                     NavigationDrawerItem(
