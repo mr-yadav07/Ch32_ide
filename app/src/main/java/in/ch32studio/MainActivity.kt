@@ -700,33 +700,89 @@ private fun CH32StudioApp() {
         }
     }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = androidx.compose.ui.graphics.Color(0xFFC7A7FF),
-            secondary = androidx.compose.ui.graphics.Color(0xFF9CCBFF),
-            background = androidx.compose.ui.graphics.Color(0xFF111116),
-            surface = androidx.compose.ui.graphics.Color(0xFF1B1B23),
-            surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292832)
+    val darkTheme = when (themeMode) {
+        StudioThemeMode.SYSTEM -> isSystemInDarkTheme()
+        StudioThemeMode.LIGHT -> false
+        StudioThemeMode.DARK -> true
+    }
+    val studioColorScheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        darkTheme -> darkColorScheme(
+            primary = Color(0xFF7DD3C7),
+            secondary = Color(0xFFA5B4FC),
+            background = Color(0xFF0B1220),
+            surface = Color(0xFF111B2E),
+            surfaceVariant = Color(0xFF1E2B40),
+            primaryContainer = Color(0xFF164E49)
         )
-    ) {
+        else -> lightColorScheme(
+            primary = Color(0xFF006B63),
+            secondary = Color(0xFF465C99),
+            background = Color(0xFFF4F7FB),
+            surface = Color(0xFFFFFFFF),
+            surfaceVariant = Color(0xFFE8EEF5),
+            primaryContainer = Color(0xFFD7F5EF)
+        )
+    }
+
+    MaterialTheme(colorScheme = studioColorScheme) {
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
                             Text("CH32 Studio", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "${selectedTargetId}  •  $projectName",
+                                selectedTargetId + "  •  " + projectName,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
                     actions = {
+                        Box {
+                            IconButton(onClick = { themeMenuExpanded = true }) {
+                                Icon(Icons.Default.Palette, contentDescription = "Theme settings")
+                            }
+                            DropdownMenu(
+                                expanded = themeMenuExpanded,
+                                onDismissRequest = { themeMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Follow system") },
+                                    leadingIcon = { Icon(Icons.Default.BrightnessAuto, null) },
+                                    onClick = {
+                                        themeMode = StudioThemeMode.SYSTEM
+                                        themePreferences.edit().putString("theme_mode", "SYSTEM").apply()
+                                        themeMenuExpanded = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Light theme") },
+                                    leadingIcon = { Icon(Icons.Default.LightMode, null) },
+                                    onClick = {
+                                        themeMode = StudioThemeMode.LIGHT
+                                        themePreferences.edit().putString("theme_mode", "LIGHT").apply()
+                                        themeMenuExpanded = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Dark theme") },
+                                    leadingIcon = { Icon(Icons.Default.DarkMode, null) },
+                                    onClick = {
+                                        themeMode = StudioThemeMode.DARK
+                                        themePreferences.edit().putString("theme_mode", "DARK").apply()
+                                        themeMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
                         AssistChip(
                             onClick = { tab = StudioTab.HARDWARE },
                             label = {
-                                Text(if (devices.isEmpty()) "No probe" else "${devices.size} USB")
+                                Text(if (devices.isEmpty()) "No probe" else devices.size.toString() + " USB")
                             }
                         )
                         Spacer(Modifier.width(8.dp))
@@ -735,6 +791,13 @@ private fun CH32StudioApp() {
             },
             bottomBar = {
                 NavigationBar {
+                    NavigationBarItem(
+                        selected = tab == StudioTab.DASHBOARD,
+                        onClick = { tab = StudioTab.DASHBOARD },
+                        enabled = !building && !flashing,
+                        icon = { Icon(Icons.Default.Home, contentDescription = "Dashboard") },
+                        label = { Text("Home") }
+                    )
                     NavigationBarItem(
                         selected = tab == StudioTab.EDITOR,
                         onClick = { tab = StudioTab.EDITOR },
@@ -767,6 +830,24 @@ private fun CH32StudioApp() {
             }
         ) { padding ->
             when (tab) {
+                StudioTab.DASHBOARD -> DashboardScreen(
+                    modifier = Modifier.padding(padding),
+                    projectName = projectName,
+                    targetId = selectedTargetId,
+                    projectCount = projectNames.size,
+                    connectedDevices = devices.size,
+                    installedLibraries = installedLibraries.size,
+                    toolchainStatus = toolchainStatus,
+                    startupLoading = startupLoading,
+                    outputStatus = outputStatus,
+                    building = building,
+                    firmwareReady = firmwareReady,
+                    onOpenEditor = { tab = StudioTab.EDITOR },
+                    onNewProject = { newProjectDialog = true },
+                    onOpenHardware = { tab = StudioTab.HARDWARE },
+                    onOpenLibraries = { tab = StudioTab.LIBRARIES },
+                    onOpenTools = { tab = StudioTab.TOOLS }
+                )
                 StudioTab.EDITOR -> EditorScreen(
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
@@ -1930,6 +2011,148 @@ private fun CH32StudioApp() {
                     TextButton(enabled = !saving, onClick = { newProjectDialog = false }) { Text("Cancel") }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    modifier: Modifier,
+    projectName: String,
+    targetId: String,
+    projectCount: Int,
+    connectedDevices: Int,
+    installedLibraries: Int,
+    toolchainStatus: String,
+    startupLoading: Boolean,
+    outputStatus: String,
+    building: Boolean,
+    firmwareReady: Boolean,
+    onOpenEditor: () -> Unit,
+    onNewProject: () -> Unit,
+    onOpenHardware: () -> Unit,
+    onOpenLibraries: () -> Unit,
+    onOpenTools: () -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Development workspace", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Build, manage and program your CH32 projects from one place.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("CURRENT PROJECT", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(projectName, style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("Target MCU  •  " + targetId, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onOpenEditor) { Text("Open workspace") }
+                    OutlinedButton(onClick = onNewProject) { Text("New project") }
+                }
+            }
+        }
+
+        Text("Overview", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardStatCard(Modifier.weight(1f), "Projects", projectCount.toString(), "Workspaces")
+            DashboardStatCard(Modifier.weight(1f), "USB devices", connectedDevices.toString(),
+                if (connectedDevices == 0) "Not connected" else "Detected")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardStatCard(Modifier.weight(1f), "Libraries", installedLibraries.toString(),
+                "Installed packages")
+            DashboardStatCard(Modifier.weight(1f), "Firmware",
+                when { building -> "Building"; firmwareReady -> "Ready"; else -> outputStatus },
+                if (firmwareReady) "Build is up to date" else "Build when ready")
+        }
+
+        Text("Quick access", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardActionButton(Modifier.weight(1f), "Editor", "Code and build", onOpenEditor)
+            DashboardActionButton(Modifier.weight(1f), "Hardware", "USB and programmer", onOpenHardware)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardActionButton(Modifier.weight(1f), "Libraries", "Manage packages", onOpenLibraries)
+            DashboardActionButton(Modifier.weight(1f), "Toolchain", "Compiler diagnostics", onOpenTools)
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Compiler status", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (startupLoading) "Checking bundled compiler and SDK…"
+                    else toolchainStatus.lineSequence().firstOrNull().orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardStatCard(
+    modifier: Modifier,
+    label: String,
+    value: String,
+    detail: String
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineSmall)
+            Text(detail, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DashboardActionButton(
+    modifier: Modifier,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 76.dp),
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(12.dp)
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
