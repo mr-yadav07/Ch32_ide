@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments, feature/ui-overhaul ]
+    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments, feature/ui-overhaul, feature/fresh-ui ]
     paths:
       - 'app/**'
       - 'toolchain/**'
