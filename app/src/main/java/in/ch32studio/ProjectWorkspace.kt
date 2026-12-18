@@ -9,7 +9,6 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -58,8 +57,10 @@ internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
  */
-class ProjectWorkspace(context: Context) {
-    private val root = File(context.applicationContext.filesDir, "projects").apply { mkdirs() }
+class ProjectWorkspace private constructor(private val root: File, private val syncWrites: Boolean, private val throwOnWorkspaceErrors: Boolean) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"), true, false)
+    internal constructor(rootDirectory: File) : this(rootDirectory, false, true)
+    init { root.mkdirs() }
 
     fun listProjects(): List<String> =
         root.listFiles()?.filter { it.isDirectory && (File(it, "main.c").isFile || File(it, ".ch32project.json").isFile) }
@@ -72,7 +73,7 @@ class ProjectWorkspace(context: Context) {
     }
 
     fun createProject(rawName: String, targetId: String = McuTargetProfiles.DEFAULT_ID): String? {
-        require(McuTargetProfiles.isBuildSupported(targetId)) { "No complete compiler/SDK backend is available for $targetId." }
+        require(McuTargetProfiles.isRegistered(targetId)) { "No MCU environment is registered for $targetId." }
         val name = rawName.trim().replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
         if (!name.matches(Regex("[A-Za-z0-9_-]{1,40}"))) return null
         val dir = File(root, name)
@@ -98,8 +99,9 @@ int main(void) {
             check(writeAtomic(File(dir, ".ch32project.json"), metadata.toString(2)))
             check(writeAtomic(File(dir, "main.c"), starter))
             name
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             dir.deleteRecursively()
+            if (throwOnWorkspaceErrors) throw error
             null
         }
     }
@@ -278,7 +280,7 @@ int main(void) {
                         require(parent.mkdirs() || parent.isDirectory) { "Could not create imported folder." }
                         FileOutputStream(destination).use { stream ->
                             stream.write(bytes)
-                            stream.fd.sync()
+                            if (syncWrites) stream.fd.sync()
                         }
                     }
                     zip.closeEntry()
@@ -333,8 +335,8 @@ int main(void) {
                 val metadata = JSONObject(metadataFile.readText())
                 metadata.put("name", finalName)
                 val importedTarget = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
-                require(McuTargetProfiles.isBuildSupported(importedTarget)) {
-                    "Project ZIP targets unsupported MCU '$importedTarget'. Select a project with a supported backend before importing."
+                require(McuTargetProfiles.isRegistered(importedTarget)) {
+                    "Project ZIP references an MCU without a registered environment: '$importedTarget'."
                 }
                 metadata.put("schema", 2)
                 metadata.put("target", importedTarget)
@@ -417,15 +419,15 @@ int main(void) {
     fun targetId(project: String): String {
         val metadata = readProjectMetadata(project)
         val target = metadata.optString("target", McuTargetProfiles.DEFAULT_ID)
-        require(McuTargetProfiles.isBuildSupported(target)) {
-            "Project '$project' selects an unsupported or invalid MCU target: $target"
+        require(McuTargetProfiles.isRegistered(target)) {
+            "Project '$project' selects an MCU without a registered environment: $target"
         }
         return target
     }
 
     /** Change the MCU profile for this project only; libraries remain app-wide. */
     fun setTarget(project: String, targetId: String): Boolean {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) return false
+        if (!McuTargetProfiles.isRegistered(targetId)) return false
         val metadataFile = File(projectDirectory(project), ".ch32project.json")
         return runCatching {
             val metadata = readProjectMetadata(project)
@@ -540,15 +542,18 @@ int main(void) {
         return try {
             FileOutputStream(temp).use { stream ->
                 stream.write(value.toByteArray(Charsets.UTF_8))
-                stream.fd.sync()
+                if (syncWrites) stream.fd.sync()
             }
-            try {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            if (!temp.renameTo(target)) {
+                try {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: Exception) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
             }
             true
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (throwOnWorkspaceErrors) throw error
             false
         } finally {
             if (temp.exists()) runCatching { temp.delete() }

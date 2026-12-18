@@ -6,7 +6,30 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Return the first absent or changed manifest field. Keeping this comparison
+ * pure makes firmware freshness rules independently regression-testable.
+ */
+internal fun firstBuildManifestMismatch(
+    actual: Map<String, String>,
+    expected: Map<String, String>
+): String? = expected.entries.firstOrNull { (key, value) -> actual[key] != value }?.key
+
+internal data class BuildInputFingerprint(
+    val project: String,
+    val libraries: String,
+    val sdk: String,
+    val runtime: String,
+    val resources: String,
+    val nativeTools: String,
+    val studio: String
+)
+
+internal fun buildInputsChanged(
+    before: BuildInputFingerprint,
+    after: BuildInputFingerprint
+): Boolean = before != after
 
 /**
  * CH32 Studio toolchain host.
@@ -27,19 +50,121 @@ class ToolchainRunner(context: Context) {
     private val sizeTool = executable(SIZE_NAME)
     private val readelf = executable(READELF_NAME)
     private val toolchainRoot = File(appContext.filesDir, "toolchain")
-    private val sdkRoot = File(toolchainRoot, "sdk/ch32v003")
-    private val cancelRequested = AtomicBoolean(false)
+    private val cancellation = BuildCancellationToken()
     @Volatile private var activeProcess: Process? = null
 
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
 
+    /** Prepare shared compiler data and the selected MCU's verified resource packages. */
+    fun prepareTargetEnvironment(targetId: String): Result {
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        return ensureToolchainAssets(environment)
+    }
+
+    /**
+     * Compile and link the selected target's startup, system and peripheral
+     * sources without creating a project firmware manifest or enabling builds.
+     * This is a resource/backend diagnostic, not a production-support switch.
+     */
+    fun probeTargetEnvironment(targetId: String): Result {
+        prepareBuild()
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        val install = ensureToolchainAssets(environment)
+        if (!install.success) return install
+        val target = environment.target
+        val sdkRoot = File(toolchainRoot, target.sdkRoot)
+        val includeRoot = File(sdkRoot, target.includeDirectory)
+        val linkerScript = File(sdkRoot, target.linkerScript)
+        val sources = listOf(File(sdkRoot, target.startupSource)) +
+            target.systemSources.map { File(sdkRoot, it) } +
+            target.peripheralSources.map { File(sdkRoot, it) }
+        val required = listOf(File(includeRoot, target.deviceHeader), linkerScript) + sources
+        val missing = required.filterNot { it.isFile }
+        if (missing.isNotEmpty()) {
+            return Result(false, null, "MCU backend probe cannot start; missing resources: " +
+                missing.joinToString { it.relativeToOrSelf(toolchainRoot).path })
+        }
+
+        val work = File(appContext.cacheDir, "mcu-probe-${target.targetId.lowercase()}")
+        if (work.exists()) work.deleteRecursively()
+        if (!work.mkdirs()) return Result(false, null, "Could not create MCU backend probe directory.")
+        return try {
+            val includeArgs = (listOf(includeRoot) +
+                target.additionalIncludeDirectories.map { File(sdkRoot, it) })
+                .distinct()
+                .map { "-I${it.absolutePath}" }
+            val common = compilerBaseArgs(target)
+            val objects = mutableListOf<File>()
+            val probeMain = File(work, "probe.c")
+            probeMain.writeText(
+                "#include <${target.deviceHeader}>\n" +
+                    "int main(void) { for (;;) { } return 0; }\n"
+            )
+            val allSources = sources + probeMain
+            for ((index, source) in allSources.withIndex()) {
+                val output = File(work, "probe_$index.o")
+                val result = runCommand(
+                    clang,
+                    common + includeArgs + listOf("-c", source.absolutePath, "-o", output.absolutePath),
+                    work,
+                    timeoutSeconds = 45
+                )
+                if (!result.success || !output.isFile) {
+                    return Result(false, result.exitCode, "MCU compile probe failed for ${source.name}:\n${result.output}")
+                }
+                objects += output
+            }
+            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/${target.runtimeMultilib}/lib")
+            val elf = File(work, "probe.elf")
+            val args = common + includeArgs + listOf(
+                "-L${runtimeLib.absolutePath}",
+                "-nostdlib",
+                "-fuse-ld=lld",
+                "--ld-path=${linkerWrapper.absolutePath}",
+                "-Wl,-T,${linkerScript.absolutePath}",
+                "-Wl,--gc-sections",
+                "-Wl,--build-id=none"
+            ) + objects.map { it.absolutePath } +
+                target.runtimeLibraries.map { "-l$it" } +
+                listOf("-o", elf.absolutePath)
+            val link = runCommand(
+                clang,
+                args,
+                work,
+                timeoutSeconds = 90,
+                extraEnvironment = mapOf("CH32_LLD_REAL" to linker.absolutePath)
+            )
+            if (!link.success || !elf.isFile || elf.length() == 0L) {
+                return Result(false, link.exitCode, "MCU link probe failed:\n${link.output}")
+            }
+            val header = runCommand(readelf, listOf("--file-header", elf.absolutePath), work, 15)
+            if (!header.success || !header.output.contains("ELF32") ||
+                !header.output.contains(target.elfMachine, ignoreCase = true) ||
+                !header.output.contains(target.expectedElfFlags)
+            ) {
+                return Result(false, header.exitCode, "MCU probe ELF ABI validation failed:\n${header.output}")
+            }
+            val size = runCommand(sizeTool, listOf(elf.absolutePath), work, 15)
+            if (!size.success) return Result(false, size.exitCode, "MCU probe size check failed:\n${size.output}")
+            Result(true, 0,
+                "PASS: ${target.targetId} SDK sources compiled and linked.\n" +
+                    "ISA/ABI: ${target.march} / ${target.mabi}\n" +
+                    "Memory layout: ${target.flashBytes / 1024} KB Flash / ${target.ramBytes / 1024} KB SRAM\n" +
+                    "ELF: ${elf.length()} bytes\n${size.output}")
+        } catch (error: Exception) {
+            Result(false, null, "MCU backend probe failed: ${error.message}")
+        }
+    }
+
     /** Stop the active compiler/linker process without touching an attached MCU. */
     fun prepareBuild() {
-        cancelRequested.set(false)
+        cancellation.reset()
     }
 
     fun cancelBuild() {
-        cancelRequested.set(true)
+        cancellation.requestCancellation()
         activeProcess?.let { process ->
             runCatching { process.destroy() }
             Thread {
@@ -66,16 +191,15 @@ class ToolchainRunner(context: Context) {
         if (!marker) {
             return Result(false, null, "Native tools are packaged, but CH32 compiler data is missing from this APK.")
         }
-        val sdkReady = File(toolchainRoot, "sdk/ch32v003/include/ch32v00x.h").isFile &&
-            File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile &&
+        val commonReady = File(toolchainRoot, "lib/clang-runtimes/multilib.yaml").isFile &&
             File(toolchainRoot, "lib/clang/23/include/stddef.h").isFile
         return Result(
             true,
             0,
             "PASS: Android ARM64 tool executables are packaged.\n" +
                 "CH32-aware Clang/LLD: present\n" +
-                "Target: RV32EC + Zicsr / ILP32E\n" +
-                "Target SDK/runtime data: " + if (sdkReady) "extracted and present" else "packaged; extraction on first build"
+                "Shared Clang resources: " + (if (commonReady) "installed" else "packaged; extraction on first target build") +
+                "\nMCU SDKs: installed on target selection; build/flash availability is target-specific."
         )
     }
 
@@ -92,7 +216,7 @@ class ToolchainRunner(context: Context) {
             return Result(false, probe.exitCode, "Native host probe failed.\n" + probe.output)
         }
 
-        val install = ensureToolchainAssets()
+        val install = ensureToolchainAssets(requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.DEFAULT_ID)))
         if (!install.success) return install
 
         val testDir = File(appContext.cacheDir, "ch32-abi-check").apply { mkdirs() }
@@ -148,16 +272,19 @@ class ToolchainRunner(context: Context) {
         onOutput: (String) -> Unit = {},
         buildConfig: ProjectBuildConfig = ProjectBuildConfig()
     ): Result {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) {
-            return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId. The only packaged target is ${McuTargetProfiles.DEFAULT_ID}.")
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        if (!environment.target.buildEnabled) {
+            return Result(false, null, "The MCU environment for $targetId is registered but its build backend is not validated/enabled.")
         }
         val targetProfile = requireNotNull(McuTargetProfiles.find(targetId))
+        val sdkRoot = File(toolchainRoot, environment.target.sdkRoot)
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
-        if (cancelRequested.get()) return Result(false, null, "BUILD CANCELLED before compilation started.")
-        onOutput("[Build] Checking Android compiler and CH32V003 SDK...\n")
-        val installed = ensureToolchainAssets()
+        if (cancellation.isCancellationRequested()) return Result(false, null, "BUILD CANCELLED before compilation started.")
+        onOutput("[Build] Checking Android compiler and $targetId environment...\n")
+        val installed = ensureToolchainAssets(environment)
         if (!installed.success) {
             onOutput(installed.output + "\n")
             return installed
@@ -218,6 +345,11 @@ class ToolchainRunner(context: Context) {
             val resourceDigestAtStart = digestTree(listOf(resourceRoot))
             val nativeToolsDigestAtStart = nativeToolsDigest()
             val studioFingerprintAtStart = studioFingerprint()
+            val inputFingerprintAtStart = BuildInputFingerprint(
+                projectDigestAtStart, libraryDigestAtStart, sdkDigestAtStart,
+                runtimeDigestAtStart, resourceDigestAtStart,
+                nativeToolsDigestAtStart, studioFingerprintAtStart
+            )
 
             val buildBase = File(appContext.filesDir, "build").canonicalFile
             val outputRoot = File(buildBase, projectName).canonicalFile
@@ -250,13 +382,14 @@ class ToolchainRunner(context: Context) {
             }
 
             publish("[Build] Preparing project sources and target SDK...\n")
-            val common = compilerBaseArgs()
-            val sdkInclude = File(sdkRoot, "include")
-            val startup = File(sdkRoot, "startup/startup_ch32v00x.S")
-            val system = File(sdkRoot, "system/system_ch32v00x.c")
-            val rcc = File(sdkRoot, "peripheral/ch32v00x_rcc.c")
-            val linkerScript = File(sdkRoot, "linker/ch32v003f4p6.ld")
-            val required = listOf(startup, system, rcc, linkerScript, File(sdkInclude, "ch32v00x.h"))
+            val common = compilerBaseArgs(environment.target)
+            val sdkInclude = File(sdkRoot, environment.target.includeDirectory)
+            val startup = File(sdkRoot, environment.target.startupSource)
+            val systemSources = environment.target.systemSources.map { File(sdkRoot, it) }
+            val peripheralSources = environment.target.peripheralSources.map { File(sdkRoot, it) }
+            val linkerScript = File(sdkRoot, environment.target.linkerScript)
+            val required = listOf(startup, linkerScript, File(sdkInclude, environment.target.deviceHeader)) +
+                systemSources + peripheralSources
             val missing = required.filterNot { it.isFile }
             if (missing.isNotEmpty()) {
                 return Result(false, null, "WCH target SDK files missing: " + missing.joinToString { it.path })
@@ -264,6 +397,13 @@ class ToolchainRunner(context: Context) {
 
             val includeDirs = linkedSetOf<File>()
             includeDirs += sdkInclude.canonicalFile
+            environment.target.additionalIncludeDirectories.forEach { relative ->
+                val extra = File(sdkRoot, relative).canonicalFile
+                require(extra.toPath().startsWith(sdkRoot.canonicalFile.toPath()) && extra.isDirectory) {
+                    "Selected MCU SDK include directory is missing or unsafe: $relative"
+                }
+                includeDirs += extra
+            }
             includeDirs += projectRoot
             fun collectIncludeDirs(directory: File) {
                 directory.walkTopDown().filter { it.isDirectory }.forEach { includeDirs += it.canonicalFile }
@@ -284,14 +424,12 @@ class ToolchainRunner(context: Context) {
 
             val objectDirectory = File(outputRoot, "objects").apply { mkdirs() }
             val objectFiles = mutableListOf<File>()
-            val allInputs = listOf(Triple("WCH startup", startup, "startup")) +
+            val allInputs = listOf(Triple("MCU startup", startup, "startup")) +
                 uniqueSources.mapIndexed { index, file ->
                     Triple("Source ${file.relativeToOrSelf(projectRoot)}", file, "source_$index")
                 } +
-                listOf(
-                    Triple("WCH SystemInit", system, "system"),
-                    Triple("WCH RCC driver", rcc, "rcc")
-                )
+                systemSources.mapIndexed { index, file -> Triple("MCU system $index", file, "system_$index") } +
+                peripheralSources.mapIndexed { index, file -> Triple("MCU peripheral $index", file, "peripheral_$index") }
 
             for ((label, input, objectName) in allInputs) {
                 val objectFile = File(objectDirectory, "$objectName.o")
@@ -305,7 +443,7 @@ class ToolchainRunner(context: Context) {
 
             val elf = File(outputRoot, "firmware.elf")
             val map = File(outputRoot, "firmware.map")
-            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/rv32ec/ilp32e/lib")
+            val runtimeLib = File(toolchainRoot, "lib/clang-runtimes/${environment.target.runtimeMultilib}/lib")
             val linkArgs = common + includeArgs + listOf(
                 "-L${runtimeLib.absolutePath}",
                 "-nostdlib",
@@ -317,8 +455,7 @@ class ToolchainRunner(context: Context) {
                 "-Wl,-Map,${map.absolutePath}"
             ) + buildConfig.linkerFlags + objectFiles.map { it.absolutePath } +
                 staticArchives.map { it.absolutePath } + listOf(
-                "-lc",
-                "-lclang_rt.builtins",
+                *environment.target.runtimeLibraries.map { "-l$it" }.toTypedArray(),
                 "-o",
                 elf.absolutePath
             )
@@ -356,9 +493,12 @@ class ToolchainRunner(context: Context) {
             val header = runStage("ELF header validation", readelf,
                 listOf("--file-header", elf.absolutePath), timeoutSeconds = 15)
             if (!header.success || !header.output.contains("ELF32") ||
-                !header.output.contains("RISC-V", ignoreCase = true) || !header.output.contains("RVE")) {
-                publish("\nELF header validation failed or ILP32E RVE flag is missing.\n")
-                return Result(false, header.exitCode, "ELF header validation failed or ILP32E RVE flag is missing.\n$log")
+                !header.output.contains(environment.target.elfMachine, ignoreCase = true) ||
+                !header.output.contains(environment.target.expectedElfFlags)
+            ) {
+                val message = "ELF header validation failed or expected ABI flag ${environment.target.expectedElfFlags} is missing."
+                publish("\n$message\n")
+                return Result(false, header.exitCode, "$message\n$log")
             }
 
             val size = runStage("Memory usage", sizeTool, listOf(elf.absolutePath), timeoutSeconds = 15)
@@ -367,7 +507,7 @@ class ToolchainRunner(context: Context) {
                 return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
             }
 
-            if (cancelRequested.get()) {
+            if (cancellation.isCancellationRequested()) {
                 val message = "BUILD CANCELLED before manifest creation."
                 publish("\n$message\n")
                 return Result(false, null, message)
@@ -380,14 +520,11 @@ class ToolchainRunner(context: Context) {
             val resourceDigest = digestTree(listOf(resourceRoot))
             val currentToolsDigest = nativeToolsDigest()
             val currentStudioFingerprint = studioFingerprint()
-            if (projectDigest != projectDigestAtStart ||
-                libraryDigest != libraryDigestAtStart ||
-                sdkDigest != sdkDigestAtStart ||
-                runtimeDigest != runtimeDigestAtStart ||
-                resourceDigest != resourceDigestAtStart ||
-                currentToolsDigest != nativeToolsDigestAtStart ||
-                currentStudioFingerprint != studioFingerprintAtStart
-            ) {
+            val currentInputFingerprint = BuildInputFingerprint(
+                projectDigest, libraryDigest, sdkDigest, runtimeDigest,
+                resourceDigest, currentToolsDigest, currentStudioFingerprint
+            )
+            if (buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)) {
                 val message = "BUILD INVALIDATED: project, library or toolchain inputs changed while compilation was running. No firmware manifest was created; build again."
                 publish("\n$message\n")
                 return Result(false, null, message)
@@ -411,7 +548,7 @@ class ToolchainRunner(context: Context) {
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
             atomicWrite(manifest, manifestContents)
-            if (cancelRequested.get()) {
+            if (cancellation.isCancellationRequested()) {
                 manifest.delete()
                 val message = "BUILD CANCELLED before build finalization."
                 publish("\n$message\n")
@@ -419,9 +556,9 @@ class ToolchainRunner(context: Context) {
             }
 
             val summary = "BUILD SUCCESS\n" +
-                "Target: $targetId / RV32EC / ILP32E\n" +
+                "Target: $targetId / ${environment.target.march} / ${environment.target.mabi}\n" +
                 "Project sources: ${uniqueSources.size}; libraries: ${safeLibraries.size}; static archives: ${staticArchives.size}\n" +
-                "Flash limit: 16 KB; SRAM limit: 2 KB (linker assertions active)\n" +
+                "Flash limit: ${environment.target.flashBytes / 1024} KB; SRAM limit: ${environment.target.ramBytes / 1024} KB (linker assertions active)\n" +
                 "ELF: ${elf.absolutePath} (${elf.length()} bytes)\n" +
                 "HEX: ${hex.absolutePath} (${hex.length()} bytes)\n" +
                 "BIN: ${bin.absolutePath} (${bin.length()} bytes)\n" +
@@ -453,10 +590,13 @@ class ToolchainRunner(context: Context) {
         targetId: String = McuTargetProfiles.DEFAULT_ID,
         buildConfig: ProjectBuildConfig = ProjectBuildConfig()
     ): Result {
-        if (!McuTargetProfiles.isBuildSupported(targetId)) {
-            return Result(false, null, "No compiler/SDK backend is available for MCU target $targetId.")
+        val environment = McuEnvironmentCatalog.resolve(targetId)
+            ?: return Result(false, null, "No MCU environment is registered for $targetId.")
+        if (!environment.target.buildEnabled) {
+            return Result(false, null, "The MCU build backend is not validated/enabled.")
         }
         val targetProfile = requireNotNull(McuTargetProfiles.find(targetId))
+        val sdkRoot = File(toolchainRoot, environment.target.sdkRoot)
         if (!projectName.matches(Regex("[A-Za-z0-9_-]{1,40}"))) {
             return Result(false, null, "Invalid project name.")
         }
@@ -480,31 +620,40 @@ class ToolchainRunner(context: Context) {
                 val split = line.indexOf('=')
                 if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
             }.toMap()
-            if (fields["format"] != "5" || fields["target"] != targetId ||
-                fields["flash_base"] != "0x${targetProfile.flashBase.toString(16).padStart(8, '0')}") {
-                return Result(false, null, "Firmware manifest is invalid or targets a different MCU.")
+            val identityMismatch = firstBuildManifestMismatch(
+                fields,
+                linkedMapOf(
+                    "format" to "5",
+                    "target" to targetId,
+                    "flash_base" to "0x${targetProfile.flashBase.toString(16).padStart(8, '0')}"
+                )
+            )
+            if (identityMismatch != null) {
+                return Result(false, null, "Firmware manifest is invalid or targets a different MCU ($identityMismatch).")
             }
-            if (fields["studio_fingerprint"] != studioFingerprint()) {
-                return Result(false, null, "CH32 Studio app was updated after this build. Rebuild before flashing.")
-            }
-            if (fields["project_sha256"] != digestTree(listOf(projectRoot))) {
-                return Result(false, null, "Project files changed after the last successful build. Build again before flashing.")
-            }
-            if (fields["libraries_sha256"] != digestTree(safeLibraries)) {
-                return Result(false, null, "Installed library contents changed after the last build. Build again before flashing.")
-            }
-            if (fields["build_config_sha256"] != buildConfigDigest(buildConfig)) {
-                return Result(false, null, "Project build settings changed after the last build. Build again before flashing.")
-            }
-            if (fields["backend_recipe_sha256"] != backendRecipeDigest(targetId, buildConfig)) {
-                return Result(false, null, "Compiler/linker backend recipe changed after the last build. Build again before flashing.")
-            }
-            if (fields["sdk_sha256"] != digestTree(listOf(sdkRoot)) ||
-                fields["runtime_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))) ||
-                fields["resource_sha256"] != digestTree(listOf(File(toolchainRoot, "lib/clang/23"))) ||
-                fields["compiler_sha256"] != sha256(clang) ||
-                fields["tools_sha256"] != nativeToolsDigest()) {
-                return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
+            val freshnessMismatch = firstBuildManifestMismatch(
+                fields,
+                linkedMapOf(
+                    "studio_fingerprint" to studioFingerprint(),
+                    "project_sha256" to digestTree(listOf(projectRoot)),
+                    "libraries_sha256" to digestTree(safeLibraries),
+                    "build_config_sha256" to buildConfigDigest(buildConfig),
+                    "backend_recipe_sha256" to backendRecipeDigest(targetId, buildConfig),
+                    "sdk_sha256" to digestTree(listOf(sdkRoot)),
+                    "runtime_sha256" to digestTree(listOf(File(toolchainRoot, "lib/clang-runtimes"))),
+                    "resource_sha256" to digestTree(listOf(File(toolchainRoot, "lib/clang/23"))),
+                    "compiler_sha256" to sha256(clang),
+                    "tools_sha256" to nativeToolsDigest()
+                )
+            )
+            when (freshnessMismatch) {
+                "studio_fingerprint" -> return Result(false, null, "CH32 Studio app was updated after this build. Rebuild before flashing.")
+                "project_sha256" -> return Result(false, null, "Project files changed after the last successful build. Build again before flashing.")
+                "libraries_sha256" -> return Result(false, null, "Installed library contents changed after the last build. Build again before flashing.")
+                "build_config_sha256" -> return Result(false, null, "Project build settings changed after the last build. Build again before flashing.")
+                "backend_recipe_sha256" -> return Result(false, null, "Compiler/linker backend recipe changed after the last build. Build again before flashing.")
+                "sdk_sha256", "runtime_sha256", "resource_sha256", "compiler_sha256", "tools_sha256" ->
+                    return Result(false, null, "Compiler, SDK or runtime package changed after the last build. Build again before flashing.")
             }
             val elf = File(outputRoot, "firmware.elf")
             val hex = File(outputRoot, "firmware.hex")
@@ -543,29 +692,35 @@ class ToolchainRunner(context: Context) {
      */
     private fun backendRecipeDigest(targetId: String, config: ProjectBuildConfig): String {
         val profile = requireNotNull(McuTargetProfiles.find(targetId))
+        val environment = requireNotNull(McuEnvironmentCatalog.resolve(targetId)).target
         val canonical = buildString {
             append("recipe-version=$BACKEND_RECIPE_VERSION\n")
             append("target=${profile.id}\n")
             append("architecture=${profile.architecture}\n")
+            append("elf-machine=${environment.elfMachine}\n")
             append("abi=${profile.abi}\n")
+            environment.runtimeLibraries.forEach { append("runtime-library=").append(it).append('\n') }
             append("device-header=${profile.deviceHeader}\n")
+            environment.additionalIncludeDirectories.forEach { append("extra-include=${environment.sdkRoot}/$it\n") }
             append("flash-base=${profile.flashBase}\n")
             append("flash-bytes=${profile.flashBytes}\n")
             append("ram-bytes=${profile.ramBytes}\n")
             append("compiler-arguments\n")
-            compilerBaseArgs().forEach { append(it).append('\n') }
+            compilerBaseArgs(environment).forEach { append(it).append('\n') }
+            environment.compilerDefines.forEach { append("compiler-define=").append(it).append('\n') }
             append("compile-policy=clang <compiler-arguments> <include-arguments> -c <source> -o <object>\n")
-            append("startup=sdk/ch32v003/startup/startup_ch32v00x.S\n")
-            append("system=sdk/ch32v003/system/system_ch32v00x.c\n")
-            append("peripheral=sdk/ch32v003/peripheral/ch32v00x_rcc.c\n")
-            append("linker-script=sdk/ch32v003/linker/ch32v003f4p6.ld\n")
+            append("startup=${environment.sdkRoot}/${environment.startupSource}\n")
+            environment.systemSources.forEach { append("system=${environment.sdkRoot}/$it\n") }
+            environment.peripheralSources.forEach { append("peripheral=${environment.sdkRoot}/$it\n") }
+            append("linker-script=${environment.sdkRoot}/${environment.linkerScript}\n")
+            append("runtime-multilib=${environment.runtimeMultilib}\n")
             append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\n")
             append("linker-flag-policy=wrap-or-undefined-symbol-v1\n")
             config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\n') }
             config.staticArchives.forEach { append("static-archive=").append(it).append('\n') }
             append("objcopy-hex=-O ihex\n")
             append("objcopy-bin=-O binary\n")
-            append("elf-validation=ELF32;RISC-V;RVE\n")
+            append("elf-validation=ELF32;${environment.elfMachine};${environment.expectedElfFlags}\n")
             append("memory-validation=${profile.flashBytes};${profile.ramBytes}\n")
         }
         return sha256(canonical.toByteArray(Charsets.UTF_8))
@@ -600,10 +755,10 @@ class ToolchainRunner(context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun compilerBaseArgs(): List<String> = listOf(
-        "--target=riscv32-unknown-elf",
-        "-march=rv32ec_zicsr",
-        "-mabi=ilp32e",
+    private fun compilerBaseArgs(target: McuEnvironmentDescriptor? = null): List<String> = listOf(
+        "--target=${target?.compilerTarget ?: "riscv32-unknown-elf"}",
+        "-march=${target?.march ?: "rv32ec_zicsr"}",
+        "-mabi=${target?.mabi ?: "ilp32e"}",
         "-Oz",
         "-g0",
         "-ffreestanding",
@@ -617,24 +772,49 @@ class ToolchainRunner(context: Context) {
         // The Android-hosted clang executable lives in nativeLibraryDir, while
         // target runtimes are verified data in app-private storage. Do not pass
         // this directory as --sysroot: it is a Clang multilib bundle, not a
-        // conventional sysroot. Resolve the selected CH32V003 multilib explicitly.
+        // conventional sysroot. Resolve the selected MCU's ABI multilib explicitly.
         "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
         "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
-    )
+    ) + (target?.compilerDefines ?: emptyList()).map { "-D$it" }
 
-    private fun hasCompleteToolchainData(root: File): Boolean =
-        File(root, "SHA256SUMS").isFile &&
-            File(root, "sdk/ch32v003/include/ch32v00x.h").isFile &&
-            File(root, "lib/clang-runtimes/multilib.yaml").isFile &&
-            File(root, "lib/clang/23/include/stddef.h").isFile &&
-            verifyChecksums(root).success
+    private fun hasCompleteToolchainData(
+        root: File,
+        environment: ResolvedMcuEnvironment
+    ): Boolean {
+        if (!File(root, "SHA256SUMS").isFile ||
+            !File(root, "lib/clang-runtimes/multilib.yaml").isFile ||
+            !File(root, "lib/clang/23/include/stddef.h").isFile
+        ) return false
 
-    private fun ensureToolchainAssets(): Result {
+        val requiredPackages = environment.resources.filter { it.requiredForBuild }
+        if (requiredPackages.any { !File(root, it.installPath).exists() }) return false
+        if (requiredPackages.filter { it.downloadUrl != null }
+                .any { !McuResourceInstaller.isInstalled(it, root) }) return false
+
+        val target = environment.target
+        val sdk = File(root, target.sdkRoot)
+        val targetFiles = listOf(
+            File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
+            File(sdk, target.startupSource),
+            File(sdk, target.linkerScript)
+        ) + target.additionalIncludeDirectories.map { File(sdk, it) } +
+            target.systemSources.map { File(sdk, it) } +
+            target.peripheralSources.map { File(sdk, it) }
+        return targetFiles.all { it.isFile } && verifyChecksums(root).success
+    }
+
+    /**
+     * Installs the shared toolchain plus the selected target's declared resource
+     * packages as one verified, rollback-safe environment. The package catalog
+     * determines what must exist; no MCU-specific path is hardcoded here.
+     */
+    @Synchronized
+    private fun ensureToolchainAssets(environment: ResolvedMcuEnvironment): Result {
         return try {
-            if (hasCompleteToolchainData(toolchainRoot)) {
+            if (hasCompleteToolchainData(toolchainRoot, environment)) {
                 val abandonedBackup = File(appContext.filesDir, "toolchain-backup")
                 if (abandonedBackup.exists()) abandonedBackup.deleteRecursively()
-                return Result(true, 0, "PASS: previously installed toolchain data passed SHA-256 verification.")
+                return Result(true, 0, "PASS: common toolchain and ${environment.target.targetId} resources passed SHA-256 verification.")
             }
             val manifest = "toolchain/SHA256SUMS"
             assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close()
@@ -643,29 +823,51 @@ class ToolchainRunner(context: Context) {
             if (staging.exists()) staging.deleteRecursively()
             staging.mkdirs()
             copyAssetTree("toolchain", staging)
-            val verification = verifyChecksums(staging)
-            if (!verification.success) {
-                staging.deleteRecursively()
-                return verification
+            val remoteResources = environment.resources.filter { it.requiredForBuild && it.downloadUrl != null }
+            for (resource in remoteResources) {
+                val installedResource = McuResourceInstaller.install(
+                    resource,
+                    staging,
+                    File(appContext.cacheDir, "mcu-resources")
+                )
+                if (!installedResource.success) {
+                    staging.deleteRecursively()
+                    return Result(false, null, installedResource.message)
+                }
             }
-            val sdkHeader = File(staging, "sdk/ch32v003/include/ch32v00x.h")
-            val runtimeManifest = File(staging, "lib/clang-runtimes/multilib.yaml")
-            val resourceHeader = File(staging, "lib/clang/23/include/stddef.h")
-            if (!sdkHeader.isFile || !runtimeManifest.isFile || !resourceHeader.isFile) {
+            if (environment.target.targetId != McuTargetProfiles.CH32V003F4P6) {
+                val isV003Variant = environment.target.sdkRoot == "sdk/ch32v003"
+                val template = if (isV003Variant) {
+                    File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
+                } else {
+                    File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                }
+                require(template.isFile) { "Pinned linker template is missing for ${environment.target.targetId}." }
+                val targetLinker = File(staging, environment.target.sdkRoot + "/" + environment.target.linkerScript)
+                if (targetLinker.canonicalFile != template.canonicalFile) {
+                    require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
+                    val script = generateTargetLinkerScript(template.readText(), environment.target)
+                    targetLinker.writeText(script)
+                }
+            }
+            if (!hasCompleteToolchainData(staging, environment)) {
+                val missing = environment.resources.filter { it.requiredForBuild && !File(staging, it.installPath).exists() }
                 staging.deleteRecursively()
-                return Result(false, null, "Toolchain package is incomplete: WCH SDK, RV32EC multilib or Clang resource headers are missing.")
+                return Result(false, null, if (missing.isNotEmpty()) {
+                    "Selected MCU environment is missing resources: " + missing.joinToString { it.id }
+                } else {
+                    "Toolchain package is incomplete or failed SHA-256 verification for ${environment.target.targetId}."
+                })
             }
 
-            // Keep the previous verified install recoverable until the staged package
-            // has been committed. A failed directory rename must not destroy the
-            // toolchain that the existing firmware build depends on.
+            // Preserve the last verified install until the staged environment commits.
             val backup = File(appContext.filesDir, "toolchain-backup")
-            val currentComplete = hasCompleteToolchainData(toolchainRoot)
-            val backupComplete = hasCompleteToolchainData(backup)
+            val currentComplete = hasCompleteToolchainData(toolchainRoot, environment)
+            val backupComplete = hasCompleteToolchainData(backup, environment)
             if (!currentComplete && backupComplete) {
                 if (toolchainRoot.exists() && !toolchainRoot.deleteRecursively()) {
                     staging.deleteRecursively()
-                    return Result(false, null, "Could not remove the incomplete toolchain before restoring its verified backup.")
+                    return Result(false, null, "Could not remove incomplete toolchain before restoring its verified backup.")
                 }
                 if (!backup.renameTo(toolchainRoot)) {
                     staging.deleteRecursively()
@@ -679,21 +881,21 @@ class ToolchainRunner(context: Context) {
             val hadPrevious = toolchainRoot.exists()
             if (hadPrevious && !toolchainRoot.renameTo(backup)) {
                 staging.deleteRecursively()
-                return Result(false, null, "Could not safely stage the previous toolchain; the installed copy was left untouched.")
+                return Result(false, null, "Could not safely stage the previous toolchain; installed resources were left untouched.")
             }
             if (!staging.renameTo(toolchainRoot)) {
                 val restored = !hadPrevious || backup.renameTo(toolchainRoot)
                 staging.deleteRecursively()
                 return Result(false, null, if (restored) {
-                    "Could not install the new toolchain. The previous verified copy was restored."
+                    "Could not install selected MCU resources. Previous verified environment restored."
                 } else {
-                    "Toolchain installation failed and automatic rollback failed. Previous data remains in toolchain-backup."
+                    "Environment installation and rollback failed. Previous data remains in toolchain-backup."
                 })
             }
             if (backup.exists()) backup.deleteRecursively()
-            Result(true, 0, "PASS: offline target SDK, Clang resource headers and runtime data installed and SHA-256 verified.")
+            Result(true, 0, "PASS: common compiler environment and ${environment.target.targetId} resource packages installed and SHA-256 verified.")
         } catch (error: Exception) {
-            Result(false, null, "Toolchain data installation failed: ${error.message}")
+            Result(false, null, "MCU environment installation failed: ${error.message}")
         }
     }
 
@@ -781,7 +983,7 @@ class ToolchainRunner(context: Context) {
         extraEnvironment: Map<String, String> = emptyMap(),
         onOutput: (String) -> Unit = {}
     ): CommandResult {
-        if (cancelRequested.get()) return CommandResult(null, "BUILD CANCELLED before process launch.")
+        if (cancellation.isCancellationRequested()) return CommandResult(null, "BUILD CANCELLED before process launch.")
         val safeExecutable = executable.canonicalFile
         if (safeExecutable.parentFile != nativeDir || !safeExecutable.isFile || !safeExecutable.canExecute()) {
             val message = "Refusing to execute an unbundled or non-executable tool: ${executable.path}"
@@ -827,10 +1029,10 @@ class ToolchainRunner(context: Context) {
             var completed = false
             var cancelled = false
             while (System.nanoTime() < deadline) {
-                if (cancelRequested.get() || Thread.currentThread().isInterrupted) { cancelled = true; break }
+                if (cancellation.isCancellationRequested() || Thread.currentThread().isInterrupted) { cancelled = true; break }
                 if (process.waitFor(200, TimeUnit.MILLISECONDS)) { completed = true; break }
             }
-            cancelled = cancelled || cancelRequested.get()
+            cancelled = cancelled || cancellation.isCancellationRequested()
             if (!completed) {
                 process.destroy()
                 if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
@@ -906,6 +1108,6 @@ class ToolchainRunner(context: Context) {
         private const val OBJCOPY_NAME = "libch32objcopy.so"
         private const val SIZE_NAME = "libch32size.so"
         private const val READELF_NAME = "libch32readelf.so"
-        private const val BACKEND_RECIPE_VERSION = 1
+        private const val BACKEND_RECIPE_VERSION = 5
     }
 }

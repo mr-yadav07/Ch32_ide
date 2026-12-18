@@ -1,60 +1,46 @@
 # CH32 Studio — Source audit report
 
-**Application source checkpoint:** `f80b5528ca0fa1f9e572e2772148242106e5537f`  
-**Compiler workflow checkpoint:** `7c4a593314eb6a2c49a9f53c6bb9518f33be2d6f`  
-**PR:** [#6](https://github.com/mr-yadav07/Ch32_ide/pull/6)  
-**Audit status:** P0 remains in progress. This report is not a claim that the complete app or release has been finished.
+**Repository:** mr-yadav07/Ch32_ide  
+**Active PR:** [#7](https://github.com/mr-yadav07/Ch32_ide/pull/7)  
+**Branch:** feature/universal-mcu-environments  
+**Audit status:** P0 remains in progress. Do not treat the project as release-complete.
 
-## Verified product boundary
+## Verified implementation boundary
 
-Only **CH32V003F4P6** is currently build-enabled and flash-enabled. The implemented compiler path builds C and assembly sources for RV32EC/ILP32E. No CH32V004 or other WCH MCU backend is enabled. Library compatibility metadata and selector entries must not be confused with a compiler/programmer backend.
+- All 32 registered CH32V003/CH32VM00X ordering codes have build profiles and are included in the target compile/link validation.
+- CH32V003F4P6 is the only programmer-enabled target; the other 31 remain build-only.
+- Project compiler path supports C and assembly, not C++/libc++.
+- Project workspace, library manager, MCU resource installer, build manifests, compiler packaging, USB programmer and CDC serial paths are implemented in source.
+- Source implementation, JVM tests, CI, APK production, phone testing and physical hardware evidence remain separate claims.
 
-## Source areas inspected
+## New regression coverage in the current work
 
-| Area | Inspected paths | Remaining evidence/gaps |
-|---|---|---|
-| Main UI and workflows | `MainActivity.kt`, `LibraryManagerScreen.kt` | Remaining startup/dialog/picker/accessibility sweep; latest-phone regression |
-| Compiler/build | `ToolchainRunner.kt`, native wrapper, compiler scripts, SDK/linker files | Latest compiler-enabled APK and runtime inspection; release build/signing |
-| Project filesystem | `ProjectWorkspace.kt`, archive helpers | Adversarial end-to-end ZIP import/export and filesystem lifecycle tests |
-| Libraries | `LibraryManager.kt`, registry, offline assets | Dependency rollback/corrupt archive/offline cache regression tests |
-| USB and serial | `UsbProbeRepository.kt`, `WchLinkSerialTransport.kt` | Physical CDC RX/TX loopback and detach/reconnect |
-| Programmer | `WchLinkEProgrammer.kt` | Physical mismatch/protection/repeated program/readback/reset/recovery |
-| MCU target gate | `McuTargetProfiles.kt`, linker and SDK | Additional MCU backend research/implementation |
-| Android packaging | Manifest, Gradle, CI workflows, native scripts | Wrapper decision, release build/signing and licence review |
+- Dependency-first library installation order, shared dependency de-duplication, missing dependencies and cycles.
+- Credential-free HTTPS library download redirects.
+- Library file SHA-256 verification.
+- Firmware manifest comparison for missing or modified project/library/build/compiler/toolchain fields.
+- Build-input fingerprint comparison for project, library, SDK, runtime, resources, native tools and Studio.
+- Build cancellation-token lifecycle and target-specific linker-script generation across every build-only profile.
 
-## Defects corrected in this audit series
+The latest changes must pass CI on their exact final branch SHA before being labelled CI-verified.
 
-1. USB model mismatch: repository device discovery returns `DeviceInfo`; UI state uses that type consistently.
-2. Editor/workspace lifecycle: project/file switch, create, rename, delete, project create/import/export and library pin scans run on IO where touched; explicit operations pause autosave.
-3. Data-loss prevention: creating a new file saves the current editor buffer first; failed save cancels the switch.
-4. Native lifecycle: native compiler processes are terminated when the owning workspace is disposed; host-probe and project build are mutually exclusive.
-5. Firmware freshness race: a delayed old freshness check cannot overwrite the result of a newer successful build.
-6. USB/serial/library operation busy states are cleaned up on errors/cancellation.
-7. Project import fails safely on metadata/tree/source read errors.
-8. Project and library ZIP imports cap raw compressed input separately from expanded entry sizes; directories count toward entry limits; duplicate and unsafe paths are rejected.
-9. JVM tests cover project archive paths, library archive paths and bounded raw archive input streams.
-10. Compiler workflow checks only the latest commit for compiler-affecting changes, so documentation-only PR updates do not cancel or repeat the expensive native compiler build.
-11. Third-party notice now distinguishes the Linux archive's target runtime/license assets from the separately built Android Bionic host tools.
+## Remaining P0 software/repository gates
 
-## Current CI status
+- Complete MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility sweep.
+- Add offline catalogue/cache fallback and corrupt-package integration tests.
+- Add isolated firmware build-cancellation and mid-build input-mutation tests.
+- Complete latest-head Android and compiler-enabled workflows and inspect both APK artifacts, compiler/linker wrapper, runtime archives, Clang resources and notices.
+- Decide/add a checked-in Gradle wrapper and verify clean developer builds.
+- Complete source-to-documentation and stacked-PR integration review.
+- Complete vendor licence/redistribution review, signed release configuration, clean-install validation and checksum publication.
 
-At the last check:
-- Compiler workflow preflight passed and the native compiler build was running.
-- Android PR build was running.
-- No latest compiler-enabled APK artifact had yet been confirmed.
+## Hardware-only gates
 
-Fetch current PR #6 head, workflow jobs, logs and artifacts before reporting any new status. CI does not prove installation on a phone, WCH-LinkE communication, UART loopback or physical Flash behaviour.
+- Install the exact final APK and exercise offline compiler, project ZIP, library and cancellation workflows on the Realme C55 (user task).
+- Physical WCH-LinkE wrong-target/protection refusal, repeated program/readback/reset, disconnect recovery and CDC UART loopback (hardware task).
 
-## Remaining acceptance gates
+## Multi-MCU boundary
 
-- [ ] Finish remaining MainActivity startup/dialog/document-picker/accessibility sweep.
-- [ ] Add adversarial end-to-end project ZIP import/export tests and library dependency/rollback/corrupt-package tests.
-- [ ] Add build-manifest freshness/cancellation/input-mutation tests where logic can be extracted from Android services.
-- [ ] Complete compiler-enabled APK workflow and inspect compiler/runtime packaging on the latest code SHA.
-- [ ] Decide/add Gradle wrapper; repository currently has no wrapper and CI installs Gradle 8.9.
-- [ ] Build and inspect release variant; complete signing and redistribution/licence review.
-- [ ] Install exact APK on Realme C55 and repeat offline compiler, workspace and library workflows.
-- [ ] Physical WCH-LinkE safety/recovery suite and CDC serial loopback.
-- [ ] Implement additional MCUs only after exact ordering-code SDK, ABI, linker, device ID, flash algorithm and protection gates are satisfied.
+The current build matrix is not a programmer support matrix. Keep every target except CH32V003F4P6 programmer-disabled until exact ordering-code identity, flash geometry, protection handling, loader behaviour and physical readback are validated.
 
-See [PROJECT_CONTROL.md](PROJECT_CONTROL.md) for the active plan and session recovery rules. Do not mark P0, P1 or multi-MCU support complete while the relevant gates remain open.
+See [PROJECT_CONTROL.md](PROJECT_CONTROL.md) for the active checkpoint and evidence labels.

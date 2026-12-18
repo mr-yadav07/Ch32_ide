@@ -2,9 +2,12 @@ name: Android build
 
 on:
   push:
-    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion ]
+    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
     paths:
       - 'app/**'
+      - 'toolchain/**'
+      - 'tools/test-ch32v004-target.sh'
+      - 'tools/test-ch32rv-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
       - '.github/workflows/android-build.yml'
@@ -12,7 +15,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
   pull_request:
-    branches: [ main, audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui ]
+    branches: [ main, audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
   workflow_dispatch:
 
 concurrency:

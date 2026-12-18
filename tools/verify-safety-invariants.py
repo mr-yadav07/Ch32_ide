@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Static guardrails for the CH32 Studio single-validated-target release baseline.
+"""Static guardrails for the CH32 Studio multi-target build-only baseline.
 
-These checks are intentionally conservative: a new MCU must not become
-buildable/flashable merely by adding a dropdown entry. It needs a reviewed
-compiler/SDK backend and a separately validated programmer profile.
+Each build-enabled MCU must have a reviewed compiler/SDK/linker profile and
+matrix compile/link validation. Programming remains separately gated by exact
+device identity, protection handling and physical readback evidence.
 """
 from pathlib import Path
 import re
@@ -18,7 +18,9 @@ def read(path: str) -> str:
     return file.read_text(encoding="utf-8")
 
 profiles = read("app/src/main/java/in/ch32studio/McuTargetProfiles.kt")
+environments = read("app/src/main/java/in/ch32studio/McuEnvironmentCatalog.kt")
 runner = read("app/src/main/java/in/ch32studio/ToolchainRunner.kt")
+linker_generation = read("app/src/main/java/in/ch32studio/TargetLinkerScript.kt")
 programmer = read("app/src/main/java/in/ch32studio/WchLinkEProgrammer.kt")
 main = read("app/src/main/java/in/ch32studio/MainActivity.kt")
 workspace = read("app/src/main/java/in/ch32studio/ProjectWorkspace.kt")
@@ -26,44 +28,88 @@ libraries = read("app/src/main/java/in/ch32studio/LibraryManager.kt")
 usb_repo = read("app/src/main/java/in/ch32studio/UsbProbeRepository.kt")
 serial = read("app/src/main/java/in/ch32studio/WchLinkSerialTransport.kt")
 
-supported_section = profiles.split("val supported = listOf(", 1)[1].split("fun find", 1)[0]
-profile_blocks = re.findall(r"McuTargetProfile\((.*?)\n\s{8}\)", supported_section, re.S)
-assert profile_blocks, "No MCU target profiles are declared."
+target_section = environments.split("private val targets = listOf(", 1)[1].split("fun targets()", 1)[0]
+profile_blocks = re.findall(r"McuEnvironmentDescriptor\((.*?)\n\s{8}\)", target_section, re.S)
+assert profile_blocks, "No MCU environment descriptors are declared."
 
 def field(block: str, name: str):
     match = re.search(rf"\b{name}\s*=\s*([^,\n]+)", block)
     return match.group(1).strip() if match else None
 
-buildable = [b for b in profile_blocks if field(b, "buildSupported") == "true"]
-flashable = [b for b in profile_blocks if field(b, "programmerSupported") == "true"]
-assert [field(b, "id") for b in buildable] == ["CH32V003F4P6"], (
-    "Only CH32V003F4P6 has a fully integrated compiler/SDK backend. "
-    "Do not enable another MCU before the backend gate is complete."
+buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
+flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
+assert len(buildable) == 1 and field(buildable[0], "targetId") == '"CH32V003F4P6"', (
+    "The single inline production profile must remain CH32V003F4P6."
 )
-assert [field(b, "id") for b in flashable] == ["CH32V003F4P6"], (
+build_only_targets = re.findall(r'v003VariantTarget\("(CH32V003[A-Z0-9]+)"\)', target_section)
+build_only_targets += re.findall(r'vm00xTarget\("(CH32[A-Z0-9]+)"', target_section)
+assert len(build_only_targets) == 31, "The 3 V003 variants and 28 VM00X targets must be registered as build-only."
+assert len(buildable) + len(build_only_targets) == 32, "All 32 catalogued targets must have build paths."
+assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
     "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
 )
+assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
+    "The V003 programmer backend must be explicit and target-specific."
+)
+v003_variant_helper = environments.split("private fun v003VariantTarget(", 1)[1].split("private fun vm00xTarget", 1)[0]
+assert "buildEnabled = true" in v003_variant_helper and "programmingEnabled = false" in v003_variant_helper
+assert "programmerBackendId = null" in v003_variant_helper
+for v003_variant in ("CH32V003A4M6", "CH32V003F4U6", "CH32V003J4M6"):
+    assert f'v003VariantTarget("{v003_variant}")' in target_section, (
+        f"Missing selectable CH32V003 part variant: {v003_variant}"
+    )
+vm00x_helper = environments.split("private fun vm00xTarget(", 1)[1].split("private val targets", 1)[0]
+assert 'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section, (
+    "CH32V004F6P1 must have a registered resource environment."
+)
+assert "buildEnabled = true" in vm00x_helper and "programmingEnabled = false" in vm00x_helper, (
+    "VM00X profiles must be build-enabled after the full matrix probe, but remain programmer-disabled."
+)
+assert "programmerBackendId = null" in vm00x_helper, "VM00X profiles must not inherit the V003 flash backend."
+assert 'compilerDefines = listOf(deviceDefine)' in vm00x_helper and (
+    'vm00xTarget("CH32V004F6P1", 32, 6, "CH32V004")' in target_section
+), "Each VM00X target must receive its explicit WCH device macro."
+for vm00x_target in (
+    "CH32V002A4M6", "CH32V002D4U6", "CH32V002F4P6", "CH32V002F4U6", "CH32V002J4M6",
+    "CH32V004F6P1", "CH32V004F6U1",
+    "CH32V005D6U6", "CH32V005E6R6", "CH32V005F6P6", "CH32V005F6U6",
+    "CH32V006D8U7", "CH32V006E8R6", "CH32V006E8R7", "CH32V006F4U6",
+    "CH32V006F8P7", "CH32V006F8U6", "CH32V006F8U7", "CH32V006K8U6", "CH32V006K8U7",
+    "CH32V007E8R6", "CH32V007E8R7", "CH32V007K8U6", "CH32V007K8U7",
+    "CH32M007E8R6", "CH32M007E8U7", "CH32M007G8R6", "CH32M007K8U7"
+):
+    assert f'vm00xTarget("{vm00x_target}"' in target_section, (
+        f"Missing selectable VM00X environment: {vm00x_target}"
+    )
 for block in buildable:
-    for required in ("architecture", "abi", "deviceHeader", "flashBytes", "ramBytes", "flashBase"):
+    for required in ("architecture", "elfMachine", "march", "mabi", "compilerDefines", "deviceHeader", "flashBytes", "ramBytes", "flashBase", "sdkRoot", "startupSource", "linkerScript", "runtimeMultilib", "runtimeLibraries", "programmerBackendId"):
         assert field(block, required) is not None, f"Buildable profile missing {required}."
 
-assert '"-march=rv32ec_zicsr"' in runner and '"-mabi=ilp32e"' in runner, (
-    "The packaged build backend must retain the exact RV32EC/ILP32E flags."
+assert 'march = "rv32ec_zicsr"' in environments and 'mabi = "ilp32e"' in environments, (
+    "The CH32V003 environment must retain the exact RV32EC/ILP32E flags."
+)
+assert "compilerBaseArgs(environment.target)" in runner and "environment.target.elfMachine" in runner, (
+    "The selected MCU environment must supply the compiler target and ABI flags."
+)
+assert "target?.compilerDefines" in runner, "Target-specific WCH device-selection defines must reach Clang."
+assert "ensureToolchainAssets(environment)" in runner and "fun prepareTargetEnvironment(targetId: String)" in runner, (
+    "Selecting/building an MCU must prepare its declared resources."
 )
 assert '"format=5\\n"' in runner, "Build manifest v5 is required."
 for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
                    "backend_recipe_sha256", "sdk_sha256", "runtime_sha256", "resource_sha256",
                    "compiler_sha256", "tools_sha256"):
     assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
-    assert f'fields["{digest_key}"]' in runner, f"Build verification does not check {digest_key}."
+    assert f'"{digest_key}" to' in runner, f"Build verification does not compare {digest_key}."
+assert "firstBuildManifestMismatch(" in runner and "\n                fields," in runner, "Firmware freshness checks must use the tested manifest comparator."
 assert 'atomicWrite(manifest, manifestContents)' in runner, "Build manifest must be written atomically."
 assert '"studio_fingerprint=$currentStudioFingerprint\\n" +' in runner, "Manifest must bind the exact validated Studio fingerprint."
-assert 'fields["studio_fingerprint"] != studioFingerprint()' in runner, "App updates must invalidate stale firmware."
+assert '"studio_fingerprint" to studioFingerprint()' in runner, "App updates must invalidate stale firmware."
 assert "projectDigestAtStart = digestTree(listOf(projectRoot))" in runner
 assert "libraryDigestAtStart = digestTree(safeLibraries)" in runner
 assert "sdkDigestAtStart = digestTree(listOf(sdkRoot))" in runner
 assert "resourceDigestAtStart = digestTree(listOf(resourceRoot))" in runner
-assert "currentToolsDigest != nativeToolsDigestAtStart" in runner
+assert "buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)" in runner
 assert "BUILD INVALIDATED:" in runner, "Build inputs must not change while compilation is running."
 assert "BUILD CANCELLED before manifest creation." in runner
 assert "BUILD CANCELLED before build finalization." in runner
@@ -73,6 +119,15 @@ assert "projectDigestAtStart" in runner and "libraryDigestAtStart" in runner
 assert "studioFingerprintAtStart = studioFingerprint()" in runner
 assert "resource_sha256" in runner, "Clang resource headers must be part of firmware freshness verification."
 assert "hasCompleteToolchainData" in runner, "Incomplete toolchain installs must be detected and recovered safely."
+assert "buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)" in runner
+assert "class BuildCancellationToken" in read("app/src/main/java/in/ch32studio/BuildCancellationToken.kt")
+assert "cancellation.requestCancellation()" in runner and "cancellation.reset()" in runner
+assert "everyBuildInputMutationInvalidatesTheSnapshot" in read("app/src/test/java/com/ch32studio/BuildInputFingerprintTest.kt")
+assert "cancellationStopsAnActiveBuildUntilTheNextBuildResetsTheToken" in read("app/src/test/java/com/ch32studio/BuildCancellationTokenTest.kt")
+assert "generateTargetLinkerScript(template.readText(), environment.target)" in runner
+assert "LENGTH = ${flashKiB}K" in linker_generation and "LENGTH = ${ramKiB}K" in linker_generation
+assert "compilerDefines.singleOrNull()" in linker_generation
+assert "generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
 
 assert "0x00300500L" in programmer and "fun isF4P6" in programmer, (
     "WCH-Link target identity must stay restricted to the validated CH32V003F4P6 mask."
@@ -146,6 +201,12 @@ assert 'current.protocol.equals("https", true)' in libraries
 assert "instanceFollowRedirects = false" in libraries
 assert 'it.isDirectory && !it.name.startsWith(".")' in libraries
 assert "val restored = !hadPrevious || backup.renameTo(destination)" in libraries
+assert "resolveLibraryInstallOrder" in libraries, "Transitive library dependency ordering must be explicit."
+assert "resolveLibraryDownloadRedirect" in libraries and "userInfo == null" in libraries, "Library redirects must reject credentialed URLs."
+assert "verifyLibraryFileDigest" in libraries, "Installed library content must be checked against SHA-256."
+assert "firstBuildManifestMismatch" in read("app/src/test/java/com/ch32studio/BuildManifestFreshnessTest.kt")
+assert "resolveLibraryInstallOrder" in read("app/src/test/java/com/ch32studio/LibraryDependencyResolutionTest.kt")
+assert "resolveLibraryDownloadRedirect" in read("app/src/test/java/com/ch32studio/LibraryDownloadSecurityTest.kt")
 assert "selectCompatibleLibraryVersion" in libraries, "Target-compatible library resolution must be explicit."
 assert ".filter { supportsTarget(it, targetId) }" in libraries and ".maxWithOrNull" in libraries, (
     "Incompatible library versions must be filtered before selecting the highest version."
@@ -164,6 +225,10 @@ assert "AssistChip(onClick = {})" not in library_screen
 
 android_workflow = read(".github/workflows/android-build.yml")
 assert "audit/deep-completion" in android_workflow, "Android build workflow must run for the audit branch."
+android_pr = android_workflow.split("pull_request:", 1)[1].split("concurrency:", 1)[0]
+assert "audit/deep-completion" in android_pr and "feature/universal-mcu-environments" in android_pr, (
+    "Android build checks must run for the final stacked PR base and head branches."
+)
 assert ":app:assembleRelease" in android_workflow, "Android release variant must be compiled in CI."
 assert "app-release-unsigned.apk" in android_workflow, "Release APK output must be checked explicitly."
 
@@ -171,6 +236,11 @@ toolchain_workflow = read(".github/workflows/android-toolchain-build.yml")
 assert "pull_request:" in toolchain_workflow and "feature/global-libraries-mcu-ui" in toolchain_workflow, (
     "Compiler-enabled APK workflow must validate pull requests targeting the integration branch."
 )
+toolchain_pr = toolchain_workflow.split("pull_request:", 1)[1].split("workflow_dispatch:", 1)[0]
+assert "audit/deep-completion" in toolchain_pr and "feature/universal-mcu-environments" in toolchain_pr, (
+    "Compiler-enabled APK checks must run for the final stacked PR base and head branches."
+)
+assert "tools/test-ch32v004-target.sh" in toolchain_pr, "VM00X matrix script changes must trigger compiler validation."
 assert "workflow_dispatch:" in toolchain_workflow, (
     "Compiler-enabled APK workflow must remain manually dispatchable."
 )
@@ -182,5 +252,5 @@ assert ":app:assembleRelease" in toolchain_workflow
 assert "app-release-unsigned.apk" in toolchain_workflow
 
 print("PASS: CH32 Studio safety and build-integrity source invariants.")
-print("PASS: only CH32V003F4P6 is build-enabled and flash-enabled.")
+print("PASS: all 32 registered CH32 targets are build-enabled; only CH32V003F4P6 is programmer-enabled.")
 print("NOTE: these are static guardrails, not a substitute for Kotlin tests or physical hardware validation.")

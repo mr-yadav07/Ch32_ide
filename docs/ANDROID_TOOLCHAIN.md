@@ -21,6 +21,10 @@ References:
 - https://developer.android.com/ndk/guides/abis
 - https://developer.android.com/ndk/guides/other_build_systems
 
+## Current MCU boundary
+
+All 32 registered CH32V003/CH32VM00X ordering codes are build-enabled after CI compile/link matrix validation. CH32V003F4P6 is the only programmer-enabled target. VM00X SDK resource installation and compile/link probes validate build generation, not physical peripheral behaviour or flash programming.
+
 ## CH32 compiler candidate
 
 The leading candidate is [ch32rv-toolchain](https://github.com/ch32-riscv-ug/ch32rv-toolchain), a CH32-aware LLVM/Clang + LLD bare-metal toolchain. Its README explicitly includes `rv32ec/ilp32e` and `rv32ec_xwchc/ilp32e` runtimes for CH32V003-class devices, and documents direct clang + lld + llvm-objcopy use.

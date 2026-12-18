@@ -1,24 +1,28 @@
 # CH32 Studio — Technical decisions
 
-## D-001 — Initial target
-CH32V003F4P6 only for the first release. Other chips follow after the first physical flash/verify path is stable.
+## D-001 — Initial production target
+Build generation is enabled for all 32 registered CH32V003/CH32VM00X ordering codes after CI compile/link matrix validation. Programming remains enabled only for CH32V003F4P6.
 
-## D-002 — Android host execution model
-Use arm64-v8a initially. Prefer Android-Bionic command-line tools built with the NDK and packaged inside APK native libraries under jniLibs. Use Android nativeLibraryDir for executing the installed APK-bundled code. Never execute compiler binaries copied into filesDir, cacheDir or external storage. Fall back to a JNI in-process tool API only if the packaged executable route fails on the target device.
+## D-002 — Android host execution
+Use arm64-v8a Android-Bionic command-line tools built with the NDK and packaged inside APK native libraries. Execute APK-bundled tools from Android's installed native-library location; never execute copied binaries from writable app storage.
 
-Reason: Android security guidance permits execution of binary code embedded in the APK but prohibits exec() from writable app-home directories for apps targeting API 29+. Native-library packaging maps the embedded code into the installed app native library directory.
-
-## D-003 — Compiler candidate
-Use the pinned CH32-aware ch32rv-toolchain LLVM/Clang fork as Android arm64 host executables built against Bionic. The published Linux ARM64 release is glibc-based and cannot be treated as an Android binary. Use the CH32 RV32EC/ILP32E runtime, pin upstream source/toolchain revisions and checksums, and validate the complete offline build on the Realme C55. The current app enables only the CH32V003F4P6 backend.
+## D-003 — Compiler
+Use the pinned CH32-aware LLVM/Clang fork and matching RV32EC/ILP32E runtime. The production profile supports C/assembly on the 32 registered targets using the baseline RV32EC+Zicsr / ILP32E subset. Only CH32V003F4P6 has an integrated programmer backend; all other targets are build-only.
 
 ## D-004 — WCH-LinkE
-Use the pinned ch32-rs/wlink protocol and CH32V003 flash-loader data as the reference; implement the Android USB transport with UsbDeviceConnection. The app restricts use to WCH-LinkE RV mode and CH32V003F4P6, refuses protected/unknown target states, and verifies programmed data by readback. The upstream wlink project describes itself as not production-ready. The Android adaptation has one user-confirmed physical CH32V003F4P6 cycle (probe identification, protection preflight, 804-byte program, exact readback, reset and RGB GPIO execution). Repeated protection-abort, mismatch and disconnect/recovery tests remain pending; no other MCU is enabled.
+Use the pinned ch32-rs/wlink implementation as protocol reference and Android UsbDeviceConnection for transport. Production programming is restricted to CH32V003F4P6, RV mode, exact device identity, protection preflight and byte-for-byte readback. No automatic unprotect.
 
 ## D-005 — Android USB
-UsbManager handles enumeration, permission and opening. Use Android UsbDeviceConnection bulkTransfer directly for WCH-LinkE endpoints 0x01/0x81 (commands) and 0x02/0x82 (data), claim interface 0 only, and validate the observed vendor-specific interface class/subclass/protocol plus all bulk endpoint descriptors. Do not assume a single PID implies a supported mode.
+UsbManager handles enumeration, permission and opening. Validate vendor-specific interface descriptors and bulk endpoints; do not infer supported mode from a USB PID alone.
 
 ## D-006 — Offline release
-All required Android-native compiler executables/dependencies, target headers, startup/system sources, linker script, target runtime and third-party notices must ship in the compiler-enabled APK. No mandatory runtime downloads. Examples are optional and do not substitute for a complete target backend.
+Required compiler executables, runtime archives, Clang resource headers, target SDK/startup/system/linker files and third-party notices must ship in the compiler-enabled APK. No mandatory runtime downloads.
 
 ## D-007 — Flash success
-Report success only after target identity, programming completion and readback verification have all passed.
+Report success only after exact target identity, programming completion and readback verification pass. A failed reset/recovery step must not be represented as a fully successful operation.
+
+## D-008 — SDK download safety
+Remote SDK resources require a pinned SHA-256, credential-free HTTPS, manually validated HTTPS redirects with a strict hop limit, bounded streaming extraction and staging/rollback. Unknown Content-Length is permitted only when the streaming byte limit is enforced.
+
+## D-009 — Build tool version
+CI currently installs Gradle 8.9 explicitly. A checked-in Gradle wrapper remains an open reproducibility task; do not claim developers can build without installing the pinned Gradle version.

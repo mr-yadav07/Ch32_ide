@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -132,14 +133,16 @@ private fun CH32StudioApp() {
 
     var tab by remember { mutableStateOf(StudioTab.EDITOR) }
     val initialProject = remember { runCatching { store.ensureDefaultProject() } }
-    var projectName by remember { mutableStateOf(initialProject.getOrDefault("CH32V003_Project")) }
+    var projectName by rememberSaveable { mutableStateOf(initialProject.getOrDefault("CH32V003_Project")) }
+    var activeFilePath by rememberSaveable { mutableStateOf("main.c") }
+    var selectedEntryPath by rememberSaveable { mutableStateOf("main.c") }
     var projectNames by remember { mutableStateOf(runCatching { store.listProjects() }.getOrDefault(emptyList())) }
-    val initialMainSource = remember {
-        if (initialProject.isSuccess) store.readMainSource(projectName)
+    val initialActiveSource = remember(projectName, activeFilePath) {
+        if (initialProject.isSuccess) runCatching { store.readFile(projectName, activeFilePath) }
         else Result.failure(initialProject.exceptionOrNull() ?: IllegalStateException("Project workspace is unavailable."))
     }
     val selectedTargetId = runCatching { store.targetId(projectName) }.getOrDefault(McuTargetProfiles.DEFAULT_ID)
-    var sourceLoadValid by remember { mutableStateOf(initialMainSource.isSuccess) }
+    var sourceLoadValid by remember { mutableStateOf(initialActiveSource.isSuccess) }
     var projectMenu by remember { mutableStateOf(false) }
     var newProjectDialog by remember { mutableStateOf(false) }
     var newProjectName by remember { mutableStateOf("") }
@@ -149,12 +152,10 @@ private fun CH32StudioApp() {
     var buildSettingsPinsText by remember { mutableStateOf("") }
     var buildSettingsArchivesText by remember { mutableStateOf("") }
     var buildSettingsFlagsText by remember { mutableStateOf("") }
-    var activeFilePath by remember { mutableStateOf("main.c") }
-    var selectedEntryPath by remember { mutableStateOf("main.c") }
     var saveStatus by remember {
         mutableStateOf(
-            if (initialMainSource.isSuccess) "Saved"
-            else initialProject.exceptionOrNull()?.let { "Project unavailable: ${it.message}" }
+            if (initialActiveSource.isSuccess) "Saved"
+            else initialActiveSource.exceptionOrNull()?.let { "Source unavailable: ${it.message}" }
                 ?: "Source unavailable; autosave disabled"
         )
     }
@@ -165,7 +166,7 @@ private fun CH32StudioApp() {
     var projectEntries by remember {
         mutableStateOf(runCatching { store.listEntries(projectName) }.getOrDefault(emptyList()))
     }
-    var source by remember { mutableStateOf(initialMainSource.getOrDefault("")) }
+    var source by remember { mutableStateOf(initialActiveSource.getOrDefault("")) }
     var createFileDialog by remember { mutableStateOf(false) }
     var createFolderDialog by remember { mutableStateOf(false) }
     var renameFileDialog by remember { mutableStateOf(false) }
@@ -770,7 +771,7 @@ private fun CH32StudioApp() {
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
                     targetId = selectedTargetId,
-                    targetOptions = McuTargetProfiles.supported,
+                    targetOptions = McuTargetProfiles.all,
                     onTargetChange = { targetId ->
                         val changed = store.setTarget(projectName, targetId)
                         if (changed) {
@@ -779,7 +780,25 @@ private fun CH32StudioApp() {
                             buildArtifacts = emptyList()
                             identifiedTarget = null
                             identifiedDevice = null
-                            report("Project MCU changed to $targetId. Rebuild firmware before flashing.", "INFO")
+                            report("Project MCU changed to $targetId. Preparing its compiler/SDK resources...", "INFO")
+                            val targetProjectSnapshot = projectName
+                            scope.launch {
+                                val prepared = withContext(Dispatchers.IO) {
+                                    val install = toolchain.prepareTargetEnvironment(targetId)
+                                    if (install.success && !McuTargetProfiles.isBuildSupported(targetId)) {
+                                        toolchain.probeTargetEnvironment(targetId)
+                                    } else install
+                                }
+                                if (projectName == targetProjectSnapshot) {
+                                    val buildPending = !McuTargetProfiles.isBuildSupported(targetId)
+                                    report(
+                                        if (prepared.success && buildPending) "MCU resources installed and compile/link probe passed for $targetId. Production build/flash remain gated pending target validation."
+                                        else if (prepared.success) "MCU environment ready: $targetId. Rebuild firmware before flashing."
+                                        else "MCU environment preparation/probe failed: ${prepared.output}",
+                                        if (prepared.success) "PASS" else "ERROR"
+                                    )
+                                }
+                            }
                         } else {
                             report("MCU profile is unavailable or could not be saved.", "ERROR")
                         }
@@ -945,7 +964,7 @@ private fun CH32StudioApp() {
                     onCancelBuild = { toolchain.cancelBuild() },
                     onNewProject = {
                         newProjectName = "CH32_Project"
-                        newProjectTarget = selectedTargetId.takeIf { McuTargetProfiles.isBuildSupported(it) }
+                        newProjectTarget = selectedTargetId.takeIf { McuTargetProfiles.isRegistered(it) }
                             ?: McuTargetProfiles.DEFAULT_ID
                         newProjectDialog = true
                     },
@@ -1814,19 +1833,33 @@ private fun CH32StudioApp() {
                                 expanded = newProjectTargetMenuExpanded,
                                 onDismissRequest = { newProjectTargetMenuExpanded = false }
                             ) {
-                                McuTargetProfiles.supported.forEach { target ->
+                                McuTargetProfiles.all.forEach { target ->
                                     DropdownMenuItem(
-                                        text = { Text("${target.displayName} • ${target.architecture}/${target.abi}") },
+                                        text = { Text("${target.displayName} • ${target.architecture}/${target.abi}" + if (target.buildSupported) "" else " • Build pending") },
                                         onClick = {
                                             newProjectTarget = target.id
                                             newProjectTargetMenuExpanded = false
+                                            scope.launch {
+                                                val prepared = withContext(Dispatchers.IO) {
+                                                    val install = toolchain.prepareTargetEnvironment(target.id)
+                                                    if (install.success && !target.buildSupported) {
+                                                        toolchain.probeTargetEnvironment(target.id)
+                                                    } else install
+                                                }
+                                                report(
+                                                    if (prepared.success && !target.buildSupported) "MCU resources installed and compile/link probe passed for ${target.id}; production build/flash remain gated."
+                                                    else if (prepared.success) "MCU resources ready for ${target.id}."
+                                                    else "MCU resource preparation/probe failed for ${target.id}: ${prepared.output}",
+                                                    if (prepared.success) "PASS" else "ERROR"
+                                                )
+                                            }
                                         }
                                     )
                                 }
                             }
                         }
                         Text(
-                            "Only MCU profiles with a complete compiler/SDK backend are selectable. More targets can be added without changing the app-wide library store.",
+                            "Registered MCUs can be selected. Build-pending targets install their SDK resources but remain blocked from compilation and flashing until validated.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2023,7 +2056,9 @@ private fun EditorScreen(
                             text = {
                                 Column {
                                     Text(target.displayName)
-                                    Text("${target.architecture} / ${target.abi} • compiler available",
+                                    Text(
+                                        "${target.architecture} / ${target.abi} • " +
+                                            if (target.buildSupported) "compiler available" else "SDK resources • build pending",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

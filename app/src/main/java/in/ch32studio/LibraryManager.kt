@@ -38,6 +38,20 @@ data class LibraryActionResult(val success: Boolean, val message: String)
  * Explicit pins are resolved first and must be target-compatible. Without a
  * pin, incompatible versions are filtered out before semantic-version sorting.
  */
+internal fun resolveLibraryDownloadRedirect(currentUrl: URL, location: String): URL {
+    val resolved = URL(currentUrl, location)
+    require(resolved.protocol.equals("https", true) && resolved.userInfo == null) {
+        "Library downloads must remain on credential-free HTTPS URLs."
+    }
+    return resolved
+}
+
+internal fun verifyLibraryFileDigest(expected: String, actual: String) {
+    require(Regex("^[a-fA-F0-9]{64}$").matches(expected) && expected.equals(actual, true)) {
+        "Library file SHA-256 verification failed."
+    }
+}
+
 internal fun normalizeLibraryArchiveEntryPath(path: String, isDirectory: Boolean): String {
     val normalized = if (isDirectory) path.removeSuffix("/") else path
     require(
@@ -123,10 +137,62 @@ internal fun compareLibraryVersions(left: String, right: String): Int {
     return 0
 }
 
+internal fun commitLibraryPackageStaging(staging: File, destination: File, backup: File) {
+    if (backup.exists()) {
+        if (!destination.exists()) {
+            require(backup.renameTo(destination)) {
+                "Could not recover the previous package version from its backup."
+            }
+        } else {
+            require(backup.deleteRecursively()) { "Could not clear the stale package backup." }
+        }
+    }
+    val hadPrevious = destination.exists()
+    if (hadPrevious) {
+        require(destination.renameTo(backup)) { "Could not stage the previous package version." }
+    }
+    if (!staging.renameTo(destination)) {
+        val restored = !hadPrevious || backup.renameTo(destination)
+        error(
+            if (restored) "Could not commit the verified package installation; the previous version was restored."
+            else "Could not commit the verified package installation or restore the previous version. Backup remains at ${backup.absolutePath}."
+        )
+    }
+    // A leftover hidden backup is intentionally excluded from the installed
+    // catalogue; cleanup failure must not hide the committed destination package.
+    if (backup.exists()) backup.deleteRecursively()
+}
+
+/**
+ * Resolve a package and its transitive dependencies in dependency-first order.
+ * Shared dependencies are installed once; missing nodes and cycles fail closed.
+ */
+internal fun resolveLibraryInstallOrder(
+    rootId: String,
+    catalogue: Map<String, LibraryPackage>
+): List<LibraryPackage> {
+    val ordered = mutableListOf<LibraryPackage>()
+    val visiting = linkedSetOf<String>()
+    val visited = mutableSetOf<String>()
+
+    fun visit(id: String) {
+        if (id in visited) return
+        require(visiting.add(id)) { "Circular dependency detected at $id." }
+        val pkg = catalogue[id] ?: error("Package '$id' is absent from the catalogue.")
+        pkg.dependencies.forEach(::visit)
+        visiting.remove(id)
+        visited.add(id)
+        ordered += pkg
+    }
+
+    visit(rootId)
+    return ordered
+}
+
 /**
  * Offline-first library manager.
  *
- * Online packages are fetched from a HTTPS JSON registry. Every file has a
+ * Online packages are fetched from an HTTPS JSON registry. Every file has a
  * mandatory SHA-256 digest. Files are staged, path-validated and atomically
  * installed only after the complete package has passed verification.
  */
@@ -205,7 +271,7 @@ class LibraryManager(context: Context) {
     fun installOffline(id: String): LibraryActionResult {
         return try {
             val catalogue = offlineCatalog().associateBy { it.id }
-            installOfflineRecursive(id, catalogue, mutableSetOf())
+            installOfflineRecursive(id, catalogue)
             LibraryActionResult(true, "Installed $id from the offline package bundle.")
         } catch (error: Exception) {
             LibraryActionResult(false, "Offline install failed: ${error.message}")
@@ -221,7 +287,7 @@ class LibraryManager(context: Context) {
                 require(refreshed.second.success || catalogue.isNotEmpty()) { refreshed.second.message }
             }
             val packages = catalogue.associateBy { it.id }
-            installOnlineRecursive(id, packages, mutableSetOf())
+            installOnlineRecursive(id, packages)
             LibraryActionResult(true, "Installed $id from the online catalogue.")
         } catch (error: Exception) {
             LibraryActionResult(false, "Online install failed: ${error.message}")
@@ -325,33 +391,29 @@ class LibraryManager(context: Context) {
 
     private fun installOfflineRecursive(
         id: String,
-        catalogue: Map<String, LibraryPackage>,
-        visiting: MutableSet<String>
+        catalogue: Map<String, LibraryPackage>
     ) {
-        require(visiting.add(id)) { "Circular dependency detected at $id." }
-        val pkg = catalogue[id] ?: error("Offline package '$id' is not bundled.")
-        for (dependency in pkg.dependencies) installOfflineRecursive(dependency, catalogue, visiting)
-        installPackage(pkg) { file ->
-            val asset = requireNotNull(file.asset) { "Offline file is missing its asset path." }
-            require(asset.startsWith("offline-libraries/") && !asset.contains("..")) { "Unsafe offline asset path." }
-            assets.open(asset).use { input -> readLimited(input, MAX_PACKAGE_FILE_BYTES) }
+        val order = resolveLibraryInstallOrder(id, catalogue)
+        for (pkg in order) {
+            installPackage(pkg) { file ->
+                val asset = requireNotNull(file.asset) { "Offline file is missing its asset path." }
+                require(asset.startsWith("offline-libraries/") && !asset.contains("..")) { "Unsafe offline asset path." }
+                assets.open(asset).use { input -> readLimited(input, MAX_PACKAGE_FILE_BYTES) }
+            }
         }
-        visiting.remove(id)
     }
 
     private fun installOnlineRecursive(
         id: String,
-        catalogue: Map<String, LibraryPackage>,
-        visiting: MutableSet<String>
+        catalogue: Map<String, LibraryPackage>
     ) {
-        require(visiting.add(id)) { "Circular dependency detected at $id." }
-        val pkg = catalogue[id] ?: error("Online package '$id' is absent from the registry.")
-        for (dependency in pkg.dependencies) installOnlineRecursive(dependency, catalogue, visiting)
-        installPackage(pkg) { file ->
-            val url = requireNotNull(file.url) { "Online file is missing its URL." }
-            download(url, MAX_PACKAGE_FILE_BYTES)
+        val order = resolveLibraryInstallOrder(id, catalogue)
+        for (pkg in order) {
+            installPackage(pkg) { file ->
+                val url = requireNotNull(file.url) { "Online file is missing its URL." }
+                download(url, MAX_PACKAGE_FILE_BYTES)
+            }
         }
-        visiting.remove(id)
     }
 
     private fun installPackage(pkg: LibraryPackage, load: (LibraryFile) -> ByteArray) {
@@ -363,8 +425,10 @@ class LibraryManager(context: Context) {
             for (entry in pkg.files) {
                 val bytes = load(entry)
                 val actual = sha256(bytes)
-                require(actual.equals(entry.sha256, ignoreCase = true)) {
-                    "SHA-256 mismatch for ${entry.path}; package was not installed."
+                try {
+                    verifyLibraryFileDigest(entry.sha256, actual)
+                } catch (_: IllegalArgumentException) {
+                    error("SHA-256 mismatch for ${entry.path}; package was not installed.")
                 }
                 val output = safePackagePath(staging, entry.path)
                 val outputParent = output.parentFile ?: error("Invalid package output path.")
@@ -390,24 +454,7 @@ class LibraryManager(context: Context) {
             val parent = destination.parentFile ?: error("Invalid package destination.")
             require(parent.mkdirs() || parent.isDirectory) { "Could not create package install directory." }
             val backup = File(parent, ".previous-${pkg.version}")
-            if (backup.exists()) {
-                require(backup.deleteRecursively()) { "Could not clear the previous package backup." }
-            }
-            val hadPrevious = destination.exists()
-            if (hadPrevious) {
-                require(destination.renameTo(backup)) { "Could not stage the previous package version." }
-            }
-            if (!staging.renameTo(destination)) {
-                val restored = !hadPrevious || backup.renameTo(destination)
-                error(
-                    if (restored) "Could not commit the verified package installation; the previous version was restored."
-                    else "Could not commit the verified package installation or restore the previous version. Backup remains at ${backup.absolutePath}."
-                )
-            }
-            // A leftover hidden backup is intentionally excluded from the
-            // installed catalogue; cleanup failure must not hide the committed
-            // destination package or make the install appear to have rolled back.
-            if (backup.exists()) backup.deleteRecursively()
+            commitLibraryPackageStaging(staging, destination, backup)
         } catch (error: Exception) {
             staging.deleteRecursively()
             throw error
@@ -479,8 +526,11 @@ class LibraryManager(context: Context) {
         for (file in pkg.files) {
             validateRelativePath(file.path)
             require(SHA_PATTERN.matches(file.sha256)) { "Invalid SHA-256 for ${file.path}." }
-            if (file.url != null) require(URL(file.url).protocol.equals("https", true)) {
-                "Only HTTPS package URLs are allowed."
+            if (file.url != null) {
+                val packageUrl = URL(file.url)
+                require(packageUrl.protocol.equals("https", true) && packageUrl.userInfo == null) {
+                    "Only credential-free HTTPS package URLs are allowed."
+                }
             }
         }
         require(pkg.dependencies.all { ID_PATTERN.matches(it) }) { "Invalid dependency identifier." }
@@ -512,7 +562,9 @@ class LibraryManager(context: Context) {
 
     private fun download(url: String, maxBytes: Int): ByteArray {
         var current = URL(url)
-        require(current.protocol.equals("https", true)) { "Only HTTPS downloads are supported." }
+        require(current.protocol.equals("https", true) && current.userInfo == null) {
+            "Only credential-free HTTPS downloads are supported."
+        }
 
         for (redirect in 0..MAX_REDIRECTS) {
             require(current.protocol.equals("https", true)) { "HTTPS redirect to an insecure URL was blocked." }
@@ -530,11 +582,7 @@ class LibraryManager(context: Context) {
                     require(redirect < MAX_REDIRECTS) { "Too many HTTPS redirects while downloading package data." }
                     val location = connection.getHeaderField("Location")
                         ?: error("HTTPS redirect did not include a Location header.")
-                    val next = URL(current, location)
-                    require(next.protocol.equals("https", true)) {
-                        "HTTPS redirect to an insecure URL was blocked."
-                    }
-                    current = next
+                    current = resolveLibraryDownloadRedirect(current, location)
                     continue
                 }
                 require(status in 200..299) { "HTTP $status while downloading package data." }
