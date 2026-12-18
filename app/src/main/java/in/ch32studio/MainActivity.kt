@@ -2564,7 +2564,7 @@ private fun EditorScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)) { Text("Build") }
             }
             Button(
-                onClick = { showFlashDevices = true; onScan() },
+                onClick = { showFlashDevices = true; if (devices.isEmpty()) onScan() },
                 enabled = firmwareReady && !building && !saving && !flashing && !probeRunning,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
             ) { Text(if (flashing) "Flashing…" else "Flash") }
@@ -2761,13 +2761,17 @@ private fun EditorScreen(
                                         Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
                                         color = if (item.hasPermission) MaterialTheme.colorScheme.tertiary
                                             else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (!item.hasPermission) {
+                                    if (!item.hasPermission && item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
                                         Button(onClick = { onRequestPermission(item.device) }) { Text("Grant access") }
-                                    } else {
+                                    } else if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
                                         OutlinedButton(onClick = { onIdentifyTarget(item.device) },
                                             enabled = !identifyingTarget && !flashing) {
                                             Text(if (identifyingTarget) "Identifying…" else "Connect & identify")
                                         }
+                                    } else {
+                                        Text("Not a supported WCH-LinkE programmer",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 if (targetIdentity?.deviceId == item.device.deviceId) {
