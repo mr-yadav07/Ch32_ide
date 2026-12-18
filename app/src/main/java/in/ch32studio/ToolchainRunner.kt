@@ -507,7 +507,7 @@ class ToolchainRunner(context: Context) {
                 return Result(false, size.exitCode, "Could not inspect firmware size.\n$log")
             }
 
-            if (cancelRequested.get()) {
+            if (cancellation.isCancellationRequested()) {
                 val message = "BUILD CANCELLED before manifest creation."
                 publish("\n$message\n")
                 return Result(false, null, message)
@@ -548,7 +548,7 @@ class ToolchainRunner(context: Context) {
                     "hex_sha256=${sha256(hex)}\n" +
                     "bin_sha256=${sha256(bin)}\n"
             atomicWrite(manifest, manifestContents)
-            if (cancelRequested.get()) {
+            if (cancellation.isCancellationRequested()) {
                 manifest.delete()
                 val message = "BUILD CANCELLED before build finalization."
                 publish("\n$message\n")
@@ -983,7 +983,7 @@ class ToolchainRunner(context: Context) {
         extraEnvironment: Map<String, String> = emptyMap(),
         onOutput: (String) -> Unit = {}
     ): CommandResult {
-        if (cancelRequested.get()) return CommandResult(null, "BUILD CANCELLED before process launch.")
+        if (cancellation.isCancellationRequested()) return CommandResult(null, "BUILD CANCELLED before process launch.")
         val safeExecutable = executable.canonicalFile
         if (safeExecutable.parentFile != nativeDir || !safeExecutable.isFile || !safeExecutable.canExecute()) {
             val message = "Refusing to execute an unbundled or non-executable tool: ${executable.path}"
@@ -1029,10 +1029,10 @@ class ToolchainRunner(context: Context) {
             var completed = false
             var cancelled = false
             while (System.nanoTime() < deadline) {
-                if (cancelRequested.get() || Thread.currentThread().isInterrupted) { cancelled = true; break }
+                if (cancellation.isCancellationRequested() || Thread.currentThread().isInterrupted) { cancelled = true; break }
                 if (process.waitFor(200, TimeUnit.MILLISECONDS)) { completed = true; break }
             }
-            cancelled = cancelled || cancelRequested.get()
+            cancelled = cancelled || cancellation.isCancellationRequested()
             if (!completed) {
                 process.destroy()
                 if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
