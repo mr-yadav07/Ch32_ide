@@ -57,9 +57,9 @@ internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
  */
-class ProjectWorkspace private constructor(private val root: File, private val syncWrites: Boolean) {
-    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"), true)
-    internal constructor(rootDirectory: File) : this(rootDirectory, false)
+class ProjectWorkspace private constructor(private val root: File, private val syncWrites: Boolean, private val throwOnWorkspaceErrors: Boolean) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"), true, false)
+    internal constructor(rootDirectory: File) : this(rootDirectory, false, true)
     init { root.mkdirs() }
 
     fun listProjects(): List<String> =
@@ -99,8 +99,9 @@ int main(void) {
             check(writeAtomic(File(dir, ".ch32project.json"), metadata.toString(2)))
             check(writeAtomic(File(dir, "main.c"), starter))
             name
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             dir.deleteRecursively()
+            if (throwOnWorkspaceErrors) throw error
             null
         }
     }
@@ -551,7 +552,8 @@ int main(void) {
                 }
             }
             true
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (throwOnWorkspaceErrors) throw error
             false
         } finally {
             if (temp.exists()) runCatching { temp.delete() }
