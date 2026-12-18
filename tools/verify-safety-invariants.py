@@ -119,6 +119,11 @@ assert "projectDigestAtStart" in runner and "libraryDigestAtStart" in runner
 assert "studioFingerprintAtStart = studioFingerprint()" in runner
 assert "resource_sha256" in runner, "Clang resource headers must be part of firmware freshness verification."
 assert "hasCompleteToolchainData" in runner, "Incomplete toolchain installs must be detected and recovered safely."
+assert "buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)" in runner
+assert "class BuildCancellationToken" in read("app/src/main/java/in/ch32studio/BuildCancellationToken.kt")
+assert "cancellation.requestCancellation()" in runner and "cancellation.reset()" in runner
+assert "everyBuildInputMutationInvalidatesTheSnapshot" in read("app/src/test/java/com/ch32studio/BuildInputFingerprintTest.kt")
+assert "cancellationStopsAnActiveBuildUntilTheNextBuildResetsTheToken" in read("app/src/test/java/com/ch32studio/BuildCancellationTokenTest.kt")
 assert "generateTargetLinkerScript(template.readText(), environment.target)" in runner
 assert "LENGTH = ${flashKiB}K" in linker_generation and "LENGTH = ${ramKiB}K" in linker_generation
 assert "compilerDefines.singleOrNull()" in linker_generation
