@@ -99,10 +99,11 @@ for digest_key in ("project_sha256", "libraries_sha256", "build_config_sha256",
                    "backend_recipe_sha256", "sdk_sha256", "runtime_sha256", "resource_sha256",
                    "compiler_sha256", "tools_sha256"):
     assert f'"{digest_key}=' in runner, f"Build manifest is missing {digest_key}."
-    assert f'fields["{digest_key}"]' in runner, f"Build verification does not check {digest_key}."
+    assert f'"{digest_key}" to' in runner, f"Build verification does not compare {digest_key}."
+assert "firstBuildManifestMismatch(fields," in runner, "Firmware freshness checks must use the tested manifest comparator."
 assert 'atomicWrite(manifest, manifestContents)' in runner, "Build manifest must be written atomically."
 assert '"studio_fingerprint=$currentStudioFingerprint\\n" +' in runner, "Manifest must bind the exact validated Studio fingerprint."
-assert 'fields["studio_fingerprint"] != studioFingerprint()' in runner, "App updates must invalidate stale firmware."
+assert '"studio_fingerprint" to studioFingerprint()' in runner, "App updates must invalidate stale firmware."
 assert "projectDigestAtStart = digestTree(listOf(projectRoot))" in runner
 assert "libraryDigestAtStart = digestTree(safeLibraries)" in runner
 assert "sdkDigestAtStart = digestTree(listOf(sdkRoot))" in runner
@@ -190,6 +191,12 @@ assert 'current.protocol.equals("https", true)' in libraries
 assert "instanceFollowRedirects = false" in libraries
 assert 'it.isDirectory && !it.name.startsWith(".")' in libraries
 assert "val restored = !hadPrevious || backup.renameTo(destination)" in libraries
+assert "resolveLibraryInstallOrder" in libraries, "Transitive library dependency ordering must be explicit."
+assert "resolveLibraryDownloadRedirect" in libraries and "userInfo == null" in libraries, "Library redirects must reject credentialed URLs."
+assert "verifyLibraryFileDigest" in libraries, "Installed library content must be checked against SHA-256."
+assert "firstBuildManifestMismatch" in read("app/src/test/java/com/ch32studio/BuildManifestFreshnessTest.kt")
+assert "resolveLibraryInstallOrder" in read("app/src/test/java/com/ch32studio/LibraryDependencyResolutionTest.kt")
+assert "resolveLibraryDownloadRedirect" in read("app/src/test/java/com/ch32studio/LibraryDownloadSecurityTest.kt")
 assert "selectCompatibleLibraryVersion" in libraries, "Target-compatible library resolution must be explicit."
 assert ".filter { supportsTarget(it, targetId) }" in libraries and ".maxWithOrNull" in libraries, (
     "Incompatible library versions must be filtered before selecting the highest version."
