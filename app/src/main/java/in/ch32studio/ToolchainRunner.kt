@@ -17,6 +17,21 @@ internal fun firstBuildManifestMismatch(
     expected: Map<String, String>
 ): String? = expected.entries.firstOrNull { (key, value) -> actual[key] != value }?.key
 
+internal data class BuildInputFingerprint(
+    val project: String,
+    val libraries: String,
+    val sdk: String,
+    val runtime: String,
+    val resources: String,
+    val nativeTools: String,
+    val studio: String
+)
+
+internal fun buildInputsChanged(
+    before: BuildInputFingerprint,
+    after: BuildInputFingerprint
+): Boolean = before != after
+
 /**
  * CH32 Studio toolchain host.
  *
@@ -331,6 +346,11 @@ class ToolchainRunner(context: Context) {
             val resourceDigestAtStart = digestTree(listOf(resourceRoot))
             val nativeToolsDigestAtStart = nativeToolsDigest()
             val studioFingerprintAtStart = studioFingerprint()
+            val inputFingerprintAtStart = BuildInputFingerprint(
+                projectDigestAtStart, libraryDigestAtStart, sdkDigestAtStart,
+                runtimeDigestAtStart, resourceDigestAtStart,
+                nativeToolsDigestAtStart, studioFingerprintAtStart
+            )
 
             val buildBase = File(appContext.filesDir, "build").canonicalFile
             val outputRoot = File(buildBase, projectName).canonicalFile
@@ -501,14 +521,11 @@ class ToolchainRunner(context: Context) {
             val resourceDigest = digestTree(listOf(resourceRoot))
             val currentToolsDigest = nativeToolsDigest()
             val currentStudioFingerprint = studioFingerprint()
-            if (projectDigest != projectDigestAtStart ||
-                libraryDigest != libraryDigestAtStart ||
-                sdkDigest != sdkDigestAtStart ||
-                runtimeDigest != runtimeDigestAtStart ||
-                resourceDigest != resourceDigestAtStart ||
-                currentToolsDigest != nativeToolsDigestAtStart ||
-                currentStudioFingerprint != studioFingerprintAtStart
-            ) {
+            val currentInputFingerprint = BuildInputFingerprint(
+                projectDigest, libraryDigest, sdkDigest, runtimeDigest,
+                resourceDigest, currentToolsDigest, currentStudioFingerprint
+            )
+            if (buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)) {
                 val message = "BUILD INVALIDATED: project, library or toolchain inputs changed while compilation was running. No firmware manifest was created; build again."
                 publish("\n$message\n")
                 return Result(false, null, message)
