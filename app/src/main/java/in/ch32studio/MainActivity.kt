@@ -2739,6 +2739,23 @@ private fun HardwareScreen(
     ) {
         Text("Hardware", style = MaterialTheme.typography.headlineSmall)
 
+        SerialMonitorCard(
+            connected = serialConnected,
+            connecting = serialConnecting,
+            status = serialStatus,
+            portDescription = serialPortDescription,
+            baudRate = serialBaudRate,
+            lineEnding = serialLineEnding,
+            command = serialCommand,
+            log = serialLog,
+            onBaudChange = onSerialBaudChange,
+            onLineEndingChange = onSerialLineEndingChange,
+            onCommandChange = onSerialCommandChange,
+            onSend = onSerialSend,
+            onClear = onSerialClear,
+            onCopy = onSerialCopy
+        )
+
         // Keep every connection/target status display together at the top.
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2888,22 +2905,7 @@ private fun HardwareScreen(
         }
 
         HorizontalDivider()
-        SerialMonitorCard(
-            connected = serialConnected,
-            connecting = serialConnecting,
-            status = serialStatus,
-            portDescription = serialPortDescription,
-            baudRate = serialBaudRate,
-            lineEnding = serialLineEnding,
-            command = serialCommand,
-            log = serialLog,
-            onBaudChange = onSerialBaudChange,
-            onLineEndingChange = onSerialLineEndingChange,
-            onCommandChange = onSerialCommandChange,
-            onSend = onSerialSend,
-            onClear = onSerialClear,
-            onCopy = onSerialCopy
-        )
+
 
         EmptyState(
             title = "WCH-LinkE programmer",
@@ -2961,8 +2963,7 @@ private fun SerialMonitorCard(
                 Column(Modifier.weight(1f)) {
                     Text("Serial monitor", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        if (connected) "USB CDC-ACM • 8 data bits • no parity • 1 stop bit"
-                        else "USB CDC-ACM UART console",
+                        if (connected) "USB CDC-ACM • 8-N-1" else "USB CDC-ACM UART console",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2974,43 +2975,18 @@ private fun SerialMonitorCard(
                         else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
+            Text(
+                status,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (status.contains("failed", true) || status.contains("error", true))
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (portDescription.isNotBlank()) {
                 Text(portDescription, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box {
-                    OutlinedButton(onClick = { baudMenuExpanded = true }) {
-                        Text("$baudRate baud")
-                    }
-                    DropdownMenu(
-                        expanded = baudMenuExpanded,
-                        onDismissRequest = { baudMenuExpanded = false }
-                    ) {
-                        WchLinkSerialTransport.SUPPORTED_BAUD_RATES.forEach { rate ->
-                            DropdownMenuItem(
-                                text = { Text("$rate baud") },
-                                onClick = {
-                                    baudMenuExpanded = false
-                                    onBaudChange(rate)
-                                }
-                            )
-                        }
-                    }
-                }
-                Text("8-N-1", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onCopy, enabled = log.isNotEmpty()) { Text("Copy") }
-                TextButton(onClick = onClear, enabled = log.isNotEmpty()) { Text("Clear") }
-            }
-
+            // Live serial output stays at the top of this workspace.
             Surface(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 280.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -3036,9 +3012,37 @@ private fun SerialMonitorCard(
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onCopy, enabled = log.isNotEmpty()) { Text("Copy output") }
+                OutlinedButton(onClick = onClear, enabled = log.isNotEmpty()) { Text("Clear output") }
+            }
+
+            HorizontalDivider()
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Baud rate", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(onClick = { baudMenuExpanded = true }) { Text("$baudRate baud") }
+                    DropdownMenu(expanded = baudMenuExpanded, onDismissRequest = { baudMenuExpanded = false }) {
+                        WchLinkSerialTransport.SUPPORTED_BAUD_RATES.forEach { rate ->
+                            DropdownMenuItem(text = { Text("$rate baud") }, onClick = {
+                                baudMenuExpanded = false
+                                onBaudChange(rate)
+                            })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text("8-N-1", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
             Text("Command console", style = MaterialTheme.typography.titleMedium)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -3051,41 +3055,26 @@ private fun SerialMonitorCard(
                     label = { Text("Send command") },
                     placeholder = { Text("Enter UART text…") }
                 )
-                Button(
-                    onClick = { onSend(command) },
-                    enabled = connected && command.isNotEmpty()
-                ) { Text("Send") }
+                Button(onClick = { onSend(command) }, enabled = connected && command.isNotEmpty()) {
+                    Text("Send")
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Line ending", modifier = Modifier.weight(1f),
+                Text("Line ending", Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box {
-                    OutlinedButton(onClick = { endingMenuExpanded = true }) {
-                        Text(lineEnding)
-                    }
-                    DropdownMenu(
-                        expanded = endingMenuExpanded,
-                        onDismissRequest = { endingMenuExpanded = false }
-                    ) {
+                    OutlinedButton(onClick = { endingMenuExpanded = true }) { Text(lineEnding) }
+                    DropdownMenu(expanded = endingMenuExpanded, onDismissRequest = { endingMenuExpanded = false }) {
                         listOf("CRLF", "LF", "CR", "None").forEach { ending ->
-                            DropdownMenuItem(
-                                text = { Text(ending) },
-                                onClick = {
-                                    endingMenuExpanded = false
-                                    onLineEndingChange(ending)
-                                }
-                            )
+                            DropdownMenuItem(text = { Text(ending) }, onClick = {
+                                endingMenuExpanded = false
+                                onLineEndingChange(ending)
+                            })
                         }
                     }
                 }
             }
-            Text(
-                status,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (status.contains("failed", true) || status.contains("error", true))
-                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
