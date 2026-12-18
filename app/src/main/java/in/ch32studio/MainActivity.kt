@@ -2222,154 +2222,59 @@ private fun CH32StudioApp() {
 
 @Composable
 private fun DashboardScreen(
-    modifier: Modifier,
-    projectName: String,
-    targetId: String,
-    projectCount: Int,
-    connectedDevices: Int,
-    installedLibraries: Int,
-    toolchainStatus: String,
-    startupLoading: Boolean,
-    outputStatus: String,
-    building: Boolean,
-    firmwareReady: Boolean,
-    onOpenEditor: () -> Unit,
-    onNewProject: () -> Unit,
-    onOpenHardware: () -> Unit,
-    onOpenLibraries: () -> Unit,
-    onOpenTools: () -> Unit
+    modifier: Modifier, projectName: String, targetId: String, projectCount: Int,
+    connectedDevices: Int, installedLibraries: Int, toolchainStatus: String, startupLoading: Boolean,
+    outputStatus: String, building: Boolean, firmwareReady: Boolean, onOpenEditor: () -> Unit,
+    onNewProject: () -> Unit, onOpenHardware: () -> Unit, onOpenLibraries: () -> Unit, onOpenTools: () -> Unit
 ) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Development workspace", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "Your project, target and device state at a glance.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("CH32 STUDIO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text("Development hub", style = MaterialTheme.typography.headlineMedium)
+        Text("Your embedded workspace, devices and toolchain.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(Modifier.fillMaxWidth(), color = Color(0xFF13242C), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("CURRENT PROJECT", style = MaterialTheme.typography.labelSmall, color = Color(0xFF63D7C2))
+                Text(projectName, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(targetId, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB8CBD3))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenEditor, modifier = Modifier.weight(1f)) { Text("Open editor") }
+                    OutlinedButton(onClick = onNewProject) { Text("New project") }
+                }
+            }
         }
-
-        Surface(
-            Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("ACTIVE PROJECT", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary)
-                Text(projectName, style = MaterialTheme.typography.headlineSmall)
+        Text("SYSTEM OVERVIEW", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DashboardStatCard(Modifier.weight(1f), "USB DEVICES", connectedDevices.toString(),
+                if (connectedDevices == 0) "No device connected" else "Detected")
+            DashboardStatCard(Modifier.weight(1f), "LIBRARIES", installedLibraries.toString(), "Installed")
+        }
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.DeveloperBoard, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary)
-                    Text("  $targetId", style = MaterialTheme.typography.bodyMedium)
+                    Text("Compiler & SDK", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(if (startupLoading) "CHECKING" else if (toolchainStatus.contains("failed", true) || toolchainStatus.contains("error", true)) "ERROR" else "READY",
+                        color = if (!startupLoading && (toolchainStatus.contains("failed", true) || toolchainStatus.contains("error", true))) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelSmall)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onOpenEditor, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Text("Open workspace")
-                    }
-                    OutlinedButton(onClick = onNewProject, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("New project")
-                    }
+                Text(toolchainStatus.lineSequence().firstOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Firmware", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(when { building -> "BUILDING"; firmwareReady -> "VERIFIED"; else -> outputStatus },
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
-
-        Text("Environment status", style = MaterialTheme.typography.titleMedium)
-        Column(
-            Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Compiler & SDK", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        if (startupLoading) "Checking toolchain…" else toolchainStatus.lineSequence().firstOrNull().orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2
-                    )
-                }
-                Text(if (startupLoading) "CHECKING" else if (toolchainStatus.contains("failed", true) || toolchainStatus.contains("error", true)) "ERROR" else "READY",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (!startupLoading && (toolchainStatus.contains("failed", true) || toolchainStatus.contains("error", true)))
-                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-            }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("USB / programmer", style = MaterialTheme.typography.bodyLarge)
-                    Text(if (connectedDevices == 0) "No USB device detected" else "$connectedDevices USB device(s) detected",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = onOpenHardware) { Text("Manage") }
-            }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Firmware", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        when { building -> "Build in progress"; firmwareReady -> "Current project is verified"; else -> "Build required" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    when { building -> "BUILDING"; firmwareReady -> "READY"; else -> outputStatus },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = when (outputStatus) {
-                        "ERROR" -> MaterialTheme.colorScheme.error
-                        "PASS" -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
-        }
-
-        Text("Quick access", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DashboardActionButton(
-                modifier = Modifier.weight(1f),
-                title = "Editor",
-                subtitle = "Write and build code",
-                onClick = onOpenEditor
-            )
-            DashboardActionButton(
-                modifier = Modifier.weight(1f),
-                title = "Hardware",
-                subtitle = "USB and serial",
-                onClick = onOpenHardware
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DashboardActionButton(
-                modifier = Modifier.weight(1f),
-                title = "Libraries",
-                subtitle = "Install packages",
-                onClick = onOpenLibraries
-            )
-            DashboardActionButton(
-                modifier = Modifier.weight(1f),
-                title = "Tools",
-                subtitle = "Compiler diagnostics",
-                onClick = onOpenTools
-            )
-        }
-        Text(
-            "$projectCount project(s)  •  $installedLibraries installed library version(s)",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("QUICK ACCESS", style = MaterialTheme.typography.labelLarge)
+        DashboardActionButton(Modifier.fillMaxWidth(), "Hardware & serial", "USB discovery, programmer and UART", onOpenHardware)
+        DashboardActionButton(Modifier.fillMaxWidth(), "Libraries", "Offline and online MCU packages", onOpenLibraries)
+        DashboardActionButton(Modifier.fillMaxWidth(), "Tools & diagnostics", "Compiler validation and environment tests", onOpenTools)
+        Text("$projectCount projects available", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-
 @Composable
 private fun DashboardStatCard(
     modifier: Modifier,
@@ -2617,215 +2522,90 @@ private fun EditorScreen(
 }
 @Composable
 private fun HardwareScreen(
-    modifier: Modifier,
-    devices: List<UsbProbeRepository.DeviceInfo>,
-    scanning: Boolean,
-    identifyingTarget: Boolean,
-    targetIdentity: WchLinkEProgrammer.TargetIdentity?,
-    serialCapableDeviceIds: Set<Int>,
-    serialDeviceId: Int?,
-    serialConnecting: Boolean,
-    serialConnected: Boolean,
-    serialStatus: String,
-    serialBaudRate: Int,
-    serialLineEnding: String,
-    serialCommand: String,
-    serialLog: String,
-    serialPortDescription: String,
-    onScan: () -> Unit,
-    onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit,
-    onIdentifyTarget: (android.hardware.usb.UsbDevice) -> Unit,
-    onSerialConnect: (android.hardware.usb.UsbDevice) -> Unit,
-    onSerialDisconnect: () -> Unit,
-    onSerialBaudChange: (Int) -> Unit,
-    onSerialLineEndingChange: (String) -> Unit,
-    onSerialCommandChange: (String) -> Unit,
-    onSerialSend: (String) -> Unit,
-    onSerialClear: () -> Unit,
-    onSerialCopy: () -> Unit
+    modifier: Modifier, devices: List<UsbProbeRepository.DeviceInfo>, scanning: Boolean,
+    identifyingTarget: Boolean, targetIdentity: WchLinkEProgrammer.TargetIdentity?,
+    serialCapableDeviceIds: Set<Int>, serialDeviceId: Int?, serialConnecting: Boolean,
+    serialConnected: Boolean, serialStatus: String, serialBaudRate: Int, serialLineEnding: String,
+    serialCommand: String, serialLog: String, serialPortDescription: String,
+    onScan: () -> Unit, onRequestPermission: (android.hardware.usb.UsbDevice) -> Unit,
+    onIdentifyTarget: (android.hardware.usb.UsbDevice) -> Unit, onSerialConnect: (android.hardware.usb.UsbDevice) -> Unit,
+    onSerialDisconnect: () -> Unit, onSerialBaudChange: (Int) -> Unit, onSerialLineEndingChange: (String) -> Unit,
+    onSerialCommandChange: (String) -> Unit, onSerialSend: (String) -> Unit,
+    onSerialClear: () -> Unit, onSerialCopy: () -> Unit
 ) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Hardware", style = MaterialTheme.typography.headlineSmall)
-
-        // Keep every connection/target status display together at the top.
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Connection overview", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HardwareMetric(
-                        modifier = Modifier.weight(1f),
-                        label = "USB devices",
-                        value = devices.size.toString()
-                    )
-                    HardwareMetric(
-                        modifier = Modifier.weight(1f),
-                        label = "Permission",
-                        value = if (devices.any { it.hasPermission }) "Granted" else "Needed"
-                    )
-                    HardwareMetric(
-                        modifier = Modifier.weight(1f),
-                        label = "Target",
-                        value = if (targetIdentity != null) "Identified" else "Unknown"
-                    )
-                }
-                HorizontalDivider()
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Hardware center", style = MaterialTheme.typography.headlineSmall)
+        Text("Connect, identify and manage your programmer.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("MCU", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        targetIdentity?.partName ?: "Not identified",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (targetIdentity != null) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (targetIdentity != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Chip ID", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "0x${targetIdentity.chipId.toString(16).padStart(8, '0')}",
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    Column(Modifier.weight(1f)) {
+                        Text("USB CONNECTION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(if (devices.isEmpty()) "No programmer detected" else devices.size.toString() + " device(s) detected",
+                            style = MaterialTheme.typography.titleMedium)
                     }
+                    Button(onClick = onScan, enabled = !scanning) { Text(if (scanning) "Scanning…" else "Scan") }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Serial port", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        when {
-                            serialConnected -> "Connected"
-                            serialConnecting -> "Connecting…"
-                            else -> "Disconnected"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (serialConnected) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (devices.isEmpty()) {
+                    Text("Connect WCH-LinkE using a USB OTG adapter, grant access and identify the target.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(
-                    serialStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (serialStatus.contains("failed", true) || serialStatus.contains("error", true))
-                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Text("USB devices", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Connect WCH-LinkE through USB-C OTG. The programmer interface and CDC serial interface are handled separately.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
-        Button(onClick = onScan, enabled = !scanning, modifier = Modifier.fillMaxWidth()) {
-            Text(if (scanning) "Scanning…" else "Scan USB devices")
-        }
-
-        if (devices.isEmpty()) {
-            EmptyState(
-                title = "No USB device detected",
-                body = "Check the OTG adapter, cable and programmer power. Then scan again."
-            )
-        } else {
-            devices.forEach { item ->
-                val hasSerial = item.device.deviceId in serialCapableDeviceIds
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleMedium)
-                        SelectionContainer {
-                            Text(item.displayName, style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace)
-                        }
-                        SelectionContainer {
-                            Text(item.interfaceDetails, style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (item.hasPermission) "Permission granted" else "Permission required",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (item.hasPermission) MaterialTheme.colorScheme.tertiary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (!item.hasPermission) {
-                                Button(onClick = { onRequestPermission(item.device) }) {
-                                    Text("Grant access")
-                                }
-                            } else if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
-                                OutlinedButton(
-                                    onClick = { onIdentifyTarget(item.device) },
-                                    enabled = !identifyingTarget
-                                ) {
-                                    Text(if (identifyingTarget) "Identifying…" else "Identify target")
-                                }
-                            }
-                        }
-                        if (hasSerial) {
+                devices.forEach { item ->
+                    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp)) {
+                        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleSmall)
+                            Text(item.displayName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                            Text(item.interfaceDetails, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "CDC-ACM serial interface detected",
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                                if (serialDeviceId == item.device.deviceId && serialConnected) {
-                                    OutlinedButton(onClick = onSerialDisconnect) { Text("Disconnect") }
-                                } else {
-                                    Button(
-                                        onClick = { onSerialConnect(item.device) },
-                                        enabled = item.hasPermission && !serialConnecting
-                                    ) { Text(if (serialConnecting) "Opening…" else "Connect serial") }
+                                Text(if (item.hasPermission) "Access granted" else "Permission needed", Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelSmall)
+                                if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
+                                    if (!item.hasPermission) Button(onClick = { onRequestPermission(item.device) }) { Text("Allow") }
+                                    else OutlinedButton(onClick = { onIdentifyTarget(item.device) }, enabled = !identifyingTarget) {
+                                        Text(if (identifyingTarget) "Identifying…" else "Identify")
+                                    }
+                                } else Text("Unsupported device", style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (targetIdentity?.deviceId == item.device.deviceId) {
+                                Text("Verified: " + targetIdentity.partName + " • Chip ID 0x" +
+                                    targetIdentity.chipId.toString(16).padStart(8, '0'),
+                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (item.device.deviceId in serialCapableDeviceIds) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("CDC serial interface", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                                    if (serialDeviceId == item.device.deviceId && serialConnected) {
+                                        OutlinedButton(onClick = onSerialDisconnect) { Text("Disconnect") }
+                                    } else Button(onClick = { onSerialConnect(item.device) },
+                                        enabled = item.hasPermission && !serialConnecting) { Text(if (serialConnecting) "Opening…" else "Connect serial") }
                                 }
                             }
-                        }
-                        if (targetIdentity?.deviceId == item.device.deviceId) {
-                            Text(
-                                "Verified target: ${targetIdentity.partName} • Chip ID 0x${targetIdentity.chipId.toString(16).padStart(8, '0')}",
-                                color = MaterialTheme.colorScheme.tertiary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
                         }
                     }
                 }
             }
         }
-
-        HorizontalDivider()
-
-
-        EmptyState(
-            title = "WCH-LinkE programmer",
-            body = "The WCH-LinkE programming interface is independent from the CDC serial interface. Flashing is available for the currently supported target only; serial UART data requires the MCU's UART TX/RX pins to be wired to the probe's serial pins."
-        )
-
-        HorizontalDivider()
-        SerialMonitorCard(
-            connected = serialConnected,
-            connecting = serialConnecting,
-            status = serialStatus,
-            portDescription = serialPortDescription,
-            baudRate = serialBaudRate,
-            lineEnding = serialLineEnding,
-            command = serialCommand,
-            log = serialLog,
-            onBaudChange = onSerialBaudChange,
-            onLineEndingChange = onSerialLineEndingChange,
-            onCommandChange = onSerialCommandChange,
-            onSend = onSerialSend,
-            onClear = onSerialClear,
-            onCopy = onSerialCopy
-        )
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("PROGRAMMER STATUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(targetIdentity?.partName ?: "Target not identified", style = MaterialTheme.typography.titleMedium)
+                Text(if (targetIdentity == null) "Connect WCH-LinkE and identify the connected MCU." else
+                    "Chip ID: 0x" + targetIdentity.chipId.toString(16).padStart(8, '0'),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Programmer and CDC serial are independent interfaces. Flashing remains gated to validated target profiles.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        SerialMonitorCard(connected = serialConnected, connecting = serialConnecting, status = serialStatus,
+            portDescription = serialPortDescription, baudRate = serialBaudRate, lineEnding = serialLineEnding,
+            command = serialCommand, log = serialLog, onBaudChange = onSerialBaudChange,
+            onLineEndingChange = onSerialLineEndingChange, onCommandChange = onSerialCommandChange,
+            onSend = onSerialSend, onClear = onSerialClear, onCopy = onSerialCopy)
     }
 }
-
 @Composable
 private fun HardwareMetric(
     modifier: Modifier,
