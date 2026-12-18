@@ -2567,7 +2567,8 @@ private fun EditorScreen(
             }
             Button(
                 onClick = { showFlashDevices = true; if (devices.isEmpty()) onScan() },
-                enabled = firmwareReady && !building && !saving && !flashing && !probeRunning,
+                enabled = firmwareReady && McuTargetProfiles.find(targetId)?.programmerSupported == true &&
+                    !building && !saving && !flashing && !probeRunning,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
             ) { Text(if (flashing) "Flashing…" else "Flash") }
             OutlinedButton(onClick = onExport, enabled = saveActionEnabled,
