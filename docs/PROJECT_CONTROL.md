@@ -32,9 +32,8 @@ Evidence labels:
 
 ## Current target boundary
 
-- **Production build and flash:** CH32V003F4P6 only.
-- Registered but gated: CH32V003A4M6, CH32V003F4U6, CH32V003J4M6 and 28 CH32VM00X ordering codes.
-- VM00X resource installation and compile/link diagnostics do not authorize production builds or flashing.
+- **Build-enabled:** all 32 registered CH32V003/CH32VM00X ordering codes.
+- **Programmer-enabled:** CH32V003F4P6 only; the other 31 targets are build-only.
 - Project compiler languages: C and assembly. C++/libc++ is not enabled.
 - No signed release APK has been published.
 
@@ -57,12 +56,13 @@ Re-fetch these runs before changing their status. Inspect artifacts after succes
 - [x] Add JVM tests for project ZIP path normalization, traversal and reserved-path rejection.
 - [x] Reconcile README, engineering plan, audit report, multi-MCU notes and technical decisions with the current target boundary.
 - [ ] Complete MainActivity startup, dialog dismissal, document-picker, lifecycle and accessibility sweep.
-- [ ] Add adversarial end-to-end project ZIP import/export tests.
+- [x] Add adversarial end-to-end project ZIP import/export tests for round-trip, traversal and unknown-target metadata.
 - [ ] Add library dependency resolution, rollback, offline cache and corrupt-package regression tests.
 - [ ] Add firmware manifest freshness, cancellation and input-mutation tests where logic can be isolated from Android services.
 - [ ] Complete Android and compiler-enabled workflows for the latest code checkpoint; inspect the packaged compiler, linker wrapper, runtimes, Clang resources and notices.
 - [ ] Decide/add a checked-in Gradle wrapper and make clean developer builds reproducible.
-- [ ] Complete release signing configuration, clean-install verification, vendor licence review and checksum publication.
+- [x] Add optional release signing configuration; signed output still requires the owner's private keystore.
+- [ ] Complete clean-install verification, vendor licence review and checksum publication.
 - [ ] Finish a final source-to-documentation audit and mark each remaining item passed or explicitly deferred.
 
 ### P1 — User phone testing (reserved for the user)

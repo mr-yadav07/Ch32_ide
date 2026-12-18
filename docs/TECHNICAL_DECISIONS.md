@@ -1,13 +1,13 @@
 # CH32 Studio — Technical decisions
 
 ## D-001 — Initial production target
-CH32V003F4P6 only. Other targets remain gated until their exact-device build and programmer acceptance criteria pass.
+Build generation is enabled for all 32 registered CH32V003/CH32VM00X ordering codes after CI compile/link matrix validation. Programming remains enabled only for CH32V003F4P6.
 
 ## D-002 — Android host execution
 Use arm64-v8a Android-Bionic command-line tools built with the NDK and packaged inside APK native libraries. Execute APK-bundled tools from Android's installed native-library location; never execute copied binaries from writable app storage.
 
 ## D-003 — Compiler
-Use the pinned CH32-aware LLVM/Clang fork and matching RV32EC/ILP32E runtime. The current production profile is C/assembly for CH32V003F4P6. VM00X uses a baseline RV32EC+Zicsr diagnostic profile and remains build/flash gated.
+Use the pinned CH32-aware LLVM/Clang fork and matching RV32EC/ILP32E runtime. The production profile supports C/assembly on the 32 registered targets using the baseline RV32EC+Zicsr / ILP32E subset. Only CH32V003F4P6 has an integrated programmer backend; all other targets are build-only.
 
 ## D-004 — WCH-LinkE
 Use the pinned ch32-rs/wlink implementation as protocol reference and Android UsbDeviceConnection for transport. Production programming is restricted to CH32V003F4P6, RV mode, exact device identity, protection preflight and byte-for-byte readback. No automatic unprotect.

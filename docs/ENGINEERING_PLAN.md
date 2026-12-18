@@ -4,8 +4,8 @@ The single active checklist and evidence hierarchy live in [PROJECT_CONTROL.md](
 
 ## Current technical boundary
 
-- Production build/flash: **CH32V003F4P6 only**.
-- Registered but gated: three additional CH32V003 package variants and 28 CH32VM00X ordering codes.
+- Build: all 32 registered CH32V003/CH32VM00X ordering codes.
+- Programming: **CH32V003F4P6 only**; the other 31 targets are build-only.
 - Project languages: C and assembly; C++/libc++ is not enabled.
 - Android host: ARM64 native tools packaged in the APK.
 - Programmer: WCH-LinkE; CDC serial is a separate USB interface.

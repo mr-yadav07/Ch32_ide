@@ -214,8 +214,9 @@ cp "$ROOT/toolchain/WLINK-LICENSE-APACHE" "$ASSETS/WLINK-LICENSE-APACHE"
 cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
 Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
 Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
-Validated firmware target: CH32V003F4P6, riscv32-unknown-elf, -march=rv32ec_zicsr, -mabi=ilp32e
-Additional staged SDK: CH32V004F6P1 (build/programmer gates remain closed until target validation)
+Build-enabled firmware targets: 32 registered CH32V003/CH32VM00X ordering codes, baseline RV32EC+Zicsr / ILP32E
+Programmer-enabled target: CH32V003F4P6 only; all other targets are build-only
+Additional staged SDK: CH32VM00X family (28 ordering codes; programming remains disabled)
 Target libraries: official ch32rv-toolchain v23.1.7-1 RV32EC/ILP32E runtime archives
 Linux archive is used only as the source of target-side libraries; no Linux executable is packaged.
 EOF

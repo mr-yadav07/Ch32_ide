@@ -1,5 +1,9 @@
 name: Build Android CH32 compiler toolchain
 
+concurrency:
+  group: android-toolchain-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   # The native compiler is expensive. A small preflight job checks only the
   # latest commit so documentation-only PR updates do not cancel/rebuild it.
@@ -139,7 +143,7 @@ jobs:
         with:
           path: build/android-ch32-toolchain
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
-      - name: Validate CH32V004F6P1 SDK, ISA and linker environment
+      - name: Validate all CH32VM00X build-only SDK, ISA and linker profiles
         run: bash tools/test-ch32v004-target.sh
       - name: Build native ARM64 probe
         run: bash tools/build-android-host-probe.sh

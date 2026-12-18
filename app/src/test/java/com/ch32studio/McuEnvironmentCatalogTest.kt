@@ -21,7 +21,7 @@ class McuEnvironmentCatalogTest {
     }
 
     @Test
-    fun ch32v004HasItsOwnResourcesButRemainsBuildAndFlashGated() {
+    fun ch32v004HasItsOwnResourcesAndIsBuildOnly() {
         val resolved = requireNotNull(McuEnvironmentCatalog.resolve("CH32V004F6P1"))
         assertEquals("CH32V004F6P1", resolved.target.targetId)
         assertEquals("RV32EMC", resolved.target.architecture)
@@ -38,13 +38,13 @@ class McuEnvironmentCatalogTest {
         assertFalse(sdk.downloadFallbackAllowed)
         assertFalse(resolved.resources.any { it.id == "wch-ch32v004-linker" })
         assertEquals(16, resolved.target.peripheralSources.size)
-        assertTrue(!McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
+        assertTrue(McuEnvironmentCatalog.isBuildEnabled("CH32V004F6P1"))
         assertEquals(null, resolved.target.programmerBackendId)
         assertTrue(!McuEnvironmentCatalog.isProgrammingEnabled("CH32V004F6P1"))
     }
 
     @Test
-    fun remainingV003PartNumbersShareTheV003SdkButStayGated() {
+    fun remainingV003PartNumbersShareTheV003SdkAndAreBuildOnly() {
         listOf("CH32V003A4M6", "CH32V003F4U6", "CH32V003J4M6").forEach { id ->
             val target = requireNotNull(McuEnvironmentCatalog.resolve(id)).target
             assertEquals("RV32EC", target.architecture)
@@ -52,7 +52,7 @@ class McuEnvironmentCatalogTest {
             assertEquals(2L * 1024L, target.ramBytes)
             assertEquals("sdk/ch32v003", target.sdkRoot)
             assertEquals("linker/${id.lowercase()}.ld", target.linkerScript)
-            assertTrue(!target.buildEnabled)
+            assertTrue(target.buildEnabled)
             assertTrue(!target.programmingEnabled)
             assertEquals(null, target.programmerBackendId)
         }
@@ -100,12 +100,14 @@ class McuEnvironmentCatalogTest {
             assertTrue(target.resourcePackageIds.contains("wch-ch32v004-sdk"))
             assertFalse(target.resourcePackageIds.contains("wch-ch32v004-linker"))
             assertEquals("linker/${id.lowercase()}.ld", target.linkerScript)
-            assertTrue(!target.buildEnabled)
+            assertTrue(target.buildEnabled)
             assertTrue(!target.programmingEnabled)
             assertEquals(listOf("vendor/USER"), target.additionalIncludeDirectories)
         }
         assertEquals(listOf("CH32V004"), requireNotNull(McuEnvironmentCatalog.find("CH32V004F6P1")).compilerDefines)
         assertEquals(listOf("CH32V007_M007"), requireNotNull(McuEnvironmentCatalog.find("CH32M007G8R6")).compilerDefines)
+        assertEquals(32, McuEnvironmentCatalog.targets().count { it.buildEnabled })
+        assertEquals(1, McuEnvironmentCatalog.targets().count { it.programmingEnabled })
     }
 
     @Test

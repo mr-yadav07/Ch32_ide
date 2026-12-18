@@ -3,6 +3,21 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val releaseStoreFilePath = providers.environmentVariable("CH32_RELEASE_STORE_FILE").orNull
+val releaseStorePassword = providers.environmentVariable("CH32_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("CH32_RELEASE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("CH32_RELEASE_KEY_PASSWORD").orNull
+val releaseSigningValues = listOf(releaseStoreFilePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val releaseSigningConfigured = releaseSigningValues.all { !it.isNullOrBlank() }
+require(releaseSigningConfigured || releaseSigningValues.all { it.isNullOrBlank() }) {
+    "Set all four CH32_RELEASE_* signing variables, or leave all four unset for an unsigned release build."
+}
+if (releaseSigningConfigured) {
+    require(file(requireNotNull(releaseStoreFilePath)).isFile) {
+        "CH32_RELEASE_STORE_FILE does not point to an existing keystore file."
+    }
+}
 android {
     namespace = "com.ch32studio"
     compileSdk = 35
@@ -12,6 +27,21 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+    }
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseStoreFilePath))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningConfigured) signingConfig = signingConfigs.getByName("release")
+        }
     }
     buildFeatures { compose = true }
     sourceSets {

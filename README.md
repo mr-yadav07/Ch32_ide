@@ -21,7 +21,7 @@ Native Android IDE for WCH CH32 microcontrollers.
 
 **CH32V003F4P6 is the only production build-enabled and flash-enabled target.**
 
-The catalog also registers the remaining CH32V003 package variants and 28 CH32VM00X ordering codes. Their SDK resources and compile/link diagnostic paths are present, but their production build and programming gates remain disabled. A successful generic compile probe does not establish exact-device clock, peripheral, memory or flash-loader correctness.
+All 32 registered CH32V003 package and CH32VM00X ordering codes are build-enabled after target-matrix compile/link validation. Programming remains enabled only for CH32V003F4P6; the other 31 targets are build-only. A successful compile/link probe does not establish exact-device peripheral behaviour or authorize flashing.
 
 The current production compiler path supports C and assembly. C++/libc++ project builds are not enabled. A signed release APK has not been published.
 
@@ -41,4 +41,4 @@ Current automated evidence must be read from GitHub Actions for the exact branch
 - Physical USB/serial/programmer safety and recovery tests (hardware task).
 - Additional MCU production support only after exact-device validation.
 
-See [Project control](docs/PROJECT_CONTROL.md), [engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [hardware notes](docs/HARDWARE.md), [library/workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [multi-MCU research](docs/MULTI_MCU_RESEARCH.md), [audit report](docs/AUDIT_REPORT.md) and [technical decisions](docs/TECHNICAL_DECISIONS.md).
+See [Release signing](docs/RELEASING.md), [Project control](docs/PROJECT_CONTROL.md), [engineering plan](docs/ENGINEERING_PLAN.md), [Android toolchain](docs/ANDROID_TOOLCHAIN.md), [hardware notes](docs/HARDWARE.md), [library/workspace guide](docs/LIBRARY_AND_WORKSPACE.md), [multi-MCU research](docs/MULTI_MCU_RESEARCH.md), [audit report](docs/AUDIT_REPORT.md) and [technical decisions](docs/TECHNICAL_DECISIONS.md).

@@ -58,8 +58,10 @@ internal fun normalizeProjectArchiveEntryPath(path: String, isDirectory: Boolean
  * Offline-first project workspace. All projects are private to the app and all
  * operations are constrained to the selected project's canonical root.
  */
-class ProjectWorkspace(context: Context) {
-    private val root = File(context.applicationContext.filesDir, "projects").apply { mkdirs() }
+class ProjectWorkspace private constructor(private val root: File) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "projects"))
+    internal constructor(rootDirectory: File, @Suppress("UNUSED_PARAMETER") forTesting: Boolean) : this(rootDirectory)
+    init { root.mkdirs() }
 
     fun listProjects(): List<String> =
         root.listFiles()?.filter { it.isDirectory && (File(it, "main.c").isFile || File(it, ".ch32project.json").isFile) }

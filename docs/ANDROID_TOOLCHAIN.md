@@ -23,7 +23,7 @@ References:
 
 ## Current MCU boundary
 
-CH32V003F4P6 remains the only production build/flash target. The catalog includes additional CH32V003 variants and 28 CH32VM00X ordering codes, but they remain build/flash gated. VM00X SDK resource installation and compile/link probes are diagnostic validation only; they do not prove exact-device peripheral, clock, or flash-loader behaviour.
+All 32 registered CH32V003/CH32VM00X ordering codes are build-enabled after CI compile/link matrix validation. CH32V003F4P6 is the only programmer-enabled target. VM00X SDK resource installation and compile/link probes validate build generation, not physical peripheral behaviour or flash programming.
 
 ## CH32 compiler candidate
 

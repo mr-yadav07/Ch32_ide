@@ -92,7 +92,7 @@ The index and package files are bounded in size. Every package file must declare
 
 ## MCU compatibility and build integration
 
-The only production build-enabled and flash-enabled target is **CH32V003F4P6** (RV32EC / ILP32E). The catalog also registers three additional CH32V003 package variants and 28 CH32VM00X ordering codes for resource selection and compile/link diagnostics; their production build and programming gates remain disabled.
+All 32 registered CH32V003/CH32VM00X ordering codes are build-enabled. **CH32V003F4P6 is the only programmer-enabled target**; the other 31 are build-only.
 
 Libraries are app-wide and can be installed even when the current project uses another MCU. Target compatibility is enforced during build resolution. For the selected target, the build:
 - Compiles project `.c` and `.s` sources.

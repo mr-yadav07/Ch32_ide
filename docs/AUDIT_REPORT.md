@@ -7,8 +7,8 @@
 
 ## Verified implementation boundary
 
-- CH32V003F4P6 is the only production build-enabled and flash-enabled target.
-- Three additional CH32V003 variants and 28 CH32VM00X ordering codes are catalogued, with resources/probe paths. Their production build and flash gates remain disabled.
+- All 32 registered CH32V003/CH32VM00X ordering codes are build-enabled after CI compile/link matrix validation.
+- CH32V003F4P6 is the only programmer-enabled target; the other 31 targets remain build-only.
 - Compiler path supports C and assembly, not C++/libc++.
 - Project workspace, app-wide library manager, build manifests, compiler packaging, USB programmer and CDC serial paths are implemented in source. Their physical/device coverage is not inferred from source presence.
 
@@ -39,6 +39,6 @@ These changes require successful CI on the exact final branch SHA before they ar
 
 ## Multi-MCU boundary
 
-VM00X compile/link diagnostics are not equivalent to production firmware support. Do not enable any additional build target until its exact ordering code, SDK/SystemInit, ISA/runtime, linker memory layout and peripheral behaviour are independently validated. Do not enable programming without exact device identification, flash geometry, protection handling, loader and physical readback tests.
+VM00X compile/link validation authorizes build generation only. It does not prove physical peripheral behaviour or authorize programming. Keep all 31 non-F4P6 programmer gates disabled until exact device identification, flash geometry, protection handling, loader and physical readback tests pass.
 
 See [PROJECT_CONTROL.md](PROJECT_CONTROL.md) for the active checkpoint and evidence labels.

@@ -30,11 +30,20 @@ test -s "$SYSTEM_INCLUDE/system_ch32v00X.h"
 
 cat > "$WORK/main.c" <<'EOF'
 #include <ch32v00X.h>
+#include <ch32v00X_gpio.h>
+#include <ch32v00X_rcc.h>
 
 int main(void)
 {
-    GPIOA->CFGLR = GPIOA->CFGLR;
+    GPIO_InitTypeDef gpio = {0};
+    RCC_PB2PeriphClockCmd(RCC_PB2Periph_GPIOA, ENABLE);
+    gpio.GPIO_Pin = GPIO_Pin_0;
+    gpio.GPIO_Speed = GPIO_Speed_30MHz;
+    gpio.GPIO_Mode = GPIO_Mode_Out_PP;
+    GPIO_Init(GPIOA, &gpio);
     for (;;) {
+        GPIO_WriteBit(GPIOA, GPIO_Pin_0, Bit_SET);
+        GPIO_WriteBit(GPIOA, GPIO_Pin_0, Bit_RESET);
     }
 }
 EOF

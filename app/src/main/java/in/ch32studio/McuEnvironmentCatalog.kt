@@ -187,7 +187,7 @@ object McuEnvironmentCatalog {
         flashBytes = 16L * 1024L,
         ramBase = 0x20000000L,
         ramBytes = 2L * 1024L,
-        buildEnabled = false,
+        buildEnabled = true,
         programmingEnabled = false,
         programmerBackendId = null,
         resourcePackageIds = listOf(
@@ -228,7 +228,7 @@ object McuEnvironmentCatalog {
         flashBytes = flashKiB * 1024L,
         ramBase = 0x20000000L,
         ramBytes = ramKiB * 1024L,
-        buildEnabled = false,
+        buildEnabled = true,
         programmingEnabled = false,
         programmerBackendId = null,
         resourcePackageIds = listOf(
