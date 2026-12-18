@@ -38,6 +38,7 @@ The active evidence checklist lives in [PROJECT_CONTROL.md](PROJECT_CONTROL.md).
 - [x] Package staging/rollback safeguards and build-time project/library fingerprints.
 - [x] Static archive and restricted linker-flag support.
 - [x] JVM tests for archive paths, package transactions, version selection, dependency graphs and download integrity.
+- [x] JVM tests for build-input mutation detection, cancellation-token lifecycle and per-target linker-script generation.
 - [ ] Offline catalogue/cache fallback and corrupt-package integration regression.
 - [ ] Complete MainActivity lifecycle, document-picker, dialog and accessibility audit.
 - [ ] Latest APK phone regression (user task).
