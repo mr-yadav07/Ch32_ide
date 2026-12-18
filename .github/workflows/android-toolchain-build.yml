@@ -31,7 +31,7 @@ on:
       - 'gradle/**'
       - 'library-registry/**'
   pull_request:
-    branches: [ feature/global-libraries-mcu-ui ]
+    branches: [ feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/build-android-host-probe.sh'
