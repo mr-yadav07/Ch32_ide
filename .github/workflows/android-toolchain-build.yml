@@ -37,6 +37,7 @@ on:
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
       - 'tools/test-ch32rv-toolchain.sh'
+      - 'tools/test-ch32v004-target.sh'
       - 'app/src/main/cpp/ld_lld_wrapper.c'
       - '.github/workflows/android-toolchain-build.yml'
       - 'toolchain/**'
