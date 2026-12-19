@@ -18,18 +18,13 @@ on:
       - 'app/src/main/cpp/ld_lld_wrapper.c'
       - '.github/workflows/android-toolchain-build.yml'
       - 'toolchain/**'
-      - 'app/src/main/java/in/ch32studio/**'
-      - 'app/src/test/**'
-      - 'app/src/main/assets/**'
+      - 'app/src/main/assets/toolchain/**'
       - 'app/src/main/jniLibs/**'
-      - 'app/src/main/res/**'
-      - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
-      - 'library-registry/**'
   pull_request:
     branches: [ feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments ]
     paths:
@@ -41,18 +36,13 @@ on:
       - 'app/src/main/cpp/ld_lld_wrapper.c'
       - '.github/workflows/android-toolchain-build.yml'
       - 'toolchain/**'
-      - 'app/src/main/java/in/ch32studio/**'
-      - 'app/src/test/**'
-      - 'app/src/main/assets/**'
+      - 'app/src/main/assets/toolchain/**'
       - 'app/src/main/jniLibs/**'
-      - 'app/src/main/res/**'
-      - 'app/src/main/AndroidManifest.xml'
       - 'app/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
-      - 'library-registry/**'
   workflow_dispatch:
 
 permissions:
@@ -82,7 +72,7 @@ jobs:
           fi
           changed="$(git diff --name-only HEAD^ HEAD)"
           printf '%s\n' "$changed"
-          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|app/|.github/workflows/android-toolchain-build.yml|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/|library-registry/)' <<< "$changed"; then
+          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|app/src/main/cpp/|app/src/main/assets/toolchain/|app/src/main/jniLibs/|app/build.gradle.kts|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
