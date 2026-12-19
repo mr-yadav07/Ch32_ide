@@ -1583,7 +1583,9 @@ private fun CH32StudioApp() {
                 StudioTab.MORE -> MoreScreen(
                     modifier = Modifier.padding(padding),
                     onLibraries = { tab = StudioTab.LIBRARIES },
-                    onTools = { tab = StudioTab.TOOLS }
+                    onTools = { tab = StudioTab.TOOLS },
+                    onHardware = { tab = StudioTab.HARDWARE },
+                    onSettings = { tab = StudioTab.SETTINGS }
                 )
                 StudioTab.SETTINGS -> StudioSettingsScreen(
                     modifier = Modifier.padding(padding),
@@ -2621,13 +2623,252 @@ private fun SerialMonitorCard(
     }
 }
 @Composable
-private fun MoreScreen(modifier: Modifier, onLibraries: () -> Unit, onTools: () -> Unit) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("More", style = MaterialTheme.typography.headlineMedium)
-        Text("Additional development tools and workspace controls.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DashboardActionButton(Modifier.fillMaxWidth(), "Libraries", "Browse, import, install and manage MCU packages", onLibraries)
-        DashboardActionButton(Modifier.fillMaxWidth(), "Tools & diagnostics", "Inspect compiler, SDK and native environment", onTools)
+private fun MoreScreen(
+    modifier: Modifier,
+    onLibraries: () -> Unit,
+    onTools: () -> Unit,
+    onHardware: () -> Unit,
+    onSettings: () -> Unit
+) {
+    data class AdvancedGroup(
+        val title: String,
+        val subtitle: String,
+        val items: List<String>,
+        val actionLabel: String? = null,
+        val action: (() -> Unit)? = null
+    )
+
+    val groups = listOf(
+        AdvancedGroup(
+            "Project & workspace",
+            "Project-level controls and workspace management",
+            listOf(
+                "Project metadata and description", "Project target MCU",
+                "Project file and folder management", "Source import and export",
+                "Project ZIP import and export", "Project backup and restore",
+                "Library version pins", "Project-local static archives",
+                "Custom linker flags", "Project templates"
+            )
+        ),
+        AdvancedGroup(
+            "Editor & code",
+            "Editing behaviour and source navigation",
+            listOf(
+                "Font family and font size", "Tab size and indentation",
+                "Line numbers and word wrap", "Syntax highlighting preferences",
+                "Auto-indent and code formatting", "Code snippets",
+                "Find and replace", "Go to definition and symbol search"
+            )
+        ),
+        AdvancedGroup(
+            "Compiler & toolchain",
+            "Inspect and configure the Android-native compiler environment",
+            listOf(
+                "Compiler and toolchain versions", "Compiler executable and runtime paths",
+                "Target architecture: RV32EC", "ABI: ILP32E",
+                "Clang resource headers", "Optimization level",
+                "Debug symbols and warning level", "Preprocessor definitions",
+                "Additional include paths", "Compiler flags and linker options",
+                "Native tool package integrity"
+            ),
+            "Open diagnostics", onTools
+        ),
+        AdvancedGroup(
+            "Build & firmware",
+            "Build profiles, artifacts and build history",
+            listOf(
+                "Debug and release build profiles", "Build history",
+                "Clean build and rebuild", "Build logs and error details",
+                "ELF, Intel HEX and BIN artifacts", "Memory usage and section details",
+                "Firmware freshness status", "Build manifest and SHA-256",
+                "Export build artifacts", "Build cancellation and recovery"
+            )
+        ),
+        AdvancedGroup(
+            "MCU & SDK",
+            "Target-specific device and memory information",
+            listOf(
+                "MCU family and exact part number", "Core and ABI information",
+                "Flash and SRAM capacity", "Memory map and linker script",
+                "Startup and system initialization files", "Device headers and SDK resources",
+                "Target build compatibility", "Programmer support status",
+                "Peripheral and pin reference", "MCU datasheet shortcut"
+            ),
+            "Open hardware", onHardware
+        ),
+        AdvancedGroup(
+            "Libraries & dependencies",
+            "Package catalogue, versions and dependency controls",
+            listOf(
+                "Installed and available libraries", "Online and offline catalogues",
+                "Import library ZIP", "Install and uninstall packages",
+                "Installed package versions", "Dependency tree",
+                "Target compatibility", "Project version pins",
+                "Package SHA-256 verification", "Catalogue refresh and cache"
+            ),
+            "Open library manager", onLibraries
+        ),
+        AdvancedGroup(
+            "Hardware & USB",
+            "USB host, programmer and target diagnostics",
+            listOf(
+                "Connected USB device list", "USB VID/PID and interface descriptors",
+                "USB permission status", "Programmer mode and firmware information",
+                "MCU identity and chip ID", "Protection status",
+                "Connection and transfer diagnostics", "Reconnect and detach events",
+                "Flash operation status", "Readback verification details"
+            ),
+            "Open hardware", onHardware
+        ),
+        AdvancedGroup(
+            "Serial & communication",
+            "CDC serial configuration and monitoring",
+            listOf(
+                "Serial interface selection", "Supported baud rates",
+                "ASCII and HEX display modes", "Line ending selection",
+                "Auto-scroll and timestamps", "Clear and copy serial output",
+                "Save or export serial logs", "Connection status and errors"
+            ),
+            "Open serial console", onHardware
+        ),
+        AdvancedGroup(
+            "Firmware inspector",
+            "Inspect generated firmware without changing the source project",
+            listOf(
+                "ELF header and architecture", "Sections and symbols",
+                "Flash and SRAM section sizes", "Intel HEX record inspection",
+                "Raw BIN size and address", "Firmware checksums",
+                "Build manifest details", "Compare previous firmware outputs"
+            )
+        ),
+        AdvancedGroup(
+            "Storage & backup",
+            "Manage local projects, packages and temporary data",
+            listOf(
+                "Project storage usage", "Library storage usage",
+                "Export all projects", "Import project backup",
+                "Clear temporary build data", "Clear catalogue cache",
+                "Offline package inventory", "Duplicate project detection"
+            )
+        ),
+        AdvancedGroup(
+            "Diagnostics & system",
+            "Inspect internal services and troubleshoot failures",
+            listOf(
+                "Compiler environment check", "Native executable check",
+                "SDK resource validation", "USB diagnostics",
+                "Project integrity check", "Library package integrity",
+                "Firmware manifest validation", "Build input mutation status",
+                "Application lifecycle diagnostics", "Copy diagnostic report"
+            ),
+            "Open diagnostics", onTools
+        ),
+        AdvancedGroup(
+            "App preferences & about",
+            "Application-level preferences and information",
+            listOf(
+                "Theme and appearance", "Editor defaults",
+                "Startup screen preference", "App version and build number",
+                "Android and device architecture", "Permissions",
+                "Open-source licences", "Privacy information", "About CH32 Studio"
+            ),
+            "Open settings", onSettings
+        )
+    )
+
+    var expandedGroup by rememberSaveable { mutableStateOf("Project & workspace") }
+    var search by rememberSaveable { mutableStateOf("") }
+    val filteredGroups = groups.mapNotNull { group ->
+        val matching = if (search.isBlank()) group.items
+            else group.items.filter { it.contains(search, ignoreCase = true) } +
+                listOfNotNull(group.title.takeIf { it.contains(search, ignoreCase = true) })
+        if (matching.isEmpty() && !group.title.contains(search, ignoreCase = true)) null
+        else group to matching
+    }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Developer center", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            "Advanced controls, configuration and diagnostics. Expand any category to inspect its options.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search developer options") },
+            placeholder = { Text("Compiler, USB, memory, backup…") }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { expandedGroup = "" }) { Text("Collapse all") }
+            OutlinedButton(onClick = { expandedGroup = "Project & workspace"; search = "" }) {
+                Text("Reset view")
+            }
+        }
+        filteredGroups.forEach { (group, visibleItems) ->
+            val expanded = expandedGroup == group.title || search.isNotBlank()
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(group.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                group.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            expandedGroup = if (expanded) "" else group.title
+                        }) {
+                            Icon(
+                                if (expanded) Icons.Default.Menu else Icons.Default.MoreVert,
+                                contentDescription = if (expanded) "Collapse category" else "Expand category"
+                            )
+                        }
+                    }
+                    if (expanded) {
+                        HorizontalDivider()
+                        visibleItems.forEach { item ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("•", color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(9.dp))
+                                Text(item, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (group.action != null && group.actionLabel != null) {
+                            OutlinedButton(
+                                onClick = group.action,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(group.actionLabel)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            "This is the first-pass feature map. Some entries are inspection/configuration destinations to be wired in later UI passes; existing project, compiler, hardware, library and settings workflows remain available.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 @Composable
