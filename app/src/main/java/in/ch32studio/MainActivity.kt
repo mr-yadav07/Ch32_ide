@@ -1654,7 +1654,7 @@ private fun CH32StudioApp() {
                 }
 
             }
-
+        }
 
         if (buildSettingsDialog) {
             AlertDialog(
