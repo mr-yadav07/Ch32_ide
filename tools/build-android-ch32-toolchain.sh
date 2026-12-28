@@ -192,6 +192,8 @@ else
   # CH32V003F4P6 is RV32EC / ILP32E and the IDE currently builds C firmware.
   # Package only the selected ABI and the two C runtime archives actually linked.
   cp "$LINUX_TC/lib/clang-runtimes/multilib.yaml" "$ASSETS/lib/clang-runtimes/"
+  mkdir -p "$ASSETS/lib/clang-runtimes/common"
+  cp -a "$LINUX_TC/lib/clang-runtimes/common/include" "$ASSETS/lib/clang-runtimes/common/"
   RUNTIME_DEST="$ASSETS/lib/clang-runtimes/rv32ec/ilp32e/lib"
   mkdir -p "$RUNTIME_DEST"
   cp "$RUNTIME_LIB/libc.a" "$RUNTIME_DEST/"
