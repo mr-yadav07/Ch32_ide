@@ -50,7 +50,7 @@ android {
             buildConfigField("boolean", "CH32V003_ONLY", "true")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             matchingFallbacks += listOf("debug")
         }
     }
