@@ -6,16 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -755,6 +748,27 @@ private fun CH32StudioApp() {
         surfaceVariant = Color(0xFFE6EEF0), primaryContainer = Color(0xFFD6F5EE),
         onBackground = Color(0xFF14252B), onSurface = Color(0xFF14252B)
     )
+    val primaryTabs = remember { listOf(StudioTab.DASHBOARD, StudioTab.HARDWARE, StudioTab.EDITOR, StudioTab.MORE) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { primaryTabs.size })
+
+    // Keep button navigation and swipe navigation on the same pager state.
+    // HorizontalPager tracks the finger continuously, including partial-page drags.
+    LaunchedEffect(tab) {
+        val destination = when (tab) {
+            StudioTab.LIBRARIES, StudioTab.TOOLS, StudioTab.SETTINGS -> primaryTabs.lastIndex
+            else -> primaryTabs.indexOf(tab).coerceAtLeast(0)
+        }
+        if (pagerState.currentPage != destination) {
+            pagerState.animateScrollToPage(destination)
+        }
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        val settledTab = primaryTabs[pagerState.settledPage]
+        val showingSecondaryMorePage = pagerState.settledPage == primaryTabs.lastIndex &&
+            tab in listOf(StudioTab.LIBRARIES, StudioTab.TOOLS, StudioTab.SETTINGS)
+        if (!showingSecondaryMorePage && tab != settledTab) tab = settledTab
+    }
+
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
     val pageTitle = when (tab) {
         StudioTab.DASHBOARD -> "Workspace"
@@ -812,39 +826,15 @@ private fun CH32StudioApp() {
                     }
                 }
                 val padding = PaddingValues(0.dp)
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().pointerInput(tab, building, flashing) {
-                        var dragDistance = 0f
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, amount ->
-                                dragDistance += amount
-                                change.consume()
-                            },
-                            onDragEnd = {
-                                val primaryTabs = listOf(StudioTab.DASHBOARD, StudioTab.HARDWARE, StudioTab.EDITOR, StudioTab.MORE)
-                                val current = primaryTabs.indexOf(tab)
-                                if (current >= 0 && kotlin.math.abs(dragDistance) > 72f && !building && !flashing) {
-                                    val next = (current + if (dragDistance < 0f) 1 else -1).coerceIn(0, primaryTabs.lastIndex)
-                                    tab = primaryTabs[next]
-                                }
-                                dragDistance = 0f
-                            },
-                            onDragCancel = { dragDistance = 0f }
-                        )
-                    }
-                ) {
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    val movingForward = studioTabOrder(targetState) >= studioTabOrder(initialState)
-                    (slideInHorizontally(animationSpec = tween(280)) { width -> if (movingForward) width else -width } +
-                        fadeIn(animationSpec = tween(200))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(280)) { width -> if (movingForward) -width else width } +
-                            fadeOut(animationSpec = tween(180)))
-                },
-                label = "studio-tab-transition"
-            ) { activeTab ->
-            when (activeTab) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    userScrollEnabled = !building && !flashing
+                ) { page ->
+                    val activeTab = if (page == primaryTabs.lastIndex &&
+                        tab in listOf(StudioTab.LIBRARIES, StudioTab.TOOLS, StudioTab.SETTINGS)
+                    ) tab else primaryTabs[page]
+                    when (activeTab) {
                 StudioTab.DASHBOARD -> DashboardScreen(
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
@@ -1641,8 +1631,7 @@ private fun CH32StudioApp() {
                         }
                     }
                 )
-            }
-            }
+                    }
                 }
                 HorizontalDivider()
                 Row(
