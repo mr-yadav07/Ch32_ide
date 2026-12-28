@@ -11,6 +11,7 @@ on:
       - 'app/src/main/java/in/ch32studio/McuTargetProfiles.kt'
       - 'app/src/main/java/in/ch32studio/MainActivity.kt'
       - '.github/workflows/android-v003f4p6-build.yml'
+      - '.github/workflows/android-toolchain-build.yml'
       - 'toolchain/ch32v003/**'
   pull_request:
     branches: [audit/deep-completion, feature/global-libraries-mcu-ui, feature/universal-mcu-environments]
@@ -33,6 +34,7 @@ concurrency:
 
 jobs:
   build-v003f4p6-apk:
+    if: github.event_name != 'pull_request' || github.head_ref != 'feature/fresh-ui'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
