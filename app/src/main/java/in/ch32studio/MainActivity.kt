@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -25,7 +28,6 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -40,6 +42,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -735,7 +739,6 @@ private fun CH32StudioApp() {
         surfaceVariant = Color(0xFFE6EEF0), primaryContainer = Color(0xFFD6F5EE),
         onBackground = Color(0xFF14252B), onSurface = Color(0xFF14252B)
     )
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
     val pageTitle = when (tab) {
         StudioTab.DASHBOARD -> "Workspace"
@@ -751,14 +754,12 @@ private fun CH32StudioApp() {
 
     MaterialTheme(colorScheme = studioColorScheme) {
         ModalNavigationDrawer(
-            drawerState = drawerState,
-            gesturesEnabled = !building && !flashing,
-            drawerContent = {
-                ModalDrawerSheet(
-                    drawerContainerColor = MaterialTheme.colorScheme.background,
-                    modifier = Modifier.widthIn(max = 320.dp)
-                ) {
-                    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            drawerState = rememberDrawerState(DrawerValue.Closed),
+            gesturesEnabled = false,
+            drawerContent = { ModalDrawerSheet { } }
+        ) {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+
                         Surface(Modifier.fillMaxWidth(), color = Color(0xFF13242C), shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("CH32 / STUDIO", color = Color(0xFF63D7C2), style = MaterialTheme.typography.labelMedium)
@@ -801,7 +802,7 @@ private fun CH32StudioApp() {
                 }
             }
         ) {
-            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surface,
@@ -811,9 +812,6 @@ private fun CH32StudioApp() {
                         Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }, enabled = !building && !flashing) {
-                            Icon(Icons.Default.Menu, contentDescription = "Open navigation")
-                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text("CH32 / STUDIO", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary)
@@ -846,7 +844,27 @@ private fun CH32StudioApp() {
                     }
                 }
                 val padding = PaddingValues(0.dp)
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().pointerInput(tab, building, flashing) {
+                        var dragDistance = 0f
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, amount ->
+                                dragDistance += amount
+                                change.consume()
+                            },
+                            onDragEnd = {
+                                val primaryTabs = listOf(StudioTab.DASHBOARD, StudioTab.HARDWARE, StudioTab.EDITOR, StudioTab.MORE)
+                                val current = primaryTabs.indexOf(tab)
+                                if (current >= 0 && kotlin.math.abs(dragDistance) > 72f && !building && !flashing) {
+                                    val next = (current + if (dragDistance < 0f) 1 else -1).coerceIn(0, primaryTabs.lastIndex)
+                                    tab = primaryTabs[next]
+                                }
+                                dragDistance = 0f
+                            },
+                            onDragCancel = { dragDistance = 0f }
+                        )
+                    }
+                ) {
             when (tab) {
                 StudioTab.DASHBOARD -> DashboardScreen(
                     modifier = Modifier.padding(padding),
@@ -1614,6 +1632,8 @@ private fun CH32StudioApp() {
                 StudioTab.TOOLS -> ToolsScreen(
                     modifier = Modifier.padding(padding),
                     status = toolchainStatus,
+                    testOutput = output,
+                    testStatus = outputStatus,
                     running = probeRunning || building || flashing || startupLoading,
                     onCheck = {
                         if (!probeRunning && !building && !flashing && !startupLoading) {
@@ -2800,7 +2820,7 @@ private fun StudioSettingsScreen(modifier: Modifier, themeMode: StudioThemeMode,
     }
 }
 @Composable
-private fun ToolsScreen(modifier: Modifier, status: String, running: Boolean, onCheck: () -> Unit, onRun: () -> Unit) {
+private fun ToolsScreen(modifier: Modifier, status: String, testOutput: String, testStatus: String, running: Boolean, onCheck: () -> Unit, onRun: () -> Unit) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Diagnostics", style = MaterialTheme.typography.headlineMedium)
@@ -2819,6 +2839,29 @@ private fun ToolsScreen(modifier: Modifier, status: String, running: Boolean, on
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onCheck, enabled = !running, modifier = Modifier.weight(1f)) { Text("Check package") }
             Button(onClick = onRun, enabled = !running, modifier = Modifier.weight(1f)) { Text(if (running) "Running…" else "Run test") }
+        }
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("LATEST TEST RESULT", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Surface(color = if (testStatus == "PASS") MaterialTheme.colorScheme.primaryContainer
+                        else if (testStatus == "ERROR") MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(7.dp)) {
+                        Text(testStatus, Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Surface(Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 280.dp),
+                    color = Color(0xFF101820), shape = RoundedCornerShape(10.dp)) {
+                    SelectionContainer {
+                        Text(testOutput.ifBlank { "No test has been run yet. Run test to see its full output here." },
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(11.dp),
+                            fontFamily = FontFamily.Monospace, color = Color(0xFFD7E3EA),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
