@@ -6,6 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -729,7 +736,9 @@ private fun CH32StudioApp() {
         primary = Color(0xFF55D6BE), secondary = Color(0xFF9AB5FF),
         background = Color(0xFF0A1117), surface = Color(0xFF121D25),
         surfaceVariant = Color(0xFF1C2B35), primaryContainer = Color(0xFF16463F),
-        onBackground = Color(0xFFE7F1F5), onSurface = Color(0xFFE7F1F5)
+        onBackground = Color(0xFF72E6A5), onSurface = Color(0xFF72E6A5),
+        onSurfaceVariant = Color(0xFF72E6A5), onPrimaryContainer = Color(0xFF72E6A5),
+        onSecondaryContainer = Color(0xFF72E6A5), onTertiaryContainer = Color(0xFF72E6A5)
     ) else lightColorScheme(
         primary = Color(0xFF007B6B), secondary = Color(0xFF465C99),
         background = Color(0xFFF2F6F7), surface = Color(0xFFFFFFFF),
@@ -814,7 +823,18 @@ private fun CH32StudioApp() {
                         )
                     }
                 ) {
-            when (tab) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val movingForward = targetState.ordinal >= initialState.ordinal
+                    (slideInHorizontally(animationSpec = tween(280)) { width -> if (movingForward) width else -width } +
+                        fadeIn(animationSpec = tween(200))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(220)) { width -> if (movingForward) -width else width } +
+                            fadeOut(animationSpec = tween(160)))
+                },
+                label = "studio-tab-transition"
+            ) { activeTab ->
+            when (activeTab) {
                 StudioTab.DASHBOARD -> DashboardScreen(
                     modifier = Modifier.padding(padding),
                     projectName = projectName,
@@ -1612,7 +1632,7 @@ private fun CH32StudioApp() {
                     }
                 )
             }
-                }
+            }
                 HorizontalDivider()
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
