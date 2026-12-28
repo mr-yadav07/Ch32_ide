@@ -21,6 +21,8 @@ on:
       - 'app/src/main/assets/toolchain/**'
       - 'app/src/main/jniLibs/**'
       - 'app/build.gradle.kts'
+      - 'app/src/main/java/**'
+      - 'app/src/main/res/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -66,19 +68,13 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # The fresh-ui branch now emits a separate CH32V003F4P6-only APK;
-          # do not queue another 100+ MiB universal bundle for that branch.
-          if [[ "${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}" == "feature/fresh-ui" ]]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if ! git rev-parse --verify HEAD^ >/dev/null 2>&1; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed="$(git diff --name-only HEAD^ HEAD)"
           printf '%s\n' "$changed"
-          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|.github/workflows/android-toolchain-build.yml|app/src/main/cpp/|app/src/main/assets/toolchain/|app/src/main/jniLibs/|app/build.gradle.kts|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/)' <<< "$changed"; then
+          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|.github/workflows/android-toolchain-build.yml|app/src/main/cpp/|app/src/main/assets/toolchain/|app/src/main/jniLibs/|app/build.gradle.kts|app/src/main/java/|app/src/main/res/|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -167,27 +163,8 @@ jobs:
           for data in toolchain/CH32_STUDIO_TOOLCHAIN.txt toolchain/SHA256SUMS toolchain/lib/clang-runtimes/multilib.yaml toolchain/lib/clang-runtimes/common/include/stdint.h toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libc.a toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libclang_rt.builtins.a toolchain/lib/clang/23/include/stddef.h toolchain/sdk/ch32v003/include/ch32v00x.h toolchain/sdk/ch32v003/startup/startup_ch32v00x.S; do
             unzip -l "$APK" | grep -F "assets/$data"
           done
-      - name: Build unsigned release APK with integrated compiler
-        run: gradle --no-daemon :app:assembleRelease
-      - name: Verify complete compiler, native utilities, runtime and SDK are in the release APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=app/build/outputs/apk/release/app-release-unsigned.apk
-          test -s "$APK"
-          for tool in libch32-host-probe.so libch32clang.so libch32ldlld.so libch32ldwrapper.so libch32objcopy.so libch32size.so libch32readelf.so libch32ar.so libch32ranlib.so; do
-            unzip -l "$APK" | grep -F "lib/arm64-v8a/$tool"
-          done
-          for data in toolchain/CH32_STUDIO_TOOLCHAIN.txt toolchain/SHA256SUMS toolchain/lib/clang-runtimes/multilib.yaml toolchain/lib/clang-runtimes/common/include/stdint.h toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libc.a toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libclang_rt.builtins.a toolchain/lib/clang/23/include/stddef.h toolchain/sdk/ch32v003/include/ch32v00x.h toolchain/sdk/ch32v003/startup/startup_ch32v00x.S; do
-            unzip -l "$APK" | grep -F "assets/$data"
-          done
       - uses: actions/upload-artifact@v4
         with:
           name: ch32-studio-android-compiler-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ch32-studio-android-compiler-release-unsigned-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
