@@ -752,49 +752,6 @@ private fun CH32StudioApp() {
     MaterialTheme(colorScheme = studioColorScheme) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
 
-                        Surface(Modifier.fillMaxWidth(), color = Color(0xFF13242C), shape = RoundedCornerShape(18.dp)) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("CH32 / STUDIO", color = Color(0xFF63D7C2), style = MaterialTheme.typography.labelMedium)
-                                Text(projectName, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                                Text(selectedTargetId, color = Color(0xFFB8CBD3), style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text("WORKSPACE", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        NavigationDrawerItem(label = { Text("Home") }, selected = tab == StudioTab.DASHBOARD,
-                            icon = { Icon(Icons.Default.Home, null) }, onClick = { tab = StudioTab.DASHBOARD; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        NavigationDrawerItem(label = { Text("Editor") }, selected = tab == StudioTab.EDITOR,
-                            icon = { Icon(Icons.Default.Code, null) }, onClick = { tab = StudioTab.EDITOR; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        NavigationDrawerItem(label = { Text("Hardware") }, selected = tab == StudioTab.HARDWARE,
-                            icon = { Icon(Icons.Default.DeveloperBoard, null) }, onClick = { tab = StudioTab.HARDWARE; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        HorizontalDivider(Modifier.padding(vertical = 7.dp))
-                        Text("TOOLS & SETTINGS", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        NavigationDrawerItem(label = { Text("Libraries") }, selected = tab == StudioTab.LIBRARIES,
-                            icon = { Icon(Icons.Default.Build, null) }, onClick = { tab = StudioTab.LIBRARIES; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        NavigationDrawerItem(label = { Text("Diagnostics") }, selected = tab == StudioTab.TOOLS,
-                            icon = { Icon(Icons.Default.Terminal, null) }, onClick = { tab = StudioTab.TOOLS; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        NavigationDrawerItem(label = { Text("More") }, selected = tab == StudioTab.MORE,
-                            icon = { Icon(Icons.Default.MoreVert, null) }, onClick = { tab = StudioTab.MORE; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        NavigationDrawerItem(label = { Text("Settings") }, selected = tab == StudioTab.SETTINGS,
-                            icon = { Icon(Icons.Default.Palette, null) }, onClick = { tab = StudioTab.SETTINGS; scope.launch { drawerState.close() } },
-                            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.weight(1f))
-                        Text("Android embedded development environment",
-                            Modifier.padding(10.dp), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        ) {
-            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
                 Surface(
                     Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surface,
@@ -1697,7 +1654,6 @@ private fun CH32StudioApp() {
                 }
 
             }
-        }
 
 
         if (buildSettingsDialog) {
