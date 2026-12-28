@@ -1633,6 +1633,7 @@ private fun CH32StudioApp() {
                 )
             }
             }
+                }
                 HorizontalDivider()
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
