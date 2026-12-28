@@ -26,8 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ch32v003f4p6-apk-${{ github.ref }}
-  cancel-in-progress: false
+  group: ch32v003f4p6-apk-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-v003f4p6-apk:
