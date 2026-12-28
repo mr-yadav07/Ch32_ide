@@ -23,6 +23,11 @@ PREFIX="$WORK/android-prefix"
 DIST="$WORK/dist"
 ASSETS="$ROOT/app/src/main/assets/toolchain"
 JNI="$ROOT/app/src/main/jniLibs/arm64-v8a"
+PROFILE="${CH32_STUDIO_PROFILE:-universal}"
+if [[ "$PROFILE" != "universal" && "$PROFILE" != "v003f4p6" ]]; then
+  echo "CH32_STUDIO_PROFILE must be universal or v003f4p6." >&2
+  exit 1
+fi
 mkdir -p "$WORK" "$DIST" "$JNI" "$ASSETS"
 
 # Use all available hosted-runner cores (GitHub Ubuntu runners normally expose
@@ -168,16 +173,30 @@ cp -L "$PREFIX/bin/ld.lld" "$JNI/libch32ldlld.so"
 cp -L "$PREFIX/bin/llvm-objcopy" "$JNI/libch32objcopy.so"
 cp -L "$PREFIX/bin/llvm-size" "$JNI/libch32size.so"
 cp -L "$PREFIX/bin/llvm-readelf" "$JNI/libch32readelf.so"
-cp -L "$PREFIX/bin/llvm-ar" "$JNI/libch32ar.so"
-cp -L "$PREFIX/bin/llvm-ranlib" "$JNI/libch32ranlib.so"
+if [[ "$PROFILE" == "universal" ]]; then
+  cp -L "$PREFIX/bin/llvm-ar" "$JNI/libch32ar.so"
+  cp -L "$PREFIX/bin/llvm-ranlib" "$JNI/libch32ranlib.so"
+else
+  rm -f "$JNI/libch32ar.so" "$JNI/libch32ranlib.so"
+fi
 
 WRAPPER_CC="$NDK_BIN/aarch64-linux-android26-clang"
 "$WRAPPER_CC" -O2 -fPIE -pie "$ROOT/app/src/main/cpp/ld_lld_wrapper.c" \
   -o "$JNI/libch32ldwrapper.so"
 
 rm -rf "$ASSETS/lib"
-mkdir -p "$ASSETS/lib"
-cp -a "$LINUX_TC/lib/clang-runtimes" "$ASSETS/lib/"
+mkdir -p "$ASSETS/lib/clang-runtimes"
+if [[ "$PROFILE" == "universal" ]]; then
+  cp -a "$LINUX_TC/lib/clang-runtimes/." "$ASSETS/lib/clang-runtimes/"
+else
+  # CH32V003F4P6 is RV32EC / ILP32E and the IDE currently builds C firmware.
+  # Package only the selected ABI and the two C runtime archives actually linked.
+  cp "$LINUX_TC/lib/clang-runtimes/multilib.yaml" "$ASSETS/lib/clang-runtimes/"
+  RUNTIME_DEST="$ASSETS/lib/clang-runtimes/rv32ec/ilp32e/lib"
+  mkdir -p "$RUNTIME_DEST"
+  cp "$RUNTIME_LIB/libc.a" "$RUNTIME_DEST/"
+  cp "$RUNTIME_LIB/libclang_rt.builtins.a" "$RUNTIME_DEST/"
+fi
 mkdir -p "$ASSETS/lib/clang"
 cp -a "$CLANG_RESOURCE_DIR" "$ASSETS/lib/clang/"
 # AAPT2 omits the reserved-looking __utility asset directory on Android.
@@ -198,6 +217,7 @@ cp "$LINUX_TC/VERSION.txt" "$ASSETS/UPSTREAM_VERSION.txt"
 mkdir -p "$ASSETS/sdk"
 for TARGET_SDK in "$ROOT"/toolchain/ch32v*; do
   [[ -d "$TARGET_SDK" ]] || continue
+  if [[ "$PROFILE" == "v003f4p6" && "$(basename "$TARGET_SDK")" != "ch32v003" ]]; then continue; fi
   TARGET_ID="$(basename "$TARGET_SDK")"
   DEST="$ASSETS/sdk/$TARGET_ID"
   rm -rf "$DEST"
@@ -211,7 +231,18 @@ test -s "$ASSETS/sdk/ch32v003/include/ch32v00x.h"
 cp "$ROOT/toolchain/THIRD_PARTY_NOTICES.md" "$ASSETS/THIRD_PARTY_NOTICES.md"
 cp "$ROOT/toolchain/WLINK-LICENSE-MIT" "$ASSETS/WLINK-LICENSE-MIT"
 cp "$ROOT/toolchain/WLINK-LICENSE-APACHE" "$ASSETS/WLINK-LICENSE-APACHE"
-cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
+if [[ "$PROFILE" == "v003f4p6" ]]; then
+  cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
+Profile: CH32V003F4P6 dedicated
+Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
+Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
+Firmware target: CH32V003F4P6 only; RV32EC+Zicsr / ILP32E; 16 KiB Flash / 2 KiB SRAM
+Programmer: WCH-Link E, CH32V003F4P6 validated target profile
+Target libraries: libc.a and libclang_rt.builtins.a for RV32EC/ILP32E only
+C firmware profile; C++ runtime libraries and other MCU SDKs are intentionally omitted.
+EOF
+else
+  cat > "$ASSETS/CH32_STUDIO_TOOLCHAIN.txt" <<EOF
 Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
 Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
 Build-enabled firmware targets: 32 registered CH32V003/CH32VM00X ordering codes, baseline RV32EC+Zicsr / ILP32E
@@ -220,13 +251,15 @@ Additional staged SDK: CH32VM00X family (28 ordering codes; programming remains 
 Target libraries: official ch32rv-toolchain v23.1.7-1 RV32EC/ILP32E runtime archives
 Linux archive is used only as the source of target-side libraries; no Linux executable is packaged.
 EOF
+fi
 (
   cd "$ASSETS"
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 (
   cd "$JNI"
-  for f in libch32clang.so libch32ldlld.so libch32objcopy.so libch32size.so libch32readelf.so libch32ar.so libch32ranlib.so libch32ldwrapper.so; do
+  for f in libch32clang.so libch32ldlld.so libch32objcopy.so libch32size.so libch32readelf.so libch32ldwrapper.so; do
+    [[ -f "$f" ]] || continue
     sha256sum "$f"
   done
 ) > "$DIST/native-tools.sha256"
