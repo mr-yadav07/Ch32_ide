@@ -82,7 +82,7 @@ jobs:
 
   build-android-toolchain:
     needs: detect-toolchain-changes
-    if: needs.detect-toolchain-changes.outputs.run == 'true'
+    if: needs.detect-toolchain-changes.outputs.run == 'true' && (github.event_name != 'pull_request' || github.head_ref != 'feature/fresh-ui')
     # Give each expensive compiler build its own queue key. A stale run on
     # this branch must not hold the concurrency lock and block the latest run.
     concurrency:
