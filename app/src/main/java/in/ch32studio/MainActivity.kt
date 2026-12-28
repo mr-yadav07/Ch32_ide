@@ -2128,7 +2128,6 @@ private fun CH32StudioApp() {
             )
         }
     }
-}
 
 @Composable
 private fun DashboardScreen(
