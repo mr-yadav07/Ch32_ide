@@ -313,10 +313,13 @@ object McuEnvironmentCatalog {
         vm00xTarget("CH32M007K8U7", 62, 8, "CH32V007_M007")
     )
 
-    fun targets(): List<McuEnvironmentDescriptor> = targets.toList()
+    private fun isAvailableInThisBuild(targetId: String): Boolean =
+        !BuildConfig.CH32V003_ONLY || targetId.equals("CH32V003F4P6", ignoreCase = true)
+
+    fun targets(): List<McuEnvironmentDescriptor> = targets.filter { isAvailableInThisBuild(it.targetId) }
 
     fun find(targetId: String): McuEnvironmentDescriptor? =
-        targets.firstOrNull { it.targetId.equals(targetId, ignoreCase = true) }
+        targets.firstOrNull { it.targetId.equals(targetId, ignoreCase = true) && isAvailableInThisBuild(it.targetId) }
 
     fun resolve(targetId: String): ResolvedMcuEnvironment? {
         val target = find(targetId) ?: return null
