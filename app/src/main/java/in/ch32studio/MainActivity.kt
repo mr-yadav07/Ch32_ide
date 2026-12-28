@@ -118,6 +118,18 @@ private data class StartupSnapshot(
 private enum class StudioTab { DASHBOARD, EDITOR, HARDWARE, MORE, LIBRARIES, TOOLS, SETTINGS }
 private enum class StudioThemeMode { SYSTEM, LIGHT, DARK }
 
+// Visual navigation order follows the bottom bar, then the secondary More pages.
+// This keeps enter/exit slide directions correct even when enum declaration order differs.
+private fun studioTabOrder(tab: StudioTab): Int = when (tab) {
+    StudioTab.DASHBOARD -> 0
+    StudioTab.HARDWARE -> 1
+    StudioTab.EDITOR -> 2
+    StudioTab.MORE -> 3
+    StudioTab.LIBRARIES -> 4
+    StudioTab.TOOLS -> 5
+    StudioTab.SETTINGS -> 6
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -736,9 +748,7 @@ private fun CH32StudioApp() {
         primary = Color(0xFF55D6BE), secondary = Color(0xFF9AB5FF),
         background = Color(0xFF0A1117), surface = Color(0xFF121D25),
         surfaceVariant = Color(0xFF1C2B35), primaryContainer = Color(0xFF16463F),
-        onBackground = Color(0xFF72E6A5), onSurface = Color(0xFF72E6A5),
-        onSurfaceVariant = Color(0xFF72E6A5), onPrimaryContainer = Color(0xFF72E6A5),
-        onSecondaryContainer = Color(0xFF72E6A5), onTertiaryContainer = Color(0xFF72E6A5)
+        onBackground = Color(0xFFE7F1F5), onSurface = Color(0xFFE7F1F5)
     ) else lightColorScheme(
         primary = Color(0xFF007B6B), secondary = Color(0xFF465C99),
         background = Color(0xFFF2F6F7), surface = Color(0xFFFFFFFF),
@@ -826,11 +836,11 @@ private fun CH32StudioApp() {
             AnimatedContent(
                 targetState = tab,
                 transitionSpec = {
-                    val movingForward = targetState.ordinal >= initialState.ordinal
+                    val movingForward = studioTabOrder(targetState) >= studioTabOrder(initialState)
                     (slideInHorizontally(animationSpec = tween(280)) { width -> if (movingForward) width else -width } +
                         fadeIn(animationSpec = tween(200))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(220)) { width -> if (movingForward) -width else width } +
-                            fadeOut(animationSpec = tween(160)))
+                        (slideOutHorizontally(animationSpec = tween(280)) { width -> if (movingForward) -width else width } +
+                            fadeOut(animationSpec = tween(180)))
                 },
                 label = "studio-tab-transition"
             ) { activeTab ->
@@ -2160,7 +2170,7 @@ private fun DashboardScreen(
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("CH32 STUDIO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Text("Development hub", style = MaterialTheme.typography.headlineMedium)
+        Text("Development hub", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text("Your embedded workspace, devices and toolchain.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(Modifier.fillMaxWidth(), color = Color(0xFF13242C), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2173,7 +2183,7 @@ private fun DashboardScreen(
                 }
             }
         }
-        Text("SYSTEM OVERVIEW", style = MaterialTheme.typography.labelLarge)
+        Text("SYSTEM OVERVIEW", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DashboardStatCard(Modifier.weight(1f), "USB DEVICES", connectedDevices.toString(),
                 if (connectedDevices == 0) "No device connected" else "Detected")
@@ -2198,7 +2208,7 @@ private fun DashboardScreen(
                 }
             }
         }
-        Text("QUICK ACCESS", style = MaterialTheme.typography.labelLarge)
+        Text("QUICK ACCESS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         DashboardActionButton(Modifier.fillMaxWidth(), "Hardware & serial", "USB discovery, programmer and UART", onOpenHardware)
         DashboardActionButton(Modifier.fillMaxWidth(), "Libraries", "Offline and online MCU packages", onOpenLibraries)
         DashboardActionButton(Modifier.fillMaxWidth(), "Tools & diagnostics", "Compiler validation and environment tests", onOpenTools)
@@ -2337,11 +2347,12 @@ private fun EditorScreen(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(activeFilePath, style = MaterialTheme.typography.titleMedium)
+                Text(activeFilePath, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Text(lineCount.toString() + " lines • " + source.length + " chars • " + saveStatus,
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (sourceLoadValid) "SOURCE READY" else "SOURCE ERROR", style = MaterialTheme.typography.labelSmall)
+            Text(if (sourceLoadValid) "SOURCE READY" else "SOURCE ERROR", style = MaterialTheme.typography.labelSmall,
+                color = if (sourceLoadValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         }
         Surface(Modifier.fillMaxWidth().height(320.dp), color = Color(0xFF101820),
             shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF293845))) {
@@ -2465,7 +2476,7 @@ private fun HardwareScreen(
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Hardware center", style = MaterialTheme.typography.headlineSmall)
+        Text("Hardware center", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
         Text("Connect, identify and manage your programmer.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
@@ -2652,7 +2663,7 @@ private fun MoreScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Developer controls", style = MaterialTheme.typography.headlineSmall)
+                Text("Developer controls", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                 Text("Workspace actions and device configuration", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
