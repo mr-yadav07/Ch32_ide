@@ -21,6 +21,8 @@ on:
       - 'app/src/main/assets/toolchain/**'
       - 'app/src/main/jniLibs/**'
       - 'app/build.gradle.kts'
+      - 'app/src/main/java/**'
+      - 'app/src/main/res/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -72,7 +74,7 @@ jobs:
           fi
           changed="$(git diff --name-only HEAD^ HEAD)"
           printf '%s\n' "$changed"
-          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|.github/workflows/android-toolchain-build.yml|app/src/main/cpp/|app/src/main/assets/toolchain/|app/src/main/jniLibs/|app/build.gradle.kts|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/)' <<< "$changed"; then
+          if grep -Eq '^(tools/build-android-ch32-toolchain.sh|tools/build-android-host-probe.sh|tools/verify-safety-invariants.py|tools/test-ch32rv-toolchain.sh|tools/test-ch32v004-target.sh|.github/workflows/android-toolchain-build.yml|app/src/main/cpp/|app/src/main/assets/toolchain/|app/src/main/jniLibs/|app/build.gradle.kts|app/src/main/java/|app/src/main/res/|toolchain/|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/)' <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
