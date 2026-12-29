@@ -3,11 +3,13 @@ package com.ch32studio
 import android.os.Bundle
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -32,6 +34,7 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -868,7 +871,20 @@ private fun CH32StudioApp() {
             else -> primaryTabs.indexOf(tab).coerceAtLeast(0)
         }
         if (pagerState.currentPage != destination) {
-            pagerState.animateScrollToPage(destination)
+            pagerState.animateScrollToPage(
+                page = destination,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+            )
+        }
+    }
+
+    // Keep system Back predictable across the nested More destinations.
+    // The pager remains the single source of truth for primary-page movement.
+    BackHandler(enabled = tab != StudioTab.DASHBOARD) {
+        tab = when (tab) {
+            StudioTab.LIBRARIES, StudioTab.TOOLS, StudioTab.SETTINGS -> StudioTab.MORE
+            StudioTab.MORE, StudioTab.EDITOR, StudioTab.HARDWARE -> StudioTab.DASHBOARD
+            StudioTab.DASHBOARD -> StudioTab.DASHBOARD
         }
     }
     LaunchedEffect(pagerState.settledPage) {
@@ -938,7 +954,11 @@ private fun CH32StudioApp() {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    userScrollEnabled = !building && !flashing
+                    userScrollEnabled = !building && !flashing,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapAnimationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    )
                 ) { page ->
                     val activeTab = if (page == primaryTabs.lastIndex &&
                         tab in listOf(StudioTab.LIBRARIES, StudioTab.TOOLS, StudioTab.SETTINGS)
@@ -1315,6 +1335,13 @@ private fun CH32StudioApp() {
                                     val cancelled = !firmwareReady && result.output.contains("BUILD CANCELLED")
                                     outputStatus = when { firmwareReady -> "PASS"; cancelled -> "CANCELLED"; else -> "ERROR" }
                                     toolchainStatus = withContext(Dispatchers.IO) { toolchain.checkInstalled().output }
+                                } catch (cancelled: CancellationException) {
+                                    outputStatus = "CANCELLED"
+                                    firmwareReady = false
+                                    lastBuiltProject = null
+                                    buildArtifacts = emptyList()
+                                    chunks.trySend("\nBUILD CANCELLED.\n")
+                                    throw cancelled
                                 } catch (error: Exception) {
                                     chunks.trySend("\nBUILD ERROR: ${error.javaClass.simpleName}: ${error.message}\n")
                                     outputStatus = if (error.message?.contains("cancel", true) == true) "CANCELLED" else "ERROR"
