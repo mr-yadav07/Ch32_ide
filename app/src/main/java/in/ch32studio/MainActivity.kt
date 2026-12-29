@@ -953,6 +953,7 @@ private fun CH32StudioApp() {
                 val padding = PaddingValues(0.dp)
                 HorizontalPager(
                     state = pagerState,
+                    key = { page -> primaryTabs[page] },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     userScrollEnabled = !building && !flashing,
                     flingBehavior = PagerDefaults.flingBehavior(
