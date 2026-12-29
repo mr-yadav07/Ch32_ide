@@ -45,7 +45,7 @@ int main(void) {
   for (;;) GPIO_WriteBit(GPIOA, GPIO_Pin_8, Bit_SET);
 }
 EOF
-SOURCES=("$SDK/startup/startup_ch32v20x_D6.S" "$SDK/system/system_ch32v20x.c"
+declare -a OBJECTS=()\nSOURCES=("$SDK/startup/startup_ch32v20x_D6.S" "$SDK/system/system_ch32v20x.c"
   "$SDK/core/core_riscv.c" "$WORK/probe.c")
 for src in "${SOURCES[@]}" "$SDK"/peripheral/*.c; do
   obj="$WORK/$(basename "${src%.*}").o"
