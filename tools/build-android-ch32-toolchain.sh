@@ -224,7 +224,7 @@ for TARGET_SDK in "$ROOT"/toolchain/ch32v*; do
   DEST="$ASSETS/sdk/$TARGET_ID"
   rm -rf "$DEST"
   mkdir -p "$DEST"
-  for resource in include system peripheral startup linker; do
+  for resource in include system peripheral startup linker core debug user; do
     [[ -d "$TARGET_SDK/$resource" ]] || continue
     cp -a "$TARGET_SDK/$resource" "$DEST/"
   done
@@ -249,7 +249,7 @@ Host: Android Bionic arm64-v8a (NDK 27.2.12479018, minimum API 26)
 Compiler source: LLVM $LLVM_VERSION, CH32 patches from ch32rv-toolchain commit 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
 Build-enabled firmware targets: 32 registered CH32V003/CH32VM00X ordering codes, baseline RV32EC+Zicsr / ILP32E
 Programmer-enabled target: CH32V003F4P6 only; all other targets are build-only
-Additional staged SDK: CH32VM00X family (28 ordering codes; programming remains disabled)
+Additional staged SDKs: CH32VM00X family (28 ordering codes) and CH32V203K8T6 RV32IMAC SDK (selection/probe only; build and programming remain gated)
 Target libraries: official ch32rv-toolchain v23.1.7-1 RV32EC/ILP32E runtime archives
 Linux archive is used only as the source of target-side libraries; no Linux executable is packaged.
 EOF
