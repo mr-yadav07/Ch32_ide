@@ -1,4 +1,5 @@
 name: Build Android CH32 compiler toolchain
+# Includes experimental CH32V203K8T6 RV32IMAC SDK validation.
 
 concurrency:
   group: android-toolchain-${{ github.ref }}
