@@ -308,7 +308,7 @@ object McuEnvironmentCatalog {
             includeDirectory = "include",
             deviceHeader = "ch32v20x.h",
             startupSource = "startup/startup_ch32v20x_D6.S",
-            systemSources = listOf("system/system_ch32v20x.c", "core/core_riscv.c"),
+            systemSources = listOf("system/system_ch32v20x.c", "core/core_riscv.c", "debug/debug.c"),
             peripheralSources = listOf(
                 "peripheral/ch32v20x_adc.c", "peripheral/ch32v20x_bkp.c",
                 "peripheral/ch32v20x_can.c", "peripheral/ch32v20x_crc.c",
