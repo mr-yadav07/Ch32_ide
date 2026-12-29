@@ -1611,7 +1611,7 @@ private fun CH32StudioApp() {
                         identifiedDevice = null
                         scope.launch {
                             try {
-                                val result = withContext(Dispatchers.IO) { programmer.identify(device) }
+                                val result = withContext(Dispatchers.IO) { programmer.identify(device, store.targetId(projectName)) }
                                 if (result.success && result.target != null) {
                                     identifiedTarget = result.target
                                     identifiedDevice = device
