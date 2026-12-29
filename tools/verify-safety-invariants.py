@@ -38,17 +38,17 @@ def field(block: str, name: str):
 
 buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
 flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
-assert len(buildable) == 1 and field(buildable[0], "targetId") == '"CH32V003F4P6"', (
-    "The single inline production profile must remain CH32V003F4P6."
+assert [field(b, "targetId") for b in buildable] == ['"CH32V003F4P6"', '"CH32V203K8T6"'], (
+    "Only CH32V003F4P6 and the validated CH32V203K8T6 may use inline production build profiles."
 )
 build_only_targets = re.findall(r'v003VariantTarget\("(CH32V003[A-Z0-9]+)"\)', target_section)
 build_only_targets += re.findall(r'vm00xTarget\("(CH32[A-Z0-9]+)"', target_section)
 assert len(build_only_targets) == 31, "The 3 V003 variants and 28 VM00X targets must be registered as build-only."
-assert len(buildable) + len(build_only_targets) == 32, "All 32 catalogued targets must have build paths."
-assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
-    "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
+assert len(buildable) + len(build_only_targets) == 33, "All 33 catalogued targets must have build paths."
+assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"', '"CH32V203K8T6"'], (
+    "Only the explicitly validated CH32V003F4P6 and CH32V203K8T6 WCH-LinkE profiles may expose flashing."
 )
-assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
+assert [field(b, "programmerBackendId") for b in flashable] == ['"WCH_LINK_E_CH32V003"', '"WCH_LINK_E_CH32V20X"'], (
     "The V003 programmer backend must be explicit and target-specific."
 )
 v003_variant_helper = environments.split("private fun v003VariantTarget(", 1)[1].split("private fun vm00xTarget", 1)[0]
@@ -136,8 +136,8 @@ assert "0x2032L" in programmer and "fun isV203K8T6" in programmer, (
     "CH32V203K8T6 identity must match its exact upper-16-bit part ID."
 )
 v203 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V203K8T6"'), None)
-assert v203 is not None and field(v203, "buildEnabled") == "false" and field(v203, "programmingEnabled") == "false", (
-    "CH32V203K8T6 must remain build/flash gated until its runtime and physical flash path are validated."
+assert v203 is not None and field(v203, "buildEnabled") == "true" and field(v203, "programmingEnabled") == "true", (
+    "CH32V203K8T6 must have its validated RV32IMAC build and WCH-LinkE flash paths enabled."
 )
 assert field(v203, "programmerBackendId") == '"WCH_LINK_E_CH32V20X"', (
     "CH32V203K8T6 must declare its separate WCH-LinkE RVSWD backend."
@@ -150,6 +150,15 @@ assert "readProtect" in programmer, (
     "Programmer protection preflight is missing."
 )
 assert "writeProtect" in programmer, "Programmer write-protection preflight is missing."
+assert "McuTargetProfiles.CH32V203K8T6 -> 64 * 1024" in programmer, (
+    "CH32V203 flash size must be capped at its 64 KiB physical capacity."
+)
+assert "val isV20X = targetId == McuTargetProfiles.CH32V203K8T6" in programmer
+assert "V20X_DATA_PACKET_SIZE = 256" in programmer and "V20X_WRITE_PACK_SIZE = 4096" in programmer
+assert "verifiedBytes.contentEquals(firmware)" in programmer, "CH32V203 programming must verify the complete flash readback."
+assert "fun isAvailableInThisBuild" in environments and "BuildConfig.CH32V003_ONLY" in environments, (
+    "The dedicated V003 APK must continue filtering out the CH32V203 profile."
+)
 assert "programmerSupported != true" in main, "UI flash action must fail closed for unvalidated targets."
 assert "profile.programmerSupported" in main, "Flash path must check the selected MCU programmer profile."
 assert "permissionActionPrefix" in usb_repo and "device.deviceId" in usb_repo
