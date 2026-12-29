@@ -129,8 +129,18 @@ assert "LENGTH = ${flashKiB}K" in linker_generation and "LENGTH = ${ramKiB}K" in
 assert "compilerDefines.singleOrNull()" in linker_generation
 assert "generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
 
-assert "0x00300500L" in programmer and "fun isF4P6" in programmer, (
-    "WCH-Link target identity must stay restricted to the validated CH32V003F4P6 mask."
+assert "0x00300500L" in programmer and "fun isV003F4P6" in programmer, (
+    "CH32V003F4P6 identity must retain its exact chip-ID mask."
+)
+assert "0x2032L" in programmer and "fun isV203K8T6" in programmer, (
+    "CH32V203K8T6 identity must match its exact upper-16-bit part ID."
+)
+v203 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V203K8T6"'), None)
+assert v203 is not None and field(v203, "buildEnabled") == "false" and field(v203, "programmingEnabled") == "false", (
+    "CH32V203K8T6 must remain build/flash gated until its runtime and physical flash path are validated."
+)
+assert field(v203, "programmerBackendId") == '"WCH_LINK_E_CH32V20X"', (
+    "CH32V203K8T6 must declare its separate WCH-LinkE RVSWD backend."
 )
 assert "readProtect" in programmer, (
     "Programmer protection preflight is missing."
