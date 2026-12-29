@@ -313,7 +313,7 @@ object McuEnvironmentCatalog {
                 "peripheral/ch32v20x_usart.c", "peripheral/ch32v20x_wwdg.c"
             ),
             linkerScript = "linker/ch32v203k8t6.ld",
-            flashBase = 0x00000000L,
+            flashBase = 0x08000000L,
             flashBytes = 64L * 1024L,
             ramBase = 0x20000000L,
             ramBytes = 20L * 1024L,
