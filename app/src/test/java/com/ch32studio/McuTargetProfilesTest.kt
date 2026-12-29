@@ -11,11 +11,14 @@ class McuTargetProfilesTest {
     @Test
     fun allRegisteredTargetsAreBuildEnabledButOnlyV003F4P6CanProgram() {
         assertEquals(32, McuTargetProfiles.supported.size)
+        assertEquals(33, McuTargetProfiles.all.size)
         assertEquals(1, McuTargetProfiles.all.count { it.programmerSupported })
         assertTrue(McuTargetProfiles.isBuildSupported(McuTargetProfiles.CH32V003F4P6))
         assertTrue(McuTargetProfiles.isBuildSupported("CH32V004F6P1"))
         assertFalse(McuTargetProfiles.isBuildSupported("CH32V004"))
         assertFalse(McuTargetProfiles.isBuildSupported("CH32V203C8T6"))
+        assertTrue(McuTargetProfiles.isRegistered(McuTargetProfiles.CH32V203K8T6))
+        assertFalse(McuTargetProfiles.isBuildSupported(McuTargetProfiles.CH32V203K8T6))
     }
 
     @Test
