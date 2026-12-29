@@ -457,7 +457,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             }
             command(0x02, byteArrayOf(0x02)) // WriteFlash
 
-            // CH32V003 fast-program packets: 1024-byte groups, 64-byte USB packets.
+            // Family-specific WCH-Link write groups: V003 1024/64; V20X 4096/256.
             for (offset in firmware.indices step writePackSize) {
                 val end = minOf(offset + writePackSize, firmware.size)
                 writeData(firmware.copyOfRange(offset, end), packetSize)
@@ -524,8 +524,8 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             require(length > 0) { "WCH-LinkE data read length must be positive." }
             val result = ByteArray(length)
             var bytesRead = 0
-            // Match wlink/libusb semantics: always request a complete 64-byte
-            // endpoint packet, accumulate actual bytes, then truncate to the
+            // Match wlink/libusb semantics: request a complete family-sized data
+            // transfer, accumulate actual bytes, then truncate to the
             // requested logical length. This preserves short final USB packets
             // and 4-byte acknowledgements without issuing undersized IN reads.
             while (bytesRead < length) {
@@ -548,7 +548,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
 
     private fun isV003F4P6(chipId: Long): Boolean = (chipId and 0xffffff0fL) == 0x00300500L
 
-    private fun isV203K8T6(chipId: Long): Boolean = (chipId and 0xffffff0fL) == 0x20320500L
+    private fun isV203K8T6(chipId: Long): Boolean = ((chipId ushr 16) and 0xffffL) == 0x2032L
 
     private fun flashLimit(targetId: String): Int? = when (targetId) {
         McuTargetProfiles.CH32V003F4P6 -> 16 * 1024
