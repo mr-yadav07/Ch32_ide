@@ -136,6 +136,14 @@ object McuEnvironmentCatalog {
             requiredForBuild = true
         ),
         McuResourcePackage(
+            id = "wch-ch32v203-sdk",
+            kind = McuResourceKind.DEVICE_HEADERS,
+            installPath = "sdk/ch32v203",
+            sourcePath = "toolchain/sdk/ch32v203",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
             id = "wch-ch32v003-linker",
             kind = McuResourceKind.LINKER_SCRIPT,
             installPath = "sdk/ch32v003/linker",
@@ -273,6 +281,47 @@ object McuEnvironmentCatalog {
                 "wch-ch32v003-startup",
                 "wch-ch32v003-linker"
             )
+        ),
+        // Older CH32V203 family: QingKe V4B / RV32IMAC, distinct from CH32V003/VM00X.
+        McuEnvironmentDescriptor(
+            targetId = "CH32V203K8T6",
+            displayName = "CH32V203K8T6 • LQFP32",
+            compilerTarget = "riscv32-unknown-elf",
+            architecture = "RV32IMAC",
+            elfMachine = "RISC-V",
+            march = "rv32imac_zicsr",
+            mabi = "ilp32",
+            compilerDefines = emptyList(),
+            expectedElfFlags = "RVC",
+            runtimeMultilib = "rv32imac/ilp32",
+            runtimeLibraries = emptyList(),
+            sdkRoot = "sdk/ch32v203",
+            includeDirectory = "include",
+            deviceHeader = "ch32v20x.h",
+            startupSource = "startup/startup_ch32v20x_D6.S",
+            systemSources = listOf("system/system_ch32v20x.c", "core/core_riscv.c"),
+            peripheralSources = listOf(
+                "peripheral/ch32v20x_adc.c", "peripheral/ch32v20x_bkp.c",
+                "peripheral/ch32v20x_can.c", "peripheral/ch32v20x_crc.c",
+                "peripheral/ch32v20x_dbgmcu.c", "peripheral/ch32v20x_dma.c",
+                "peripheral/ch32v20x_exti.c", "peripheral/ch32v20x_flash.c",
+                "peripheral/ch32v20x_gpio.c", "peripheral/ch32v20x_i2c.c",
+                "peripheral/ch32v20x_iwdg.c", "peripheral/ch32v20x_misc.c",
+                "peripheral/ch32v20x_opa.c", "peripheral/ch32v20x_pwr.c",
+                "peripheral/ch32v20x_rcc.c", "peripheral/ch32v20x_rtc.c",
+                "peripheral/ch32v20x_spi.c", "peripheral/ch32v20x_tim.c",
+                "peripheral/ch32v20x_usart.c", "peripheral/ch32v20x_wwdg.c"
+            ),
+            linkerScript = "linker/ch32v203k8t6.ld",
+            flashBase = 0x00000000L,
+            flashBytes = 64L * 1024L,
+            ramBase = 0x20000000L,
+            ramBytes = 20L * 1024L,
+            buildEnabled = false,
+            programmingEnabled = false,
+            programmerBackendId = null,
+            resourcePackageIds = listOf("wch-ch32v203-sdk"),
+            additionalIncludeDirectories = listOf("core", "debug", "user")
         ),
         // CH32V002 — 16 KiB Flash / 4 KiB SRAM
         v003VariantTarget("CH32V003A4M6"),
