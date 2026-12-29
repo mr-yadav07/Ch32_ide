@@ -11,6 +11,8 @@ on:
     branches: [ audit/target-toolchain, feature/libraries-workspace, feature/global-libraries-mcu-ui, feature/universal-mcu-environments, feature/fresh-ui ]
     paths:
       - 'tools/build-android-ch32-toolchain.sh'
+      - 'tools/prepare-ch32v203-sdk.sh'
+      - 'tools/test-ch32v203-target.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
       - 'tools/test-ch32rv-toolchain.sh'
@@ -103,6 +105,14 @@ jobs:
           repository: ch32-riscv-ug/ch32rv-toolchain
           ref: 0b38e4e2dcf37fdb55bbb87fe9d5e68966c5966d
           path: upstream
+      - name: Checkout pinned CH32V20x SDK source
+        uses: actions/checkout@v4
+        with:
+          repository: cjacker/ch32v20xevt_gcc_makefile
+          ref: dec5c2952e5dbdd4fd731f0c37b0d09bbbbdbf1a
+          path: upstream-v20x
+      - name: Stage CH32V203K8T6 SDK and linker profile
+        run: bash tools/prepare-ch32v203-sdk.sh "$GITHUB_WORKSPACE/upstream-v20x"
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -138,6 +148,8 @@ jobs:
           key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
       - name: Validate all CH32VM00X build-only SDK, ISA and linker profiles
         run: bash tools/test-ch32v004-target.sh
+      - name: Validate CH32V203K8T6 RV32IMAC SDK compile/link profile
+        run: bash tools/test-ch32v203-target.sh
       - name: Build native ARM64 probe
         run: bash tools/build-android-host-probe.sh
       - uses: actions/setup-java@v4
