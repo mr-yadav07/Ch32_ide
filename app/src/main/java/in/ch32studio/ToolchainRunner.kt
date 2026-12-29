@@ -714,7 +714,7 @@ class ToolchainRunner(context: Context) {
             environment.peripheralSources.forEach { append("peripheral=${environment.sdkRoot}/$it\n") }
             append("linker-script=${environment.sdkRoot}/${environment.linkerScript}\n")
             append("runtime-multilib=${environment.runtimeMultilib}\n")
-            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\n")
+            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;runtime-start-group;runtime-libraries;runtime-end-group\n")
             append("linker-flag-policy=wrap-or-undefined-symbol-v1\n")
             config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\n') }
             config.staticArchives.forEach { append("static-archive=").append(it).append('\n') }
