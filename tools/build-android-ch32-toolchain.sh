@@ -230,6 +230,9 @@ for TARGET_SDK in "$ROOT"/toolchain/ch32v*; do
   done
 done
 test -s "$ASSETS/sdk/ch32v003/include/ch32v00x.h"
+test -s "$ASSETS/sdk/ch32v203/include/ch32v20x.h"
+test -s "$ASSETS/sdk/ch32v203/startup/startup_ch32v20x_D6.S"
+test -s "$ASSETS/sdk/ch32v203/linker/ch32v203k8t6.ld"
 cp "$ROOT/toolchain/THIRD_PARTY_NOTICES.md" "$ASSETS/THIRD_PARTY_NOTICES.md"
 cp "$ROOT/toolchain/WLINK-LICENSE-MIT" "$ASSETS/WLINK-LICENSE-MIT"
 cp "$ROOT/toolchain/WLINK-LICENSE-APACHE" "$ASSETS/WLINK-LICENSE-APACHE"
