@@ -42,7 +42,7 @@ int main(void) {
 EOF
 declare -a OBJECTS=()
 SOURCES=("$SDK/startup/startup_ch32v20x_D6.S" "$SDK/system/system_ch32v20x.c"
-  "$SDK/core/core_riscv.c" "$WORK/probe.c")
+  "$SDK/core/core_riscv.c" "$SDK/debug/debug.c" "$WORK/probe.c")
 for src in "${SOURCES[@]}" "$SDK"/peripheral/*.c; do
   obj="$WORK/$(basename "${src%.*}").o"
   "$CLANG" "${COMMON[@]}" -c "$src" -o "$obj"
