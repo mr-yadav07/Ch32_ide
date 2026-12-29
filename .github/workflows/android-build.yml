@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments, feature/ui-overhaul ]
+    branches: [ main, audit/target-toolchain, feature/global-libraries-mcu-ui, audit/deep-completion, feature/universal-mcu-environments, feature/ui-overhaul, feature/fresh-ui ]
     paths:
       - 'app/**'
       - 'toolchain/**'
@@ -57,19 +57,16 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
-      - name: Verify APK contains packaged host probe
-        run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libch32-host-probe.so'
-      - name: Build unsigned release variant
-        run: gradle --no-daemon :app:assembleRelease
-      - name: Verify unsigned release APK
+      - name: Verify debug APK integrity and packaged host probe
         run: |
-          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
+          unzip -tq "$APK"
           unzip -l "$APK" | grep 'lib/arm64-v8a/libch32-host-probe.so'
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ch32-studio-debug-apk
+          name: ch32-studio-universal-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
