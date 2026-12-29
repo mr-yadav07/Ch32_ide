@@ -127,7 +127,7 @@ class ToolchainRunner(context: Context) {
                 "-Wl,--gc-sections",
                 "-Wl,--build-id=none"
             ) + objects.map { it.absolutePath } +
-                target.runtimeLibraries.map { "-l$it" } +
+                runtimeLinkArgs(target.runtimeLibraries) +
                 listOf("-o", elf.absolutePath)
             val link = runCommand(
                 clang,
@@ -755,27 +755,36 @@ class ToolchainRunner(context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun compilerBaseArgs(target: McuEnvironmentDescriptor? = null): List<String> = listOf(
-        "--target=${target?.compilerTarget ?: "riscv32-unknown-elf"}",
-        "-march=${target?.march ?: "rv32ec_zicsr"}",
-        "-mabi=${target?.mabi ?: "ilp32e"}",
-        "-Oz",
-        "-g0",
-        "-ffreestanding",
-        "-fno-builtin",
-        "-fno-common",
-        "-fno-stack-protector",
-        "-ffunction-sections",
-        "-fdata-sections",
-        "-fno-unwind-tables",
-        "-fno-asynchronous-unwind-tables",
-        // The Android-hosted clang executable lives in nativeLibraryDir, while
-        // target runtimes are verified data in app-private storage. Do not pass
-        // this directory as --sysroot: it is a Clang multilib bundle, not a
-        // conventional sysroot. Resolve the selected MCU's ABI multilib explicitly.
-        "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
-        "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
-    ) + (target?.compilerDefines ?: emptyList()).map { "-D$it" }
+    private fun compilerBaseArgs(target: McuEnvironmentDescriptor? = null): List<String> {
+        val runtimeInclude = target?.let {
+            File(toolchainRoot, "lib/clang-runtimes/${it.runtimeMultilib}/include")
+        }
+        return listOf(
+            "--target=${target?.compilerTarget ?: "riscv32-unknown-elf"}",
+            "-march=${target?.march ?: "rv32ec_zicsr"}",
+            "-mabi=${target?.mabi ?: "ilp32e"}",
+            "-Oz",
+            "-g0",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-fno-common",
+            "-fno-stack-protector",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-fno-unwind-tables",
+            "-fno-asynchronous-unwind-tables",
+            // Target-side newlib headers are selected by the MCU ABI, never by
+            // passing the data-only runtime bundle as a conventional sysroot.
+            "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
+            "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
+        ) + (if (runtimeInclude?.isDirectory == true) listOf("-I${runtimeInclude.absolutePath}") else emptyList()) +
+            (target?.compilerDefines ?: emptyList()).map { "-D$it" } +
+            (target?.compilerExtraFlags ?: emptyList())
+    }
+
+    private fun runtimeLinkArgs(libraries: List<String>): List<String> =
+        if (libraries.isEmpty()) emptyList()
+        else listOf("-Wl,--start-group") + libraries.map { "-l$it" } + listOf("-Wl,--end-group")
 
     private fun hasCompleteToolchainData(
         root: File,
@@ -792,6 +801,12 @@ class ToolchainRunner(context: Context) {
                 .any { !McuResourceInstaller.isInstalled(it, root) }) return false
 
         val target = environment.target
+        val runtimeLib = File(root, "lib/clang-runtimes/${target.runtimeMultilib}/lib")
+        if (target.runtimeLibraries.any { !File(runtimeLib, "lib$it.a").isFile }) return false
+        if (target.runtimeLibraries.contains("c") &&
+            !File(root, "lib/clang-runtimes/${target.runtimeMultilib}/include/stdio.h").isFile &&
+            !File(root, "lib/clang-runtimes/common/include/stdio.h").isFile
+        ) return false
         val sdk = File(root, target.sdkRoot)
         val targetFiles = listOf(
             File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
