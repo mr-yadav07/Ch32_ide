@@ -803,7 +803,7 @@ class ToolchainRunner(context: Context) {
         val target = environment.target
         val runtimeLib = File(root, "lib/clang-runtimes/${target.runtimeMultilib}/lib")
         if (target.runtimeLibraries.any { !File(runtimeLib, "lib$it.a").isFile }) return false
-        if (target.runtimeLibraries.contains("c") &&
+        if (target.runtimeLibraries.contains("nosys") &&
             !File(root, "lib/clang-runtimes/${target.runtimeMultilib}/include/stdio.h").isFile &&
             !File(root, "lib/clang-runtimes/common/include/stdio.h").isFile
         ) return false
