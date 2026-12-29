@@ -17,6 +17,17 @@ import android.hardware.usb.UsbInterface
  * fail closed. No power-control or automatic unprotect operation is used.
  */
 class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
+    private var activeDebugSession: LinkSession? = null
+    private var activeDebugDeviceId: Int? = null
+
+    @Synchronized
+    fun disconnectDebugger() {
+        val session = activeDebugSession
+        activeDebugSession = null
+        activeDebugDeviceId = null
+        runCatching { session?.close() }
+    }
+
     data class TargetIdentity(
         val probeVersion: String,
         val probeVariant: Int,
@@ -33,6 +44,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
     )
 
     fun identify(device: UsbDevice): Outcome {
+        disconnectDebugger()
         return try {
             openSession(device).use { session ->
                 val target = session.identifyTarget()
@@ -58,6 +70,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         expectedTarget: TargetIdentity,
         firmware: ByteArray
     ): Outcome {
+        disconnectDebugger()
         if (firmware.isEmpty() || firmware.size > FLASH_SIZE) {
             return Outcome(false, "Firmware size must be between 1 byte and 16 KB.")
         }
@@ -145,17 +158,29 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         }
     }
 
+    @Synchronized
     private fun runDebug(
         device: UsbDevice,
         operation: (LinkSession) -> DebugSnapshot
     ): DebugOutcome = try {
-        openSession(device).use { session ->
-            val target = session.identifyTarget()
-            require(isF4P6(target.chipId)) { "Debugger currently supports only CH32V003F4P6." }
-            val snapshot = operation(session)
-            DebugOutcome(true, if (snapshot.halted) "Debugger connected • CPU halted" else "Debugger connected • CPU running", snapshot)
+        if (activeDebugSession == null || activeDebugDeviceId != device.deviceId) {
+            disconnectDebugger()
+            val opened = openSession(device)
+            try {
+                val target = opened.identifyTarget()
+                require(isF4P6(target.chipId)) { "Debugger currently supports only CH32V003F4P6." }
+                activeDebugSession = opened
+                activeDebugDeviceId = device.deviceId
+            } catch (error: Exception) {
+                opened.close()
+                throw error
+            }
         }
+        val session = requireNotNull(activeDebugSession)
+        val snapshot = operation(session)
+        DebugOutcome(true, if (snapshot.halted) "PD1 debugger connected • CPU halted" else "PD1 debugger connected • CPU running", snapshot)
     } catch (error: Exception) {
+        disconnectDebugger()
         DebugOutcome(false, "PD1 debugger error: ${error.message ?: error.javaClass.simpleName}")
     }
 
