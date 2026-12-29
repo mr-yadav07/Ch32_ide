@@ -224,6 +224,10 @@ private fun CH32StudioApp() {
     var identifiedTarget by remember { mutableStateOf<WchLinkEProgrammer.TargetIdentity?>(null) }
     var identifiedDevice by remember { mutableStateOf<android.hardware.usb.UsbDevice?>(null) }
     var flashConfirmation by remember { mutableStateOf(false) }
+    var debugSnapshot by remember { mutableStateOf<WchLinkEProgrammer.DebugSnapshot?>(null) }
+    var debugStatus by remember { mutableStateOf("Debugger disconnected") }
+    var debugBusy by remember { mutableStateOf(false) }
+    var debugMemoryAddress by remember { mutableStateOf("0x08000000") }
     var flashing by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -403,6 +407,103 @@ private fun CH32StudioApp() {
         output = (if (output.isBlank()) message else output + "\n\n" + message).takeLast(500000)
         outputStatus = status
     }
+
+    fun startFlashWorkflow(device: android.hardware.usb.UsbDevice) {
+        val projectSnapshot = projectName
+        flashing = true
+        flashConfirmation = false
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val identified = programmer.identify(device)
+                    if (!identified.success || identified.target == null) {
+                        return@withContext identified to null
+                    }
+                    val config = store.buildConfiguration(projectSnapshot)
+                    val targetId = store.targetId(projectSnapshot)
+                    val verification = toolchain.verifyBuiltFirmware(
+                        projectSnapshot, store.projectDirectory(projectSnapshot),
+                        libraryManager.installedRootsForTarget(targetId, config.libraryVersions),
+                        targetId, config
+                    )
+                    if (!verification.success) {
+                        return@withContext WchLinkEProgrammer.Outcome(false, verification.output) to identified.target
+                    }
+                    val bin = File(context.filesDir, "build/$projectSnapshot/firmware.bin")
+                    val profile = requireNotNull(McuTargetProfiles.find(targetId))
+                    require(profile.programmerSupported) { "No validated programmer profile is available for ${profile.displayName}." }
+                    require(bin.isFile && bin.length() in 1..profile.flashBytes) {
+                        "Verified firmware BIN is missing or exceeds the ${profile.flashBytes}-byte Flash limit."
+                    }
+                    programmer.flash(device, identified.target, bin.readBytes()) to identified.target
+                }
+                if (projectName == projectSnapshot && result.second != null) {
+                    identifiedTarget = result.second
+                    identifiedDevice = device
+                }
+                report(result.first.message, if (result.first.success) "PASS" else "ERROR")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                report("Automatic flash failed: ${error.message}", "ERROR")
+            } finally {
+                flashing = false
+            }
+        }
+    }
+
+    fun runDebuggerAction(device: android.hardware.usb.UsbDevice, action: String) {
+        if (debugBusy || flashing || building) return
+        debugBusy = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    when (action) {
+                        "halt", "connect", "refresh" -> programmer.debugInspect(device)
+                        "resume" -> programmer.debugResume(device)
+                        "step" -> programmer.debugStep(device)
+                        "memory" -> {
+                            val parsed = debugMemoryAddress.trim().removePrefix("0x").removePrefix("0X").toLong(16)
+                            programmer.debugReadMemory(device, parsed)
+                        }
+                        else -> WchLinkEProgrammer.DebugOutcome(false, "Unknown debugger action.")
+                    }
+                }
+                debugStatus = result.message
+                if (result.success) debugSnapshot = result.snapshot
+                report(result.message, if (result.success) "PASS" else "ERROR")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                debugStatus = "Debugger error: ${error.message}"
+                report(debugStatus, "ERROR")
+            } finally {
+                debugBusy = false
+            }
+        }
+    }
+
+
+
+    DisposableEffect(usb) {
+        val observer = usb.registerUsbChangeListener { changedDevice, attached ->
+            scope.launch {
+                devices = withContext(Dispatchers.IO) { usb.devices() }
+                if (!attached && changedDevice?.deviceId == identifiedDevice?.deviceId) {
+                    identifiedDevice = null
+                    identifiedTarget = null
+                    debugSnapshot = null
+                    debugStatus = "Programmer disconnected"
+                }
+                if (attached && changedDevice?.vendorId == 0x1a86 && changedDevice.productId == 0x8010) {
+                    debugStatus = "WCH-LinkE detected • ready for USB access"
+                }
+            }
+        }
+        onDispose { observer.close() }
+    }
+
+
 
     // Build settings are isolated per project and included in the firmware manifest.
     fun openBuildSettings() {
@@ -1223,13 +1324,20 @@ private fun CH32StudioApp() {
                     },
                     onFlash = {
                         if (McuTargetProfiles.find(selectedTargetId)?.programmerSupported != true) {
-                            report("Flashing is not validated for this MCU. Build and export firmware only; do not attempt programming.", "ERROR")
+                            report("Flashing is not validated for this MCU. Build and export firmware only.", "ERROR")
                         } else if (!firmwareReady || lastBuiltProject != projectName) {
                             report("Build the current project before flashing.", "ERROR")
-                        } else if (identifiedTarget == null || identifiedDevice == null) {
-                            report("Identify the connected target in Hardware before flashing.", "ERROR")
                         } else {
-                            flashConfirmation = true
+                            val candidates = devices.filter { it.device.vendorId == 0x1a86 && it.device.productId == 0x8010 }
+                            when {
+                                candidates.isEmpty() -> report("WCH-LinkE not detected. Connect it through USB OTG and try Flash again.", "ERROR")
+                                candidates.size > 1 -> report("Multiple WCH-LinkE probes detected. Disconnect extras before one-tap flashing.", "ERROR")
+                                !candidates[0].hasPermission -> usb.requestPermission(candidates[0].device) { granted ->
+                                    if (granted) startFlashWorkflow(candidates[0].device)
+                                    else report("Android USB permission was denied.", "ERROR")
+                                }
+                                else -> startFlashWorkflow(candidates[0].device)
+                            }
                         }
                     },
                     onCopyAllOutput = { clipboard.setText(AnnotatedString(output)) },
@@ -1246,8 +1354,6 @@ private fun CH32StudioApp() {
                     identifyingTarget = identifyingTarget,
                     targetIdentity = identifiedTarget,
                     onScan = {
-                        identifiedTarget = null
-                        identifiedDevice = null
                         scanning = true
                         scope.launch {
                             try {
@@ -1437,6 +1543,20 @@ private fun CH32StudioApp() {
                     },
                     identifyingTarget = identifyingTarget,
                     targetIdentity = identifiedTarget,
+                    debugSnapshot = debugSnapshot,
+                    debugStatus = debugStatus,
+                    debugBusy = debugBusy,
+                    debugMemoryAddress = debugMemoryAddress,
+                    onDebugMemoryAddressChange = { debugMemoryAddress = it },
+                    onDebugAction = { action ->
+                        val candidate = identifiedDevice?.takeIf { it.vendorId == 0x1a86 && it.productId == 0x8010 }
+                            ?: devices.firstOrNull { it.device.vendorId == 0x1a86 && it.device.productId == 0x8010 }?.device
+                        if (candidate == null) debugStatus = "Connect WCH-LinkE first."
+                        else if (!usb.hasPermission(candidate)) usb.requestPermission(candidate) { granted ->
+                            if (granted) runDebuggerAction(candidate, action)
+                            else debugStatus = "Android USB permission denied."
+                        } else runDebuggerAction(candidate, action)
+                    },
                     onIdentifyTarget = { device ->
                         identifyingTarget = true
                         identifiedTarget = null
@@ -1716,76 +1836,6 @@ private fun CH32StudioApp() {
                 },
                 confirmButton = { TextButton(onClick = { saveBuildSettings() }) { Text("Save settings") } },
                 dismissButton = { TextButton(onClick = { buildSettingsDialog = false }) { Text("Cancel") } }
-            )
-        }
-
-        if (flashConfirmation) {
-            val targetSnapshot = identifiedTarget
-            val deviceSnapshot = identifiedDevice
-            val projectSnapshot = projectName
-            AlertDialog(
-                onDismissRequest = { if (!flashing) flashConfirmation = false },
-                title = { Text("Confirm firmware flash") },
-                text = {
-                    Text(
-                        "This will program the current BIN to CH32V003F4P6 at 0x08000000. " +
-                            "Code Flash may be erased/rewritten. Keep the programmer, target and phone connected. " +
-                            "The app will refuse mismatched or protected targets, then read back and compare the firmware.\n\n" +
-                            "Target: ${targetSnapshot?.partName ?: "not identified"}\n" +
-                            "Chip ID: 0x${targetSnapshot?.chipId?.toString(16)?.padStart(8, '0') ?: "unknown"}\n" +
-                            "Project: $projectSnapshot"
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        enabled = !flashing && targetSnapshot != null && deviceSnapshot != null,
-                        onClick = {
-                            val device = deviceSnapshot
-                            val target = targetSnapshot
-                            if (device != null && target != null && projectSnapshot == projectName) {
-                                flashConfirmation = false
-                                flashing = true
-                                scope.launch {
-                                    val outcome = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val verification = toolchain.verifyBuiltFirmware(
-                                                projectSnapshot,
-                                                store.projectDirectory(projectSnapshot),
-                                                libraryManager.installedRootsForTarget(
-                                                    store.targetId(projectSnapshot),
-                                                    store.buildConfiguration(projectSnapshot).libraryVersions
-                                                ),
-                                                store.targetId(projectSnapshot),
-                                                store.buildConfiguration(projectSnapshot)
-                                            )
-                                            if (!verification.success) {
-                                                WchLinkEProgrammer.Outcome(false, verification.output)
-                                            } else {
-                                                val bin = File(context.filesDir, "build/$projectSnapshot/firmware.bin")
-                                                val profile = requireNotNull(McuTargetProfiles.find(store.targetId(projectSnapshot)))
-                                                require(profile.programmerSupported) { "No validated programmer profile is available for ${profile.displayName}." }
-                                                require(bin.isFile && bin.length() in 1..profile.flashBytes) {
-                                                    "Verified firmware BIN is missing or exceeds the ${profile.flashBytes}-byte Flash limit."
-                                                }
-                                                programmer.flash(device, target, bin.readBytes())
-                                            }
-                                        }.getOrElse {
-                                            WchLinkEProgrammer.Outcome(false, "Flash preparation failed: ${it.message}")
-                                        }
-                                    }
-                                    report(outcome.message, if (outcome.success) "PASS" else "ERROR")
-                                    flashing = false
-                                }
-                            }
-                        }
-                    ) { Text(if (flashing) "Flashing…" else "Flash and verify") }
-                },
-                dismissButton = {
-                    TextButton(
-                        enabled = !building && !flashing && !libraryBusy,
-                        onClick = { flashConfirmation = false }
-                    ) { Text("Cancel") }
-                }
             )
         }
 
@@ -2276,7 +2326,6 @@ private fun EditorScreen(
     var mcuMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var filesOpen by rememberSaveable { mutableStateOf(false) }
-    var flashOpen by rememberSaveable { mutableStateOf(false) }
     val lineCount = maxOf(1, source.count { it == '\n' } + 1)
     LaunchedEffect(output) { outScroll.scrollTo(outScroll.maxValue) }
 
@@ -2315,7 +2364,7 @@ private fun EditorScreen(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (building) OutlinedButton(onClick = onCancelBuild, enabled = !flashing) { Text("Stop") }
                     else Button(onClick = onBuild, enabled = unlocked && !libraryBusy && sourceLoadValid) { Text("Build") }
-                    Button(onClick = { flashOpen = true; if (devices.isEmpty()) onScan() },
+                    Button(onClick = onFlash,
                         enabled = firmwareReady && McuTargetProfiles.find(targetId)?.programmerSupported == true && unlocked) { Text("Flash") }
                     OutlinedButton(onClick = onExport, enabled = unlocked && sourceLoadValid) { Text("Export") }
                     OutlinedButton(onClick = onImportProject, enabled = unlocked) { Text("Import") }
@@ -2419,41 +2468,12 @@ private fun EditorScreen(
             else -> "Ready • firmware and target identity verified."
         }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (flashOpen) {
-        AlertDialog(onDismissRequest = { if (!flashing) flashOpen = false }, title = { Text("Connect programmer") },
-            text = { Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("USB discovery and target verification", color = MaterialTheme.colorScheme.primary)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (scanning) "Scanning…" else devices.size.toString() + " USB device(s)", Modifier.weight(1f))
-                    TextButton(onClick = onScan, enabled = !scanning && !flashing) { Text("Rescan") }
-                }
-                if (devices.isEmpty()) Text("Connect WCH-LinkE through USB OTG, then rescan.")
-                devices.forEach { item -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
-                    Text(item.device.productName ?: "USB device", style = MaterialTheme.typography.titleSmall)
-                    Text(item.displayName, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
-                    Text(item.interfaceDetails, style = MaterialTheme.typography.labelSmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (item.hasPermission) "Permission granted" else "Permission required", Modifier.weight(1f))
-                        if (item.device.vendorId == 0x1a86 && item.device.productId == 0x8010) {
-                            if (item.hasPermission) OutlinedButton(onClick = { onIdentifyTarget(item.device) }, enabled = !identifyingTarget && !flashing) {
-                                Text(if (identifyingTarget) "Identifying…" else "Identify")
-                            } else Button(onClick = { onRequestPermission(item.device) }) { Text("Grant access") }
-                        } else Text("Unsupported")
-                    }
-                    if (targetIdentity?.deviceId == item.device.deviceId) Text("Verified " + targetIdentity.partName +
-                        " • Chip ID 0x" + targetIdentity.chipId.toString(16).padStart(8, '0'), color = MaterialTheme.colorScheme.primary)
-                } } }
-            } },
-            confirmButton = { Button(onClick = { flashOpen = false; onFlash() },
-                enabled = targetIdentified && !identifyingTarget && !flashing && firmwareReady) { Text("Continue to flash") } },
-            dismissButton = { TextButton(onClick = { flashOpen = false }) { Text("Cancel") } })
-    }
-}
 @Composable
 private fun HardwareScreen(
     modifier: Modifier, devices: List<UsbProbeRepository.DeviceInfo>, scanning: Boolean,
     identifyingTarget: Boolean, targetIdentity: WchLinkEProgrammer.TargetIdentity?,
+    debugSnapshot: WchLinkEProgrammer.DebugSnapshot?, debugStatus: String, debugBusy: Boolean,
+    debugMemoryAddress: String, onDebugMemoryAddressChange: (String) -> Unit, onDebugAction: (String) -> Unit,
     serialCapableDeviceIds: Set<Int>, serialDeviceId: Int?, serialConnecting: Boolean,
     serialConnected: Boolean, serialStatus: String, serialBaudRate: Int, serialLineEnding: String,
     serialCommand: String, serialLog: String, serialPortDescription: String,
@@ -2534,8 +2554,83 @@ private fun HardwareScreen(
             command = serialCommand, log = serialLog, onBaudChange = onSerialBaudChange,
             onLineEndingChange = onSerialLineEndingChange, onCommandChange = onSerialCommandChange,
             onSend = onSerialSend, onClear = onSerialClear, onCopy = onSerialCopy)
+        Pd1DebuggerCard(
+            snapshot = debugSnapshot, status = debugStatus, busy = debugBusy,
+            memoryAddress = debugMemoryAddress, onMemoryAddressChange = onDebugMemoryAddressChange,
+            onAction = onDebugAction
+        )
     }
 }
+
+@Composable
+private fun Pd1DebuggerCard(
+    snapshot: WchLinkEProgrammer.DebugSnapshot?, status: String, busy: Boolean,
+    memoryAddress: String, onMemoryAddressChange: (String) -> Unit, onAction: (String) -> Unit
+) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("PD1 / SWIO DEBUGGER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("CH32V003 • Single-wire debug", style = MaterialTheme.typography.titleMedium)
+                }
+                Surface(color = if (snapshot != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(8.dp)) {
+                    Text(if (snapshot == null) "OFFLINE" else if (snapshot.halted) "HALTED" else "RUNNING",
+                        Modifier.padding(horizontal = 9.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = { onAction("connect") }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    Text(if (busy && snapshot == null) "Connecting…" else "Connect / Halt")
+                }
+                OutlinedButton(onClick = { onAction("refresh") }, enabled = !busy && snapshot != null) { Text("Refresh") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { onAction("step") }, enabled = !busy && snapshot?.halted == true, modifier = Modifier.weight(1f)) { Text("Step") }
+                OutlinedButton(onClick = { onAction("resume") }, enabled = !busy && snapshot?.halted == true, modifier = Modifier.weight(1f)) { Text("Resume") }
+                OutlinedButton(onClick = { onAction("halt") }, enabled = !busy && snapshot?.halted == false, modifier = Modifier.weight(1f)) { Text("Halt") }
+            }
+            if (snapshot != null) {
+                Text("PC / DPC  0x${snapshot.pc.toString(16).padStart(8, '0')}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text("DCSR       0x${snapshot.dcsr.toString(16).padStart(8, '0')}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("CPU REGISTERS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                snapshot.registers.forEach { reg ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(reg.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                        Text("0x${reg.value.toString(16).padStart(8, '0')}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                HorizontalDivider()
+                Text("CONTROL / STATUS REGISTERS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                snapshot.csrs.forEach { reg ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(reg.name, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                        Text("0x${reg.value.toString(16).padStart(8, '0')}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                HorizontalDivider()
+                Text("MEMORY INSPECTOR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    OutlinedTextField(value = memoryAddress, onValueChange = onMemoryAddressChange,
+                        modifier = Modifier.weight(1f), singleLine = true, label = { Text("Address (hex)") })
+                    Button(onClick = { onAction("memory") }, enabled = !busy && snapshot.halted) { Text("Read") }
+                }
+                if (snapshot.memoryAddress != null && snapshot.memoryValue != null) {
+                    Text("0x${snapshot.memoryAddress.toString(16).padStart(8, '0')} = 0x${snapshot.memoryValue.toString(16).padStart(8, '0')}",
+                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            } else {
+                Text("USB to WCH-LinkE, then PD1/SWIO single-wire to the MCU. UART TX/RX are not required for debugging.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 @Composable
 private fun HardwareMetric(
     modifier: Modifier,
