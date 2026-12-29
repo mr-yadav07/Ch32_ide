@@ -62,7 +62,13 @@ grep -q "RISC-V" "$WORK/elf-header.txt" || { echo "FAIL: ELF is not identified a
 grep -q "RVC" "$WORK/elf-header.txt" || { echo "FAIL: ELF header does not advertise compressed RVC instructions."; exit 1; }
 test -s "$WORK/probe.hex" || { echo "FAIL: Intel HEX output is missing."; exit 1; }
 test -s "$WORK/probe.bin" || { echo "FAIL: binary output is missing."; exit 1; }
-SIZE="$(stat -c %s "$WORK/probe.bin")"
-echo "CH32V203 binary size: $SIZE bytes"
-(( SIZE <= 64 * 1024 )) || { echo "FAIL: firmware exceeds 64 KiB Flash."; exit 1; }
+# A raw binary spans address gaps between Flash and SRAM load regions. Measure
+# linked sections instead of the objcopy file length to enforce physical limits.
+read -r TEXT DATA BSS < <("$TC/bin/llvm-size" "$WORK/probe.elf" | awk 'NR==2 {print $1, $2, $3}')
+FLASH_USED=$((TEXT + DATA))
+RAM_USED=$((DATA + BSS))
+echo "CH32V203 Flash usage: $FLASH_USED bytes (text=$TEXT, data=$DATA)"
+echo "CH32V203 RAM usage: $RAM_USED bytes (data=$DATA, bss=$BSS)"
+(( FLASH_USED <= 64 * 1024 )) || { echo "FAIL: linked Flash sections exceed 64 KiB."; exit 1; }
+(( RAM_USED <= 20 * 1024 )) || { echo "FAIL: linked RAM sections exceed 20 KiB."; exit 1; }
 echo "PASS: CH32V203K8T6 SDK and newlib runtime compiled/linked as RV32IMAC/ILP32."
