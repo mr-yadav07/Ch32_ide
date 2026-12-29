@@ -14,6 +14,7 @@ on:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/prepare-ch32v203-sdk.sh'
       - 'tools/test-ch32v203-target.sh'
+      - 'tools/stage-ch32v203-runtime.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
       - 'tools/test-ch32rv-toolchain.sh'
@@ -142,6 +143,9 @@ jobs:
 
       # Save the expensive compiler build before target validation. If a target
       # check fails, the next run can restore LLVM and rerun validation quickly.
+      - name: Stage pinned CH32V203 RV32IMAC/ILP32 newlib runtime
+        run: bash tools/stage-ch32v203-runtime.sh
+
       - name: Save LLVM build cache
         if: success() && steps.llvm-cache.outputs.cache-hit != 'true'
         continue-on-error: true
