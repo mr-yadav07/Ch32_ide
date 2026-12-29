@@ -2489,6 +2489,8 @@ private fun EditorScreen(
             else -> "Ready • firmware and target identity verified."
         }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
 @Composable
 private fun HardwareScreen(
     modifier: Modifier, devices: List<UsbProbeRepository.DeviceInfo>, scanning: Boolean,
