@@ -313,12 +313,21 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             error("CH32V003 did not enter debug halt. Check PD1/SWIO, GND and target power.")
         }
 
+        private fun issueResumeRequest() {
+            // Match the QingKe/WCH-Link resume sequence used by upstream wlink.
+            dmiWrite(DM_CONTROL, 0x80000001L)
+            dmiWrite(DM_CONTROL, 0x80000001L)
+            dmiWrite(DM_CONTROL, 0x00000001L)
+            dmiWrite(DM_CONTROL, 0x40000001L)
+        }
+
         fun resumeCore() {
-            // Clear a previous single-step request before normal execution.
             val dcsr = readRegister(CSR_DCSR)
             writeRegister(CSR_DCSR, dcsr and (1L shl 2).inv())
             dmiWrite(DM_CONTROL, 0x20000001L) // acknowledge havereset
-            dmiWrite(DM_CONTROL, 0x40000001L) // resume request
+            val current = dmiRead(DM_STATUS)
+            if ((current and (1L shl 11)) != 0L && (current and (1L shl 10)) != 0L) return
+            issueResumeRequest()
             repeat(100) {
                 val status = dmiRead(DM_STATUS)
                 if ((status and (1L shl 11)) != 0L && (status and (1L shl 10)) != 0L) return
@@ -332,7 +341,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             val dcsr = readRegister(CSR_DCSR)
             writeRegister(CSR_DCSR, dcsr or (1L shl 2))
             dmiWrite(DM_CONTROL, 0x20000001L)
-            dmiWrite(DM_CONTROL, 0x40000001L)
+            issueResumeRequest()
             repeat(100) {
                 val status = dmiRead(DM_STATUS)
                 if ((status and (1L shl 9)) != 0L && (status and (1L shl 8)) != 0L) {
