@@ -50,6 +50,13 @@ class McuTargetProfilesTest {
         assertEquals(0x08000000L, profile.flashBase)
         assertTrue(profile.buildSupported)
         assertTrue(profile.programmerSupported)
+        assertTrue(McuEnvironmentCatalog.isBuildEnabled(McuTargetProfiles.CH32V203K8T6))
+        assertTrue(McuEnvironmentCatalog.isProgrammingEnabled(McuTargetProfiles.CH32V203K8T6))
+        val environment = requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V203K8T6))
+        assertEquals("rv32imac_zicsr", environment.target.march)
+        assertEquals("ilp32", environment.target.mabi)
+        assertTrue(environment.resources.any { it.id == "wch-ch32v203-sdk" })
+        assertTrue(environment.resources.any { it.id == "rv32imac-ilp32-newlib-runtime" })
     }
 
     @Test
