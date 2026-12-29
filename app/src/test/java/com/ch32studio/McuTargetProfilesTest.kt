@@ -9,7 +9,7 @@ import org.junit.Test
 
 class McuTargetProfilesTest {
     @Test
-    fun allRegisteredTargetsAreBuildEnabledButOnlyV003F4P6CanProgram() {
+    fun registeredTargetsExposeOnlyValidatedBuildAndProgramProfiles() {
         assertEquals(32, McuTargetProfiles.supported.size)
         assertEquals(33, McuTargetProfiles.all.size)
         assertEquals(1, McuTargetProfiles.all.count { it.programmerSupported })
@@ -37,6 +37,19 @@ class McuTargetProfilesTest {
         assertFalse(profile.programmerSupported)
         assertTrue(McuTargetProfiles.isRegistered("CH32V004F6P1"))
         assertTrue(McuTargetProfiles.isBuildSupported("CH32V004F6P1"))
+    }
+
+    @Test
+    fun ch32v203K8T6ProfileIsSelectableWithCorrectMemoryAndAbiButGated() {
+        val profile = requireNotNull(McuTargetProfiles.find(McuTargetProfiles.CH32V203K8T6))
+        assertEquals("RV32IMAC", profile.architecture)
+        assertEquals("ILP32", profile.abi)
+        assertEquals("ch32v20x.h", profile.deviceHeader)
+        assertEquals(64L * 1024L, profile.flashBytes)
+        assertEquals(20L * 1024L, profile.ramBytes)
+        assertEquals(0x08000000L, profile.flashBase)
+        assertFalse(profile.buildSupported)
+        assertFalse(profile.programmerSupported)
     }
 
     @Test
