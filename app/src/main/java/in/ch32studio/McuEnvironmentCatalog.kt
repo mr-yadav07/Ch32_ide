@@ -328,7 +328,7 @@ object McuEnvironmentCatalog {
             ramBytes = 20L * 1024L,
             buildEnabled = false,
             programmingEnabled = false,
-            programmerBackendId = null,
+            programmerBackendId = "WCH_LINK_E_CH32V20X",
             resourcePackageIds = listOf("rv32imac-ilp32-newlib-runtime", "wch-ch32v203-sdk"),
             additionalIncludeDirectories = listOf("core", "debug", "user"),
             compilerExtraFlags = listOf("-mcmodel=medany")
