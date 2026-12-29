@@ -837,17 +837,22 @@ class ToolchainRunner(context: Context) {
             }
             if (environment.target.targetId != McuTargetProfiles.CH32V003F4P6) {
                 val isV003Variant = environment.target.sdkRoot == "sdk/ch32v003"
-                val template = if (isV003Variant) {
-                    File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
-                } else {
-                    File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                val isVm00xVariant = environment.target.sdkRoot == "sdk/ch32v004"
+                val template = when {
+                    isV003Variant -> File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
+                    isVm00xVariant -> File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                    else -> null // independently generated and pinned linker script
                 }
-                require(template.isFile) { "Pinned linker template is missing for ${environment.target.targetId}." }
                 val targetLinker = File(staging, environment.target.sdkRoot + "/" + environment.target.linkerScript)
-                if (targetLinker.canonicalFile != template.canonicalFile) {
-                    require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
-                    val script = generateTargetLinkerScript(template.readText(), environment.target)
-                    targetLinker.writeText(script)
+                if (template != null) {
+                    require(template.isFile) { "Pinned linker template is missing for ${environment.target.targetId}." }
+                    if (targetLinker.canonicalFile != template.canonicalFile) {
+                        require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
+                        val script = generateTargetLinkerScript(template.readText(), environment.target)
+                        targetLinker.writeText(script)
+                    }
+                } else {
+                    require(targetLinker.isFile) { "Pinned target linker script is missing for ${environment.target.targetId}." }
                 }
             }
             if (!hasCompleteToolchainData(staging, environment)) {
