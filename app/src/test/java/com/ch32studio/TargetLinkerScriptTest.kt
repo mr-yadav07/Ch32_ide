@@ -8,7 +8,7 @@ class TargetLinkerScriptTest {
     @Test
     fun generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget() {
         val targets = McuEnvironmentCatalog.targets()
-            .filter { it.targetId != McuTargetProfiles.CH32V003F4P6 }
+            .filter { it.buildEnabled && it.targetId != McuTargetProfiles.CH32V003F4P6 }
 
         assertTrue(targets.isNotEmpty())
         for (target in targets) {
