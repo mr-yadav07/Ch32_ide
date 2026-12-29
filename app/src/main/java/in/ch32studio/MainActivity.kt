@@ -421,6 +421,7 @@ private fun CH32StudioApp() {
                     }
                     val config = store.buildConfiguration(projectSnapshot)
                     val targetId = store.targetId(projectSnapshot)
+                    require(targetId == McuTargetProfiles.CH32V003F4P6) { "Automatic flashing is currently validated only for CH32V003F4P6." }
                     val verification = toolchain.verifyBuiltFirmware(
                         projectSnapshot, store.projectDirectory(projectSnapshot),
                         libraryManager.installedRootsForTarget(targetId, config.libraryVersions),
@@ -1328,15 +1329,28 @@ private fun CH32StudioApp() {
                         } else if (!firmwareReady || lastBuiltProject != projectName) {
                             report("Build the current project before flashing.", "ERROR")
                         } else {
-                            val candidates = devices.filter { it.device.vendorId == 0x1a86 && it.device.productId == 0x8010 }
-                            when {
-                                candidates.isEmpty() -> report("WCH-LinkE not detected. Connect it through USB OTG and try Flash again.", "ERROR")
-                                candidates.size > 1 -> report("Multiple WCH-LinkE probes detected. Disconnect extras before one-tap flashing.", "ERROR")
-                                !candidates[0].hasPermission -> usb.requestPermission(candidates[0].device) { granted ->
-                                    if (granted) startFlashWorkflow(candidates[0].device)
-                                    else report("Android USB permission was denied.", "ERROR")
+                            scanning = true
+                            scope.launch {
+                                try {
+                                    val freshDevices = withContext(Dispatchers.IO) { usb.devices() }
+                                    devices = freshDevices
+                                    val candidates = freshDevices.filter {
+                                        it.device.vendorId == 0x1a86 && it.device.productId == 0x8010
+                                    }
+                                    when {
+                                        candidates.isEmpty() -> report("WCH-LinkE not detected. Connect it through USB OTG and try Flash again.", "ERROR")
+                                        candidates.size > 1 -> report("Multiple WCH-LinkE probes detected. Disconnect extras before one-tap flashing.", "ERROR")
+                                        !candidates[0].hasPermission -> usb.requestPermission(candidates[0].device) { granted ->
+                                            if (granted) startFlashWorkflow(candidates[0].device)
+                                            else report("Android USB permission was denied.", "ERROR")
+                                        }
+                                        else -> startFlashWorkflow(candidates[0].device)
+                                    }
+                                } catch (error: Exception) {
+                                    report("USB detection failed: ${error.message}", "ERROR")
+                                } finally {
+                                    scanning = false
                                 }
-                                else -> startFlashWorkflow(candidates[0].device)
                             }
                         }
                     },
@@ -2464,7 +2478,7 @@ private fun EditorScreen(
             !McuTargetProfiles.isBuildSupported(targetId) -> "Compiler backend is not installed for " + targetId + "."
             McuTargetProfiles.find(targetId)?.programmerSupported != true && firmwareReady -> "Firmware verified • flashing is not enabled for " + targetId + "."
             !firmwareReady -> "Build the current source to prepare verified firmware."
-            !targetIdentified -> "Firmware verified • identify WCH-LinkE before flashing."
+            !targetIdentified -> "Firmware verified • Flash will auto-detect and verify WCH-LinkE."
             else -> "Ready • firmware and target identity verified."
         }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -2486,7 +2500,7 @@ private fun HardwareScreen(
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Hardware center", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-        Text("Connect, identify and manage your programmer.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("USB auto-detection, one-tap flashing, PD1 debugging and UART monitoring.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
