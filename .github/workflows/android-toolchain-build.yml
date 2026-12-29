@@ -166,7 +166,7 @@ jobs:
           for tool in libch32-host-probe.so libch32clang.so libch32ldlld.so libch32ldwrapper.so libch32objcopy.so libch32size.so libch32readelf.so libch32ar.so libch32ranlib.so; do
             unzip -l "$APK" | grep -F "lib/arm64-v8a/$tool"
           done
-          for data in toolchain/CH32_STUDIO_TOOLCHAIN.txt toolchain/SHA256SUMS toolchain/lib/clang-runtimes/multilib.yaml toolchain/lib/clang-runtimes/common/include/stdint.h toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libc.a toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libclang_rt.builtins.a toolchain/lib/clang/23/include/stddef.h toolchain/sdk/ch32v003/include/ch32v00x.h toolchain/sdk/ch32v003/startup/startup_ch32v00x.S; do
+          for data in toolchain/CH32_STUDIO_TOOLCHAIN.txt toolchain/SHA256SUMS toolchain/lib/clang-runtimes/multilib.yaml toolchain/lib/clang-runtimes/common/include/stdint.h toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libc.a toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libclang_rt.builtins.a toolchain/lib/clang/23/include/stddef.h toolchain/sdk/ch32v003/include/ch32v00x.h toolchain/sdk/ch32v003/startup/startup_ch32v00x.S toolchain/sdk/ch32v203/include/ch32v20x.h toolchain/sdk/ch32v203/startup/startup_ch32v20x_D6.S toolchain/sdk/ch32v203/linker/ch32v203k8t6.ld toolchain/lib/clang-runtimes/rv32imac/ilp32/include/stdio.h toolchain/lib/clang-runtimes/rv32imac/ilp32/lib/libc.a toolchain/lib/clang-runtimes/rv32imac/ilp32/lib/libm.a toolchain/lib/clang-runtimes/rv32imac/ilp32/lib/libnosys.a toolchain/lib/clang-runtimes/rv32imac/ilp32/lib/libgcc.a; do
             unzip -l "$APK" | grep -F "assets/$data"
           done
       - name: Prepare and validate release keystore
