@@ -20,12 +20,16 @@ fi
 TC="$REF/ch32rv-toolchain"
 CLANG="$TC/bin/clang"
 LLD="$TC/bin/ld.lld"
-RUNTIME_INCLUDE="$TC/lib/clang-runtimes/common/include"
+RUNTIME="$ROOT/app/src/main/assets/toolchain/lib/clang-runtimes/rv32imac/ilp32"
+RUNTIME_INCLUDE="$RUNTIME/include"
+RUNTIME_LIB="$RUNTIME/lib"
 RESOURCE="$TC/lib/clang/23"
 test -s "$SDK/include/ch32v20x.h"
 test -s "$SDK/core/core_riscv.h"
 test -s "$SDK/linker/ch32v203k8t6.ld"
-COMMON=(--target=riscv32-unknown-elf -march=rv32imac_zicsr -mabi=ilp32 -Oz -g0
+for library in libc.a libm.a libnosys.a libgcc.a; do test -s "$RUNTIME_LIB/$library"; done
+test -s "$RUNTIME_INCLUDE/stdio.h"
+COMMON=(--target=riscv32-unknown-elf -march=rv32imac_zicsr -mabi=ilp32 -mcmodel=medany -Oz -g0
   -ffreestanding -fno-builtin -fno-common -fno-stack-protector
   -ffunction-sections -fdata-sections -fno-unwind-tables
   -fno-asynchronous-unwind-tables -DCH32V20x_D6
@@ -35,8 +39,9 @@ cat > "$WORK/probe.c" <<'EOF'
 #include "ch32v20x.h"
 #include "ch32v20x_gpio.h"
 #include "ch32v20x_rcc.h"
+#include <string.h>
 int main(void) {
-  GPIO_InitTypeDef gpio = {0};
+  char marker[12];\n  strcpy(marker, "CH32V203");\n  volatile size_t markerLength = strlen(marker);\n  (void)markerLength;\n  GPIO_InitTypeDef gpio = {0};
   RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
   gpio.GPIO_Pin = GPIO_Pin_8;
   gpio.GPIO_Speed = GPIO_Speed_50MHz;
@@ -55,6 +60,7 @@ for src in "${SOURCES[@]}" "$SDK"/peripheral/*.c; do
 done
 "$CLANG" "${COMMON[@]}" -nostdlib -fuse-ld=lld "--ld-path=$LLD" \
   -Wl,-T,"$SDK/linker/ch32v203k8t6.ld" -Wl,--gc-sections -Wl,--build-id=none \
+  -L"$RUNTIME_LIB" -Wl,--start-group -lc -lm -lnosys -lgcc -Wl,--end-group \
   "${OBJECTS[@]}" -o "$WORK/probe.elf"
 "$TC/bin/llvm-readelf" --file-header "$WORK/probe.elf" > "$WORK/elf-header.txt"
 "$TC/bin/llvm-objcopy" -O ihex "$WORK/probe.elf" "$WORK/probe.hex"
@@ -65,4 +71,4 @@ test -s "$WORK/probe.hex"
 test -s "$WORK/probe.bin"
 SIZE="$(stat -c %s "$WORK/probe.bin")"
 (( SIZE <= 64 * 1024 ))
-echo "PASS: CH32V203K8T6 SDK sources compiled and linked as RV32IMAC/ILP32."
+echo "PASS: CH32V203K8T6 SDK and newlib runtime compiled/linked as RV32IMAC/ILP32."
