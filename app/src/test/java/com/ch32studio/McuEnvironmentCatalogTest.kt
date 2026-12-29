@@ -25,7 +25,7 @@ class McuEnvironmentCatalogTest {
         assertEquals(listOf("-mcmodel=medany"), resolved.target.compilerExtraFlags)
         assertFalse(resolved.target.buildEnabled)
         assertFalse(resolved.target.programmingEnabled)
-        assertEquals(null, resolved.target.programmerBackendId)
+        assertEquals("WCH_LINK_E_CH32V20X", resolved.target.programmerBackendId)
     }
 
     @Test
