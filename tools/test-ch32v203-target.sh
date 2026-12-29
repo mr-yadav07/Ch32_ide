@@ -3,21 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SDK="$ROOT/toolchain/ch32v203"
 WORK="$ROOT/build/ch32v203-target-probe"
-VERSION="23.1.7-1"
-ARCHIVE="$ROOT/build/ch32rv-toolchain-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-URL="https://github.com/ch32-riscv-ug/ch32rv-toolchain/releases/download/v${VERSION}/$(basename "$ARCHIVE")"
-SHA256="f437946644a1a18ce661f00bfd748f9c1744b3fc86e356401bc1f0c9a7d301b1"
-mkdir -p "$WORK"
-if [[ ! -f "$ARCHIVE" ]]; then
-  curl --fail --location --retry 3 "$URL" -o "$ARCHIVE"
-fi
-echo "$SHA256  $ARCHIVE" | sha256sum --check --status
-REF="$WORK/reference"
-mkdir -p "$REF"
-if [[ ! -x "$REF/ch32rv-toolchain/bin/clang" ]]; then
-  tar -xzf "$ARCHIVE" -C "$REF"
-fi
-TC="$REF/ch32rv-toolchain"
+TC="$ROOT/build/android-ch32-toolchain/linux-reference/ch32rv-toolchain"
 CLANG="$TC/bin/clang"
 LLD="$TC/bin/ld.lld"
 RUNTIME="$ROOT/app/src/main/assets/toolchain/lib/clang-runtimes/rv32imac/ilp32"
