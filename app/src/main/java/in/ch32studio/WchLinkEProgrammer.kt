@@ -90,6 +90,75 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         }
     }
 
+
+    data class DebugRegister(val name: String, val value: Long)
+
+    data class DebugSnapshot(
+        val halted: Boolean,
+        val pc: Long,
+        val dcsr: Long,
+        val registers: List<DebugRegister>,
+        val csrs: List<DebugRegister>,
+        val memoryAddress: Long? = null,
+        val memoryValue: Long? = null
+    )
+
+    data class DebugOutcome(
+        val success: Boolean,
+        val message: String,
+        val snapshot: DebugSnapshot? = null
+    )
+
+    /**
+     * Uses WCH-LinkE's RV-mode DMI channel over USB; the probe talks to the
+     * CH32V003 through its single-wire PD1/SWIO pin. No UART wires are used.
+     */
+    fun debugInspect(device: UsbDevice): DebugOutcome = runDebug(device) { session ->
+        session.ensureHalted()
+        session.snapshot()
+    }
+
+    fun debugHalt(device: UsbDevice): DebugOutcome = runDebug(device) { session ->
+        session.ensureHalted()
+        session.snapshot()
+    }
+
+    fun debugResume(device: UsbDevice): DebugOutcome = runDebug(device) { session ->
+        session.resumeCore()
+        session.snapshot()
+    }
+
+    fun debugStep(device: UsbDevice): DebugOutcome = runDebug(device) { session ->
+        session.singleStep()
+        session.snapshot()
+    }
+
+    fun debugReadMemory(device: UsbDevice, address: Long): DebugOutcome {
+        if (address !in 0L..0xffffffffL || address % 4L != 0L) {
+            return DebugOutcome(false, "Memory address must be a 4-byte-aligned 32-bit address.")
+        }
+        return runDebug(device) { session ->
+            session.ensureHalted()
+            val snapshot = session.snapshot()
+            val value = session.readMemory32(address.toInt()).toLong() and 0xffffffffL
+            snapshot.copy(memoryAddress = address, memoryValue = value)
+        }
+    }
+
+    private fun runDebug(
+        device: UsbDevice,
+        operation: (LinkSession) -> DebugSnapshot
+    ): DebugOutcome = try {
+        openSession(device).use { session ->
+            val target = session.identifyTarget()
+            require(isF4P6(target.chipId)) { "Debugger currently supports only CH32V003F4P6." }
+            val snapshot = operation(session)
+            DebugOutcome(true, if (snapshot.halted) "Debugger connected • CPU halted" else "Debugger connected • CPU running", snapshot)
+        }
+    } catch (error: Exception) {
+        DebugOutcome(false, "PD1 debugger error: ${error.message ?: error.javaClass.simpleName}")
+    }
+
     private fun openSession(device: UsbDevice): LinkSession {
         require(device.vendorId == VID_WCH && device.productId == PID_WCH_LINK_E_RV) {
             "Unsupported USB mode. WCH-LinkE must be in RISC-V mode (VID 1A86, PID 8010)."
@@ -160,6 +229,148 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
             }
             val serial = runCatching { device.serialNumber }.getOrNull()
             return TargetIdentity("$major.$minor", variant, chipId, "CH32V003F4P6", serial, device.deviceId)
+        }
+
+
+        private fun dmiTransaction(address: Int, value: Long = 0L, operation: Int): Pair<Long, Int> {
+            require(address in 0..0x7f && operation in 0..2)
+            val payload = byteArrayOf(address.toByte()) +
+                u32be(value.toInt()) + byteArrayOf(operation.toByte())
+            val response = command(0x08, payload)
+            require(response.size == 6) { "Malformed DMI response (expected 6 bytes)." }
+            val returnedAddress = response[0].u()
+            val returnedValue = ((response[1].u().toLong() shl 24) or
+                (response[2].u().toLong() shl 16) or
+                (response[3].u().toLong() shl 8) or response[4].u().toLong())
+            val status = response[5].u()
+            if (status == 0x02) error("DMI operation failed at register 0x${address.toString(16)}.")
+            return returnedValue to status
+        }
+
+        private fun dmiRead(address: Int): Long {
+            repeat(101) {
+                val (value, status) = dmiTransaction(address, operation = 1)
+                if (status == 0) return value
+                if (status != 3) error("DMI read failed at register 0x${address.toString(16)} (status $status).")
+                Thread.sleep(10)
+            }
+            error("DMI read timed out at register 0x${address.toString(16)}.")
+        }
+
+        private fun dmiWrite(address: Int, value: Long) {
+            val (_, status) = dmiTransaction(address, value, 2)
+            require(status == 0) { "DMI write failed at register 0x${address.toString(16)} (status $status)." }
+        }
+
+        private fun clearAbstractError() {
+            dmiWrite(DM_ABSTRACTCS, 0x700)
+        }
+
+        private fun checkAbstractCommand() {
+            repeat(100) {
+                val status = dmiRead(DM_ABSTRACTCS)
+                if ((status and (1L shl 12)) == 0L) {
+                    val error = ((status ushr 8) and 7L).toInt()
+                    if (error != 0) {
+                        dmiWrite(DM_ABSTRACTCS, 0x700)
+                        error("RISC-V abstract command failed (cmderr=$error).")
+                    }
+                    return
+                }
+                Thread.sleep(2)
+            }
+            error("RISC-V abstract command timed out.")
+        }
+
+        private fun readRegister(regno: Int): Long {
+            clearAbstractError()
+            dmiWrite(DM_DATA0, 0)
+            dmiWrite(DM_COMMAND, 0x00220000L or (regno.toLong() and 0xffff))
+            checkAbstractCommand()
+            return dmiRead(DM_DATA0)
+        }
+
+        private fun writeRegister(regno: Int, value: Long) {
+            clearAbstractError()
+            dmiWrite(DM_DATA0, value)
+            dmiWrite(DM_COMMAND, 0x00230000L or (regno.toLong() and 0xffff))
+            checkAbstractCommand()
+        }
+
+        fun ensureHalted() {
+            dmiWrite(DM_CONTROL, 0x80000001L)
+            repeat(100) {
+                val status = dmiRead(DM_STATUS)
+                if ((status and (1L shl 9)) != 0L && (status and (1L shl 8)) != 0L) {
+                    dmiWrite(DM_CONTROL, 0x00000001L)
+                    return
+                }
+                Thread.sleep(10)
+            }
+            error("CH32V003 did not enter debug halt. Check PD1/SWIO, GND and target power.")
+        }
+
+        fun resumeCore() {
+            // Clear a previous single-step request before normal execution.
+            val dcsr = readRegister(CSR_DCSR)
+            writeRegister(CSR_DCSR, dcsr and (1L shl 2).inv())
+            dmiWrite(DM_CONTROL, 0x20000001L) // acknowledge havereset
+            dmiWrite(DM_CONTROL, 0x40000001L) // resume request
+            repeat(100) {
+                val status = dmiRead(DM_STATUS)
+                if ((status and (1L shl 11)) != 0L && (status and (1L shl 10)) != 0L) return
+                Thread.sleep(5)
+            }
+            error("CH32V003 did not acknowledge resume.")
+        }
+
+        fun singleStep() {
+            ensureHalted()
+            val dcsr = readRegister(CSR_DCSR)
+            writeRegister(CSR_DCSR, dcsr or (1L shl 2))
+            dmiWrite(DM_CONTROL, 0x20000001L)
+            dmiWrite(DM_CONTROL, 0x40000001L)
+            repeat(100) {
+                val status = dmiRead(DM_STATUS)
+                if ((status and (1L shl 9)) != 0L && (status and (1L shl 8)) != 0L) {
+                    dmiWrite(DM_CONTROL, 0x00000001L)
+                    return
+                }
+                Thread.sleep(2)
+            }
+            error("Single-step did not return the CPU to debug halt.")
+        }
+
+        fun snapshot(): DebugSnapshot {
+            val status = dmiRead(DM_STATUS)
+            val halted = (status and (1L shl 9)) != 0L && (status and (1L shl 8)) != 0L
+            val pc = readRegister(CSR_DPC)
+            val dcsr = readRegister(CSR_DCSR)
+            val names = listOf("zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2",
+                "s0/fp", "s1", "a0", "a1", "a2", "a3", "a4", "a5")
+            val registers = names.mapIndexed { index, name ->
+                DebugRegister("x$index ($name)", readRegister(0x1000 + index))
+            }
+            val csrs = listOf(
+                "mstatus" to 0x300, "mtvec" to 0x305, "mscratch" to 0x340,
+                "mepc" to 0x341, "mcause" to 0x342, "mtval" to 0x343,
+                "dpc" to CSR_DPC, "dcsr" to CSR_DCSR
+            ).map { (name, regno) -> DebugRegister(name, readRegister(regno)) }
+            return DebugSnapshot(halted, pc, dcsr, registers, csrs)
+        }
+
+        fun readMemory32(address: Int): Long {
+            ensureHalted()
+            dmiWrite(DM_PROGBUF0, 0x0002a303L) // lw x6,0(x5)
+            dmiWrite(DM_PROGBUF1, 0x00100073L) // ebreak
+            dmiWrite(DM_DATA0, address.toLong() and 0xffffffffL)
+            clearAbstractError()
+            dmiWrite(DM_COMMAND, 0x00271005L) // x5 <- data0; execute progbuf
+            checkAbstractCommand()
+            clearAbstractError()
+            dmiWrite(DM_COMMAND, 0x00221006L) // data0 <- x6
+            checkAbstractCommand()
+            return dmiRead(DM_DATA0)
         }
 
         fun flashAndVerify(firmware: ByteArray) {
@@ -310,6 +521,15 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         private const val EP_DATA_OUT = 0x02
         private const val EP_DATA_IN = 0x82
         private const val USB_TIMEOUT_MS = 5000
+        private const val DM_DATA0 = 0x04
+        private const val DM_CONTROL = 0x10
+        private const val DM_STATUS = 0x11
+        private const val DM_ABSTRACTCS = 0x16
+        private const val DM_COMMAND = 0x17
+        private const val DM_PROGBUF0 = 0x20
+        private const val DM_PROGBUF1 = 0x21
+        private const val CSR_DCSR = 0x7b0
+        private const val CSR_DPC = 0x7b1
         private const val FLASH_BASE = 0x08000000
         private const val FLASH_SIZE = 16 * 1024
         private const val DATA_PACKET_SIZE = 64
