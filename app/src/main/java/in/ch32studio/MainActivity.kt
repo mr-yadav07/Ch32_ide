@@ -486,15 +486,22 @@ private fun CH32StudioApp() {
 
 
 
+    DisposableEffect(programmer) {
+        onDispose { programmer.disconnectDebugger() }
+    }
+
     DisposableEffect(usb) {
         val observer = usb.registerUsbChangeListener { changedDevice, attached ->
             scope.launch {
                 devices = withContext(Dispatchers.IO) { usb.devices() }
-                if (!attached && changedDevice?.deviceId == identifiedDevice?.deviceId) {
-                    identifiedDevice = null
-                    identifiedTarget = null
+                if (!attached) {
+                    withContext(Dispatchers.IO) { programmer.disconnectDebugger() }
                     debugSnapshot = null
-                    debugStatus = "Programmer disconnected"
+                    debugStatus = "USB device disconnected"
+                    if (changedDevice?.deviceId == identifiedDevice?.deviceId) {
+                        identifiedDevice = null
+                        identifiedTarget = null
+                    }
                 }
                 if (attached && changedDevice?.vendorId == 0x1a86 && changedDevice.productId == 0x8010) {
                     debugStatus = "WCH-LinkE detected • ready for USB access"
