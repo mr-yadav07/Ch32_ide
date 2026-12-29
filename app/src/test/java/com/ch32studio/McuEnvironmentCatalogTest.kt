@@ -23,8 +23,8 @@ class McuEnvironmentCatalogTest {
         assertTrue(resolved.resources.any { it.id == "rv32imac-ilp32-newlib-runtime" })
         assertEquals(listOf("c", "m", "nosys", "gcc"), resolved.target.runtimeLibraries)
         assertEquals(listOf("-mcmodel=medany"), resolved.target.compilerExtraFlags)
-        assertFalse(resolved.target.buildEnabled)
-        assertFalse(resolved.target.programmingEnabled)
+        assertTrue(resolved.target.buildEnabled)
+        assertTrue(resolved.target.programmingEnabled)
         assertEquals("WCH_LINK_E_CH32V20X", resolved.target.programmerBackendId)
     }
 
@@ -127,8 +127,8 @@ class McuEnvironmentCatalogTest {
         }
         assertEquals(listOf("CH32V004"), requireNotNull(McuEnvironmentCatalog.find("CH32V004F6P1")).compilerDefines)
         assertEquals(listOf("CH32V007_M007"), requireNotNull(McuEnvironmentCatalog.find("CH32M007G8R6")).compilerDefines)
-        assertEquals(32, McuEnvironmentCatalog.targets().count { it.buildEnabled })
-        assertEquals(1, McuEnvironmentCatalog.targets().count { it.programmingEnabled })
+        assertEquals(33, McuEnvironmentCatalog.targets().count { it.buildEnabled })
+        assertEquals(2, McuEnvironmentCatalog.targets().count { it.programmingEnabled })
     }
 
     @Test
