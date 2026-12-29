@@ -56,10 +56,13 @@ done
 "$TC/bin/llvm-readelf" --file-header "$WORK/probe.elf" > "$WORK/elf-header.txt"
 "$TC/bin/llvm-objcopy" -O ihex "$WORK/probe.elf" "$WORK/probe.hex"
 "$TC/bin/llvm-objcopy" -O binary "$WORK/probe.elf" "$WORK/probe.bin"
-grep -q "RISC-V" "$WORK/elf-header.txt"
-grep -q "RVC" "$WORK/elf-header.txt"
-test -s "$WORK/probe.hex"
-test -s "$WORK/probe.bin"
+echo "CH32V203 ELF header:"
+cat "$WORK/elf-header.txt"
+grep -q "RISC-V" "$WORK/elf-header.txt" || { echo "FAIL: ELF is not identified as RISC-V."; exit 1; }
+grep -q "RVC" "$WORK/elf-header.txt" || { echo "FAIL: ELF header does not advertise compressed RVC instructions."; exit 1; }
+test -s "$WORK/probe.hex" || { echo "FAIL: Intel HEX output is missing."; exit 1; }
+test -s "$WORK/probe.bin" || { echo "FAIL: binary output is missing."; exit 1; }
 SIZE="$(stat -c %s "$WORK/probe.bin")"
-(( SIZE <= 64 * 1024 ))
+echo "CH32V203 binary size: $SIZE bytes"
+(( SIZE <= 64 * 1024 )) || { echo "FAIL: firmware exceeds 64 KiB Flash."; exit 1; }
 echo "PASS: CH32V203K8T6 SDK and newlib runtime compiled/linked as RV32IMAC/ILP32."
