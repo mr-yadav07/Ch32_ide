@@ -68,7 +68,8 @@ data class McuEnvironmentDescriptor(
     val programmerBackendId: String?,
     val resourcePackageIds: List<String>,
     /** Extra SDK include roots, relative to sdkRoot (e.g. system and USER headers). */
-    val additionalIncludeDirectories: List<String> = emptyList()
+    val additionalIncludeDirectories: List<String> = emptyList(),
+    val compilerExtraFlags: List<String> = emptyList()
 )
 
 data class ResolvedMcuEnvironment(
@@ -132,6 +133,14 @@ object McuEnvironmentCatalog {
             kind = McuResourceKind.STARTUP,
             installPath = "sdk/ch32v003/startup",
             sourcePath = "toolchain/sdk/ch32v003/startup",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "rv32imac-ilp32-newlib-runtime",
+            kind = McuResourceKind.ABI_RUNTIME,
+            installPath = "lib/clang-runtimes/rv32imac/ilp32",
+            sourcePath = "toolchain/lib/clang-runtimes/rv32imac/ilp32",
             integrityManifest = "toolchain/SHA256SUMS",
             requiredForBuild = true
         ),
@@ -294,7 +303,7 @@ object McuEnvironmentCatalog {
             compilerDefines = emptyList(),
             expectedElfFlags = "RVC",
             runtimeMultilib = "rv32imac/ilp32",
-            runtimeLibraries = emptyList(),
+            runtimeLibraries = listOf("c", "m", "nosys", "gcc"),
             sdkRoot = "sdk/ch32v203",
             includeDirectory = "include",
             deviceHeader = "ch32v20x.h",
@@ -320,8 +329,9 @@ object McuEnvironmentCatalog {
             buildEnabled = false,
             programmingEnabled = false,
             programmerBackendId = null,
-            resourcePackageIds = listOf("wch-ch32v203-sdk"),
-            additionalIncludeDirectories = listOf("core", "debug", "user")
+            resourcePackageIds = listOf("rv32imac-ilp32-newlib-runtime", "wch-ch32v203-sdk"),
+            additionalIncludeDirectories = listOf("core", "debug", "user"),
+            compilerExtraFlags = listOf("-mcmodel=medany")
         ),
         // CH32V002 — 16 KiB Flash / 4 KiB SRAM
         v003VariantTarget("CH32V003A4M6"),
