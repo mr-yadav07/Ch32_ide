@@ -139,6 +139,30 @@ class UsbProbeRepository(context: Context) {
         return AutoCloseable { unregisterReceiverSafely(receiver) }
     }
 
+
+    /** Listen for USB plug/unplug events while the app process is alive. */
+    fun registerUsbChangeListener(onChanged: (UsbDevice?, Boolean) -> Unit): AutoCloseable {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val attached = intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED
+                if (!attached && intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+                val changed = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                onChanged(changed, attached)
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.registerReceiver(receiver, filter)
+        }
+        return AutoCloseable { unregisterReceiverSafely(receiver) }
+    }
+
     private fun unregisterReceiverSafely(receiver: BroadcastReceiver) {
         try {
             appContext.unregisterReceiver(receiver)
