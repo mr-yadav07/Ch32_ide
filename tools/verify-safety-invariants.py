@@ -255,12 +255,12 @@ assert "workflow_dispatch:" in toolchain_workflow, (
     "Compiler-enabled APK workflow must remain manually dispatchable."
 )
 assert "detect-toolchain-changes:" in toolchain_workflow
-assert "git diff --name-only HEAD^ HEAD" in toolchain_workflow
+assert "Confirm compiler-affecting workflow trigger" in toolchain_workflow and 'echo "run=true"' in toolchain_workflow
 assert "needs: detect-toolchain-changes" in toolchain_workflow
 assert "cancel-in-progress: false" in toolchain_workflow
 assert ":app:assembleRelease" in toolchain_workflow
 assert "app-release-unsigned.apk" in toolchain_workflow
 
 print("PASS: CH32 Studio safety and build-integrity source invariants.")
-print("PASS: all 32 registered CH32 targets are build-enabled; only CH32V003F4P6 is programmer-enabled.")
+print("PASS: 32 validated CH32 targets remain build-enabled; CH32V203K8T6 is separately gated.")
 print("NOTE: these are static guardrails, not a substitute for Kotlin tests or physical hardware validation.")
