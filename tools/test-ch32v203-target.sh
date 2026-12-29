@@ -41,7 +41,11 @@ cat > "$WORK/probe.c" <<'EOF'
 #include "ch32v20x_rcc.h"
 #include <string.h>
 int main(void) {
-  char marker[12];\n  strcpy(marker, "CH32V203");\n  volatile size_t markerLength = strlen(marker);\n  (void)markerLength;\n  GPIO_InitTypeDef gpio = {0};
+  char marker[12];
+  strcpy(marker, "CH32V203");
+  volatile size_t markerLength = strlen(marker);
+  (void)markerLength;
+  GPIO_InitTypeDef gpio = {0};
   RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
   gpio.GPIO_Pin = GPIO_Pin_8;
   gpio.GPIO_Speed = GPIO_Speed_50MHz;
