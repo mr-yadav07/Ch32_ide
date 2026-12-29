@@ -454,11 +454,11 @@ class ToolchainRunner(context: Context) {
                 "-Wl,--build-id=none",
                 "-Wl,-Map,${map.absolutePath}"
             ) + buildConfig.linkerFlags + objectFiles.map { it.absolutePath } +
-                staticArchives.map { it.absolutePath } + listOf(
-                *environment.target.runtimeLibraries.map { "-l$it" }.toTypedArray(),
-                "-o",
-                elf.absolutePath
-            )
+                staticArchives.map { it.absolutePath } +
+                runtimeLinkArgs(environment.target.runtimeLibraries) + listOf(
+                    "-o",
+                    elf.absolutePath
+                )
             publish("[Build] Linking firmware...\n")
             val link = runStage(
                 "Link",
