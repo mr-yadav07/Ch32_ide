@@ -258,8 +258,11 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         }
 
         private fun dmiWrite(address: Int, value: Long) {
+            // The WCH host protocol returns the prior DMI operation status for
+            // writes; upstream wlink intentionally does not treat BUSY as a
+            // completed write failure. Abstractcs is checked after commands.
             val (_, status) = dmiTransaction(address, value, 2)
-            require(status == 0) { "DMI write failed at register 0x${address.toString(16)} (status $status)." }
+            require(status != 2) { "DMI write failed at register 0x${address.toString(16)}." }
         }
 
         private fun clearAbstractError() {
@@ -344,6 +347,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         fun snapshot(): DebugSnapshot {
             val status = dmiRead(DM_STATUS)
             val halted = (status and (1L shl 9)) != 0L && (status and (1L shl 8)) != 0L
+            if (!halted) return DebugSnapshot(false, 0L, 0L, emptyList(), emptyList())
             val pc = readRegister(CSR_DPC)
             val dcsr = readRegister(CSR_DCSR)
             val names = listOf("zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2",
