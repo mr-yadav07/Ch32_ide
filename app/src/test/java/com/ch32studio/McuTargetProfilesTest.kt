@@ -10,15 +10,15 @@ import org.junit.Test
 class McuTargetProfilesTest {
     @Test
     fun registeredTargetsExposeOnlyValidatedBuildAndProgramProfiles() {
-        assertEquals(32, McuTargetProfiles.supported.size)
+        assertEquals(33, McuTargetProfiles.supported.size)
         assertEquals(33, McuTargetProfiles.all.size)
-        assertEquals(1, McuTargetProfiles.all.count { it.programmerSupported })
+        assertEquals(2, McuTargetProfiles.all.count { it.programmerSupported })
         assertTrue(McuTargetProfiles.isBuildSupported(McuTargetProfiles.CH32V003F4P6))
         assertTrue(McuTargetProfiles.isBuildSupported("CH32V004F6P1"))
         assertFalse(McuTargetProfiles.isBuildSupported("CH32V004"))
         assertFalse(McuTargetProfiles.isBuildSupported("CH32V203C8T6"))
         assertTrue(McuTargetProfiles.isRegistered(McuTargetProfiles.CH32V203K8T6))
-        assertFalse(McuTargetProfiles.isBuildSupported(McuTargetProfiles.CH32V203K8T6))
+        assertTrue(McuTargetProfiles.isBuildSupported(McuTargetProfiles.CH32V203K8T6))
     }
 
     @Test
@@ -40,7 +40,7 @@ class McuTargetProfilesTest {
     }
 
     @Test
-    fun ch32v203K8T6ProfileIsSelectableWithCorrectMemoryAndAbiButGated() {
+    fun ch32v203K8T6ProfileIsSelectableWithCorrectMemoryAbiAndBuildProgrammingEnabled() {
         val profile = requireNotNull(McuTargetProfiles.find(McuTargetProfiles.CH32V203K8T6))
         assertEquals("RV32IMAC", profile.architecture)
         assertEquals("ILP32", profile.abi)
@@ -48,8 +48,8 @@ class McuTargetProfilesTest {
         assertEquals(64L * 1024L, profile.flashBytes)
         assertEquals(20L * 1024L, profile.ramBytes)
         assertEquals(0x08000000L, profile.flashBase)
-        assertFalse(profile.buildSupported)
-        assertFalse(profile.programmerSupported)
+        assertTrue(profile.buildSupported)
+        assertTrue(profile.programmerSupported)
     }
 
     @Test
