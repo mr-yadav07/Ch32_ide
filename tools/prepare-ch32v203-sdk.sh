@@ -9,7 +9,7 @@ test -s "$SRC/User/system_ch32v20x.c"
 rm -rf "$DEST"
 mkdir -p "$DEST"/{include,core,debug,user,system,peripheral,startup,linker}
 cp -a "$SRC/CH32V_firmware_library/Peripheral/inc/." "$DEST/include/"
-cp -a "$SRC/CH32V_firmware_library/Core/." "$DEST/core/"
+cp -a "$SRC/CH32V_firmware_library/Core/." "$DEST/core/"\ncp -a "$SRC/CH32V_firmware_library/Debug/." "$DEST/debug/"\ncp -a "$SRC/User/." "$DEST/user/"
 cp -a "$SRC/CH32V_firmware_library/Debug/." "$DEST/debug/"
 cp -a "$SRC/User/." "$DEST/user/"
 cp "$SRC/User/system_ch32v20x.c" "$DEST/system/"
