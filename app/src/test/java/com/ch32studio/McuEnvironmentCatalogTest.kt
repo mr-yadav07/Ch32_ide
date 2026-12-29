@@ -8,6 +8,24 @@ import org.junit.Test
 
 class McuEnvironmentCatalogTest {
     @Test
+    fun ch32v203K8T6UsesDedicatedRv32imacEnvironmentAndSdk() {
+        val resolved = requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V203K8T6))
+        assertEquals("RV32IMAC", resolved.target.architecture)
+        assertEquals("rv32imac_zicsr", resolved.target.march)
+        assertEquals("ilp32", resolved.target.mabi)
+        assertEquals("ch32v20x.h", resolved.target.deviceHeader)
+        assertEquals(64L * 1024L, resolved.target.flashBytes)
+        assertEquals(20L * 1024L, resolved.target.ramBytes)
+        assertEquals(0x08000000L, resolved.target.flashBase)
+        assertEquals("startup/startup_ch32v20x_D6.S", resolved.target.startupSource)
+        assertEquals("linker/ch32v203k8t6.ld", resolved.target.linkerScript)
+        assertTrue(resolved.resources.any { it.id == "wch-ch32v203-sdk" })
+        assertFalse(resolved.target.buildEnabled)
+        assertFalse(resolved.target.programmingEnabled)
+        assertEquals(null, resolved.target.programmerBackendId)
+    }
+
+    @Test
     fun ch32v003ResolvesSharedAndTargetSpecificResources() {
         val resolved = requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V003F4P6))
         assertEquals("RISC-V", resolved.target.elfMachine)
