@@ -418,13 +418,12 @@ private fun CH32StudioApp() {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val identified = programmer.identify(device)
+                    val targetId = store.targetId(projectSnapshot)
+                    val identified = programmer.identify(device, targetId)
                     if (!identified.success || identified.target == null) {
                         return@withContext identified to null
                     }
                     val config = store.buildConfiguration(projectSnapshot)
-                    val targetId = store.targetId(projectSnapshot)
-                    require(targetId == McuTargetProfiles.CH32V003F4P6) { "Automatic flashing is currently validated only for CH32V003F4P6." }
                     val verification = toolchain.verifyBuiltFirmware(
                         projectSnapshot, store.projectDirectory(projectSnapshot),
                         libraryManager.installedRootsForTarget(targetId, config.libraryVersions),
@@ -1435,7 +1434,7 @@ private fun CH32StudioApp() {
                         identifiedDevice = null
                         scope.launch {
                             try {
-                                val result = withContext(Dispatchers.IO) { programmer.identify(device) }
+                                val result = withContext(Dispatchers.IO) { programmer.identify(device, store.targetId(projectName)) }
                                 if (result.success && result.target != null) {
                                     identifiedTarget = result.target
                                     identifiedDevice = device
