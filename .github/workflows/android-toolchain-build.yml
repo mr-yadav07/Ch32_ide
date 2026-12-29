@@ -13,6 +13,8 @@ on:
       - 'tools/build-android-ch32-toolchain.sh'
       - 'tools/prepare-ch32v203-sdk.sh'
       - 'tools/test-ch32v203-target.sh'
+      - 'tools/prepare-ch32v203-sdk.sh'
+      - 'tools/test-ch32v203-target.sh'
       - 'tools/build-android-host-probe.sh'
       - 'tools/verify-safety-invariants.py'
       - 'tools/test-ch32rv-toolchain.sh'
