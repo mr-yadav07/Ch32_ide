@@ -26,7 +26,6 @@ concurrency:
 
 jobs:
   debug-apk:
-    if: github.event_name != 'pull_request' || github.head_ref != 'feature/fresh-ui'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
