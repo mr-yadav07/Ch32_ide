@@ -142,6 +142,10 @@ assert v203 is not None and field(v203, "buildEnabled") == "false" and field(v20
 assert field(v203, "programmerBackendId") == '"WCH_LINK_E_CH32V20X"', (
     "CH32V203K8T6 must declare its separate WCH-LinkE RVSWD backend."
 )
+v20x_loader = re.search(r'V20X_FLASH_LOADER_HEX\s*=\s*\n\s*"([0-9a-f]+)"', programmer)
+assert v20x_loader is not None and len(v20x_loader.group(1)) == 892, (
+    "The CH32V20X WCH-Link flash loader must remain the complete 446-byte payload."
+)
 assert "readProtect" in programmer, (
     "Programmer protection preflight is missing."
 )
