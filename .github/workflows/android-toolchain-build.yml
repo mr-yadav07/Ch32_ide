@@ -163,14 +163,64 @@ jobs:
           for data in toolchain/CH32_STUDIO_TOOLCHAIN.txt toolchain/SHA256SUMS toolchain/lib/clang-runtimes/multilib.yaml toolchain/lib/clang-runtimes/common/include/stdint.h toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libc.a toolchain/lib/clang-runtimes/rv32ec/ilp32e/lib/libclang_rt.builtins.a toolchain/lib/clang/23/include/stddef.h toolchain/sdk/ch32v003/include/ch32v00x.h toolchain/sdk/ch32v003/startup/startup_ch32v00x.S; do
             unzip -l "$APK" | grep -F "assets/$data"
           done
+      - name: Prepare and validate release keystore
+        id: release-signing
+        shell: bash
+        env:
+          CH32_RELEASE_KEYSTORE_BASE64: ${{ secrets.CH32_RELEASE_KEYSTORE_BASE64 }}
+          CH32_RELEASE_STORE_PASSWORD: ${{ secrets.CH32_RELEASE_STORE_PASSWORD }}
+          CH32_RELEASE_KEY_ALIAS: ${{ secrets.CH32_RELEASE_KEY_ALIAS }}
+          CH32_RELEASE_KEY_PASSWORD: ${{ secrets.CH32_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          values=( "${CH32_RELEASE_KEYSTORE_BASE64:-}" "${CH32_RELEASE_STORE_PASSWORD:-}" "${CH32_RELEASE_KEY_ALIAS:-}" "${CH32_RELEASE_KEY_PASSWORD:-}" )
+          present=0
+          for value in "${values[@]}"; do
+            [[ -n "$value" ]] && ((present+=1))
+          done
+          if [[ "$present" -eq 0 ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No release signing secrets configured; building an unsigned release APK."
+            exit 0
+          fi
+          if [[ "$present" -ne 4 ]]; then
+            echo "Release signing secrets are incomplete. Configure all four CH32_RELEASE_* secrets."
+            exit 1
+          fi
+          KEYSTORE="$RUNNER_TEMP/ch32-studio-release.jks"
+          printf '%s' "$CH32_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$CH32_RELEASE_STORE_PASSWORD" -alias "$CH32_RELEASE_KEY_ALIAS" >/dev/null
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "Release keystore validated."
+
+      - name: Build signed release APK with integrated compiler
+        if: steps.release-signing.outputs.enabled == 'true'
+        env:
+          CH32_RELEASE_STORE_FILE: ${{ runner.temp }}/ch32-studio-release.jks
+          CH32_RELEASE_STORE_PASSWORD: ${{ secrets.CH32_RELEASE_STORE_PASSWORD }}
+          CH32_RELEASE_KEY_ALIAS: ${{ secrets.CH32_RELEASE_KEY_ALIAS }}
+          CH32_RELEASE_KEY_PASSWORD: ${{ secrets.CH32_RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
       - name: Build unsigned release APK with integrated compiler
+        if: steps.release-signing.outputs.enabled != 'true'
         run: gradle --no-daemon :app:assembleRelease
       - name: Verify complete compiler, native utilities, runtime and SDK are in the release APK
         shell: bash
         run: |
           set -euo pipefail
-          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          if [[ "${{ steps.release-signing.outputs.enabled }}" == "true" ]]; then
+            APK=app/build/outputs/apk/release/app-release.apk
+          else
+            APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          fi
           test -s "$APK"
+          if [[ "${{ steps.release-signing.outputs.enabled }}" == "true" ]]; then
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)"
+            test -x "$APKSIGNER"
+            "$APKSIGNER" verify --verbose --print-certs "$APK"
+          fi
           for tool in libch32-host-probe.so libch32clang.so libch32ldlld.so libch32ldwrapper.so libch32objcopy.so libch32size.so libch32readelf.so libch32ar.so libch32ranlib.so; do
             unzip -l "$APK" | grep -F "lib/arm64-v8a/$tool"
           done
