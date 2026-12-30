@@ -127,7 +127,7 @@ assert "cancellationStopsAnActiveBuildUntilTheNextBuildResetsTheToken" in read("
 assert "generateTargetLinkerScript(template.readText(), environment.target)" in runner
 assert "LENGTH = ${flashKiB}K" in linker_generation and "LENGTH = ${ramKiB}K" in linker_generation
 assert "compilerDefines.singleOrNull()" in linker_generation
-assert "generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
+assert "generatesMemoryAndDeviceSpecificScriptsForEveryTemplateBasedTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
 
 assert "0x00300500L" in programmer and "fun isV003F4P6" in programmer, (
     "CH32V003F4P6 identity must retain its exact chip-ID mask."
