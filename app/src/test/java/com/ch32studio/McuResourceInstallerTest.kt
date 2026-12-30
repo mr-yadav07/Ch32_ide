@@ -108,6 +108,38 @@ class McuResourceInstallerTest {
         expectFailure { validateMcuResourceContentLength(8L * 1024L * 1024L + 1L) }
     }
 
+    @Test
+    fun ch32v203IncludeRootsAreValidatedAsDirectoriesNotFiles() {
+        val root = Files.createTempDirectory("ch32-v203-target-resources").toFile()
+        try {
+            val target = requireNotNull(McuEnvironmentCatalog.find("CH32V203K8T6"))
+            val sdk = File(root, target.sdkRoot)
+            val requiredFiles = listOf(
+                File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
+                File(sdk, target.startupSource),
+                File(sdk, target.linkerScript)
+            ) + target.systemSources.map { File(sdk, it) } +
+                target.peripheralSources.map { File(sdk, it) }
+            requiredFiles.forEach { file ->
+                assertTrue("Could not create ${file.path}", file.parentFile?.mkdirs() == true || file.parentFile?.isDirectory == true)
+                file.writeText("// test fixture")
+            }
+            target.additionalIncludeDirectories.forEach { directory ->
+                assertTrue(File(sdk, directory).mkdirs() || File(sdk, directory).isDirectory)
+            }
+
+            assertTrue(hasRequiredMcuTargetResources(sdk, target))
+            val missingInclude = File(sdk, target.additionalIncludeDirectories.first())
+            missingInclude.deleteRecursively()
+            assertFalse(hasRequiredMcuTargetResources(sdk, target))
+            assertTrue(missingInclude.mkdirs())
+            requiredFiles.first().delete()
+            assertFalse(hasRequiredMcuTargetResources(sdk, target))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun expectFailure(block: () -> Unit) {
         try {
             block()
