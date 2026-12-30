@@ -31,6 +31,23 @@ internal fun buildInputsChanged(
     after: BuildInputFingerprint
 ): Boolean = before != after
 
+/** Validate SDK source files and include roots according to their actual filesystem types. */
+internal fun hasRequiredMcuTargetResources(
+    sdkRoot: File,
+    target: McuEnvironmentDescriptor
+): Boolean {
+    val requiredFiles = listOf(
+        File(sdkRoot, "${target.includeDirectory}/${target.deviceHeader}"),
+        File(sdkRoot, target.startupSource),
+        File(sdkRoot, target.linkerScript)
+    ) + target.systemSources.map { File(sdkRoot, it) } +
+        target.peripheralSources.map { File(sdkRoot, it) }
+    val includeDirectoriesPresent = target.additionalIncludeDirectories.all {
+        File(sdkRoot, it).isDirectory
+    }
+    return requiredFiles.all { it.isFile } && includeDirectoriesPresent
+}
+
 /**
  * CH32 Studio toolchain host.
  *
@@ -808,17 +825,7 @@ class ToolchainRunner(context: Context) {
             !File(root, "lib/clang-runtimes/common/include/stdio.h").isFile
         ) return false
         val sdk = File(root, target.sdkRoot)
-        val targetFiles = listOf(
-            File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
-            File(sdk, target.startupSource),
-            File(sdk, target.linkerScript)
-        ) + target.systemSources.map { File(sdk, it) } +
-            target.peripheralSources.map { File(sdk, it) }
-        val includeDirectoriesPresent = target.additionalIncludeDirectories.all {
-            File(sdk, it).isDirectory
-        }
-        return targetFiles.all { it.isFile } && includeDirectoriesPresent &&
-            verifyChecksums(root).success
+        return hasRequiredMcuTargetResources(sdk, target) && verifyChecksums(root).success
     }
 
     /**
