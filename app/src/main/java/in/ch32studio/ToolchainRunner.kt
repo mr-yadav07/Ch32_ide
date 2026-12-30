@@ -812,10 +812,13 @@ class ToolchainRunner(context: Context) {
             File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
             File(sdk, target.startupSource),
             File(sdk, target.linkerScript)
-        ) + target.additionalIncludeDirectories.map { File(sdk, it) } +
-            target.systemSources.map { File(sdk, it) } +
+        ) + target.systemSources.map { File(sdk, it) } +
             target.peripheralSources.map { File(sdk, it) }
-        return targetFiles.all { it.isFile } && verifyChecksums(root).success
+        val includeDirectoriesPresent = target.additionalIncludeDirectories.all {
+            File(sdk, it).isDirectory
+        }
+        return targetFiles.all { it.isFile } && includeDirectoriesPresent &&
+            verifyChecksums(root).success
     }
 
     /**
