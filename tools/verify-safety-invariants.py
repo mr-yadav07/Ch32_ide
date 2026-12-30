@@ -119,6 +119,8 @@ assert "projectDigestAtStart" in runner and "libraryDigestAtStart" in runner
 assert "studioFingerprintAtStart = studioFingerprint()" in runner
 assert "resource_sha256" in runner, "Clang resource headers must be part of firmware freshness verification."
 assert "hasCompleteToolchainData" in runner, "Incomplete toolchain installs must be detected and recovered safely."
+assert "hasRequiredMcuTargetResources(sdk, target)" in runner and "File(sdkRoot, it).isDirectory" in runner, "MCU SDK include roots must be validated as directories, not regular files."
+assert "ch32v203IncludeRootsAreValidatedAsDirectoriesNotFiles" in read("app/src/test/java/com/ch32studio/McuResourceInstallerTest.kt"), "CH32V203 include-root validation must have a regression test."
 assert "buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)" in runner
 assert "class BuildCancellationToken" in read("app/src/main/java/in/ch32studio/BuildCancellationToken.kt")
 assert "cancellation.requestCancellation()" in runner and "cancellation.reset()" in runner
