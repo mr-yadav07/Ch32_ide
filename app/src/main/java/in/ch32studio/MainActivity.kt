@@ -144,7 +144,6 @@ private fun CH32StudioApp() {
     val toolchain = remember { ToolchainRunner(context) }
     val programmer = remember { WchLinkEProgrammer(usb) }
     val serialTransport = remember { WchLinkSerialTransport(usb) }
-    val scope = rememberCoroutineScope()
     val themePreferences = remember { context.getSharedPreferences("ch32_studio_ui", android.content.Context.MODE_PRIVATE) }
     var themeMode by remember { mutableStateOf(runCatching { StudioThemeMode.valueOf(themePreferences.getString("theme_mode", "SYSTEM") ?: "SYSTEM") }.getOrDefault(StudioThemeMode.SYSTEM)) }
     var themeMenuExpanded by remember { mutableStateOf(false) }
@@ -220,6 +219,15 @@ private fun CH32StudioApp() {
         )
     }
     var outputStatus by remember { mutableStateOf(if (initialProject.isSuccess) "READY" else "ERROR") }
+    // Keep unexpected failures in fire-and-forget UI jobs from terminating the app.
+    // Individual workflows still own their user-facing recovery and busy-state cleanup.
+    val scope = rememberCoroutineScope {
+        kotlinx.coroutines.CoroutineExceptionHandler { _, error ->
+            android.util.Log.e("CH32 Studio", "Unhandled background operation failure", error)
+            output = (output + "\n\nBackground operation failed: ${error.message ?: error.javaClass.simpleName}").takeLast(500000)
+            outputStatus = "ERROR"
+        }
+    }
     var devices by remember { mutableStateOf(emptyList<UsbProbeRepository.DeviceInfo>()) }
     var toolchainStatus by remember { mutableStateOf("Checking Android compiler and CH32 SDK…") }
     var probeRunning by remember { mutableStateOf(false) }
