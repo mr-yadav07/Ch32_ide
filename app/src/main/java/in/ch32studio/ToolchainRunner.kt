@@ -84,6 +84,7 @@ class ToolchainRunner(context: Context) {
      * sources without creating a project firmware manifest or enabling builds.
      * This is a resource/backend diagnostic, not a production-support switch.
      */
+    @Synchronized
     fun probeTargetEnvironment(targetId: String): Result {
         prepareBuild()
         val environment = McuEnvironmentCatalog.resolve(targetId)
@@ -176,6 +177,7 @@ class ToolchainRunner(context: Context) {
     }
 
     /** Stop the active compiler/linker process without touching an attached MCU. */
+    @Synchronized
     fun prepareBuild() {
         cancellation.reset()
     }
@@ -221,6 +223,7 @@ class ToolchainRunner(context: Context) {
     }
 
     /** Execute the small diagnostic binary and then verify that Clang accepts the exact MCU ABI. */
+    @Synchronized
     fun runHostProbe(): Result {
         prepareBuild()
         val probe = runCommand(
@@ -265,6 +268,7 @@ class ToolchainRunner(context: Context) {
      * clock initialisation and RCC implementation, then generate ELF/HEX/BIN.
      */
     /** Backwards-compatible single-file build entry point. */
+    @Synchronized
     fun buildProject(projectName: String, source: String): Result {
         prepareBuild()
         val workspace = File(appContext.filesDir, "projects/$projectName")
@@ -281,6 +285,7 @@ class ToolchainRunner(context: Context) {
      * Build every C/assembly source in the project and attached library roots.
      * Project and library files are fingerprinted into the flash manifest.
      */
+    @Synchronized
     fun buildProject(
         projectName: String,
         workspace: File,
@@ -376,7 +381,9 @@ class ToolchainRunner(context: Context) {
             if (outputRoot.exists() && !outputRoot.deleteRecursively()) {
                 return Result(false, null, "Could not clear stale build outputs.")
             }
-            outputRoot.mkdirs()
+            if (!outputRoot.mkdirs() && !outputRoot.isDirectory) {
+                return Result(false, null, "Could not create the project build output directory.")
+            }
 
             val log = StringBuilder()
             fun publish(chunk: String) {
@@ -589,6 +596,7 @@ class ToolchainRunner(context: Context) {
         }
     }
 
+    @Synchronized
     fun verifyBuiltFirmware(projectName: String, source: String): Result {
         val workspace = File(appContext.filesDir, "projects/$projectName")
         return try {
@@ -600,6 +608,7 @@ class ToolchainRunner(context: Context) {
         }
     }
 
+    @Synchronized
     fun verifyBuiltFirmware(
         projectName: String,
         workspace: File,
@@ -846,7 +855,9 @@ class ToolchainRunner(context: Context) {
             assets.open(manifest).close()
             val staging = File(appContext.filesDir, "toolchain-installing")
             if (staging.exists()) staging.deleteRecursively()
-            staging.mkdirs()
+            if (!staging.mkdirs() && !staging.isDirectory) {
+                return Result(false, null, "Could not create the temporary toolchain staging directory.")
+            }
             copyAssetTree("toolchain", staging)
             val remoteResources = environment.resources.filter { it.requiredForBuild && it.downloadUrl != null }
             for (resource in remoteResources) {
