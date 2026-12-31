@@ -49,6 +49,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
         val target: TargetIdentity? = null
     )
 
+    @Synchronized
     fun identify(device: UsbDevice, targetId: String = McuTargetProfiles.CH32V003F4P6): Outcome {
         disconnectDebugger()
         return try {
@@ -71,6 +72,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
      * Writes a pre-verified raw BIN at 0x08000000, then reads it back byte-for-byte.
      * Caller must obtain explicit user confirmation before calling this method.
      */
+    @Synchronized
     fun flash(
         device: UsbDevice,
         expectedTarget: TargetIdentity,
