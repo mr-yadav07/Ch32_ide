@@ -11,6 +11,10 @@ mkdir -p "$DEST"/{include,core,debug,user,system,peripheral,startup,linker}
 cp -a "$SRC/CH32V_firmware_library/Peripheral/inc/." "$DEST/include/"
 cp -a "$SRC/CH32V_firmware_library/Core/." "$DEST/core/"
 cp -a "$SRC/CH32V_firmware_library/Debug/." "$DEST/debug/"
+# WCH's debug.c uses ptrdiff_t in _sbrk() but its upstream debug.h does not
+# include <stddef.h>. Add the standard definition to the staged SDK copy.
+sed -i '/^#include "debug.h"$/a #include <stddef.h>' "$DEST/debug/debug.c"
+grep -q '^#include <stddef.h>$' "$DEST/debug/debug.c"
 cp -a "$SRC/User/." "$DEST/user/"
 cp "$SRC/User/system_ch32v20x.c" "$DEST/system/"
 cp "$SRC/CH32V_firmware_library/Startup/startup_ch32v20x_D6.S" "$DEST/startup/"
