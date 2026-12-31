@@ -134,8 +134,11 @@ assert "generatesMemoryAndDeviceSpecificScriptsForEveryTemplateBasedTarget" in r
 assert "0x00300500L" in programmer and "fun isV003F4P6" in programmer, (
     "CH32V003F4P6 identity must retain its exact chip-ID mask."
 )
-assert "0x2032L" in programmer and "fun isV203K8T6" in programmer, (
-    "CH32V203K8T6 identity must match its exact upper-16-bit part ID."
+assert "isCh32V203K8T6ChipId(chipId)" in programmer and "0xFFFFFF0FL" in programmer and "0x20320500L" in programmer, (
+    "CH32V203K8T6 identity must match the documented 0x203205x0 silicon-ID pattern."
+)
+assert "acceptsOnlyTheDocumentedCh32V203K8T6SiliconIdPattern" in read("app/src/test/java/com/ch32studio/WchLinkEProgrammerTest.kt"), (
+    "CH32V203K8T6 silicon-ID matching must reject other V203 part variants in a regression test."
 )
 v203 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V203K8T6"'), None)
 assert v203 is not None and field(v203, "buildEnabled") == "true" and field(v203, "programmingEnabled") == "true", (
