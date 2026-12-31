@@ -106,8 +106,12 @@ class ToolchainRunner(context: Context) {
         }
 
         val work = File(appContext.cacheDir, "mcu-probe-${target.targetId.lowercase()}")
-        if (work.exists()) work.deleteRecursively()
-        if (!work.mkdirs()) return Result(false, null, "Could not create MCU backend probe directory.")
+        if (work.exists() && !work.deleteRecursively()) {
+            return Result(false, null, "Could not clear the previous MCU backend probe directory.")
+        }
+        if (!work.mkdirs() && !work.isDirectory) {
+            return Result(false, null, "Could not create MCU backend probe directory.")
+        }
         return try {
             val includeArgs = (listOf(includeRoot) +
                 target.additionalIncludeDirectories.map { File(sdkRoot, it) })
@@ -239,7 +243,10 @@ class ToolchainRunner(context: Context) {
         val install = ensureToolchainAssets(requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.DEFAULT_ID)))
         if (!install.success) return install
 
-        val testDir = File(appContext.cacheDir, "ch32-abi-check").apply { mkdirs() }
+        val testDir = File(appContext.cacheDir, "ch32-abi-check")
+        if (!testDir.mkdirs() && !testDir.isDirectory) {
+            return Result(false, null, "Could not create the compiler ABI-check directory.")
+        }
         val source = File(testDir, "abi-check.c")
         source.writeText("volatile unsigned int test_value; int main(void) { return (int)test_value; }\n")
         val objectFile = File(testDir, "abi-check.o")
@@ -854,7 +861,9 @@ class ToolchainRunner(context: Context) {
             assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close()
             assets.open(manifest).close()
             val staging = File(appContext.filesDir, "toolchain-installing")
-            if (staging.exists()) staging.deleteRecursively()
+            if (staging.exists() && !staging.deleteRecursively()) {
+                return Result(false, null, "Could not clear an incomplete previous toolchain staging directory.")
+            }
             if (!staging.mkdirs() && !staging.isDirectory) {
                 return Result(false, null, "Could not create the temporary toolchain staging directory.")
             }
