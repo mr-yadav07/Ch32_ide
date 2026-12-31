@@ -73,6 +73,7 @@ class ToolchainRunner(context: Context) {
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
 
     /** Prepare shared compiler data and the selected MCU's verified resource packages. */
+    @Synchronized
     fun prepareTargetEnvironment(targetId: String): Result {
         val environment = McuEnvironmentCatalog.resolve(targetId)
             ?: return Result(false, null, "No MCU environment is registered for $targetId.")
