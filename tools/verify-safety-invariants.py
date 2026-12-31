@@ -38,17 +38,17 @@ def field(block: str, name: str):
 
 buildable = [b for b in profile_blocks if field(b, "buildEnabled") == "true"]
 flashable = [b for b in profile_blocks if field(b, "programmingEnabled") == "true"]
-assert len(buildable) == 1 and field(buildable[0], "targetId") == '"CH32V003F4P6"', (
-    "The single inline production profile must remain CH32V003F4P6."
+assert [field(b, "targetId") for b in buildable] == ['"CH32V003F4P6"', '"CH32V203K8T6"'], (
+    "Only CH32V003F4P6 and the validated CH32V203K8T6 may use inline production build profiles."
 )
 build_only_targets = re.findall(r'v003VariantTarget\("(CH32V003[A-Z0-9]+)"\)', target_section)
 build_only_targets += re.findall(r'vm00xTarget\("(CH32[A-Z0-9]+)"', target_section)
 assert len(build_only_targets) == 31, "The 3 V003 variants and 28 VM00X targets must be registered as build-only."
-assert len(buildable) + len(build_only_targets) == 32, "All 32 catalogued targets must have build paths."
-assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"'], (
-    "Only CH32V003F4P6 has a physically confirmed WCH-LinkE flash profile."
+assert len(buildable) + len(build_only_targets) == 33, "All 33 catalogued targets must have build paths."
+assert [field(b, "targetId") for b in flashable] == ['"CH32V003F4P6"', '"CH32V203K8T6"'], (
+    "Only the explicitly validated CH32V003F4P6 and CH32V203K8T6 WCH-LinkE profiles may expose flashing."
 )
-assert field(flashable[0], "programmerBackendId") == '"WCH_LINK_E_CH32V003"', (
+assert [field(b, "programmerBackendId") for b in flashable] == ['"WCH_LINK_E_CH32V003"', '"WCH_LINK_E_CH32V20X"'], (
     "The V003 programmer backend must be explicit and target-specific."
 )
 v003_variant_helper = environments.split("private fun v003VariantTarget(", 1)[1].split("private fun vm00xTarget", 1)[0]
@@ -119,6 +119,8 @@ assert "projectDigestAtStart" in runner and "libraryDigestAtStart" in runner
 assert "studioFingerprintAtStart = studioFingerprint()" in runner
 assert "resource_sha256" in runner, "Clang resource headers must be part of firmware freshness verification."
 assert "hasCompleteToolchainData" in runner, "Incomplete toolchain installs must be detected and recovered safely."
+assert "hasRequiredMcuTargetResources(sdk, target)" in runner and "File(sdkRoot, it).isDirectory" in runner, "MCU SDK include roots must be validated as directories, not regular files."
+assert "ch32v203IncludeRootsAreValidatedAsDirectoriesNotFiles" in read("app/src/test/java/com/ch32studio/McuResourceInstallerTest.kt"), "CH32V203 include-root validation must have a regression test."
 assert "buildInputsChanged(inputFingerprintAtStart, currentInputFingerprint)" in runner
 assert "class BuildCancellationToken" in read("app/src/main/java/in/ch32studio/BuildCancellationToken.kt")
 assert "cancellation.requestCancellation()" in runner and "cancellation.reset()" in runner
@@ -127,15 +129,41 @@ assert "cancellationStopsAnActiveBuildUntilTheNextBuildResetsTheToken" in read("
 assert "generateTargetLinkerScript(template.readText(), environment.target)" in runner
 assert "LENGTH = ${flashKiB}K" in linker_generation and "LENGTH = ${ramKiB}K" in linker_generation
 assert "compilerDefines.singleOrNull()" in linker_generation
-assert "generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
+assert "generatesMemoryAndDeviceSpecificScriptsForEveryTemplateBasedTarget" in read("app/src/test/java/com/ch32studio/TargetLinkerScriptTest.kt")
 
-assert "0x00300500L" in programmer and "fun isF4P6" in programmer, (
-    "WCH-Link target identity must stay restricted to the validated CH32V003F4P6 mask."
+assert "0x00300500L" in programmer and "fun isV003F4P6" in programmer, (
+    "CH32V003F4P6 identity must retain its exact chip-ID mask."
+)
+assert "isCh32V203K8T6ChipId(chipId)" in programmer and "0xFFFFFF0FL" in programmer and "0x20320500L" in programmer, (
+    "CH32V203K8T6 identity must match the documented 0x203205x0 silicon-ID pattern."
+)
+assert "acceptsOnlyTheDocumentedCh32V203K8T6SiliconIdPattern" in read("app/src/test/java/com/ch32studio/WchLinkEProgrammerTest.kt"), (
+    "CH32V203K8T6 silicon-ID matching must reject other V203 part variants in a regression test."
+)
+v203 = next((b for b in profile_blocks if field(b, "targetId") == '"CH32V203K8T6"'), None)
+assert v203 is not None and field(v203, "buildEnabled") == "true" and field(v203, "programmingEnabled") == "true", (
+    "CH32V203K8T6 must have its validated RV32IMAC build and WCH-LinkE flash paths enabled."
+)
+assert field(v203, "programmerBackendId") == '"WCH_LINK_E_CH32V20X"', (
+    "CH32V203K8T6 must declare its separate WCH-LinkE RVSWD backend."
+)
+v20x_loader = re.search(r'V20X_FLASH_LOADER_HEX\s*=\s*\n\s*"([0-9a-f]+)"', programmer)
+assert v20x_loader is not None and len(v20x_loader.group(1)) == 892, (
+    "The CH32V20X WCH-Link flash loader must remain the complete 446-byte payload."
 )
 assert "readProtect" in programmer, (
     "Programmer protection preflight is missing."
 )
 assert "writeProtect" in programmer, "Programmer write-protection preflight is missing."
+assert "McuTargetProfiles.CH32V203K8T6 -> 64 * 1024" in programmer, (
+    "CH32V203 flash size must be capped at its 64 KiB physical capacity."
+)
+assert "val isV20X = targetId == McuTargetProfiles.CH32V203K8T6" in programmer
+assert "V20X_DATA_PACKET_SIZE = 256" in programmer and "V20X_WRITE_PACK_SIZE = 4096" in programmer
+assert "verifiedBytes.contentEquals(firmware)" in programmer, "CH32V203 programming must verify the complete flash readback."
+assert "fun isAvailableInThisBuild" in environments and "BuildConfig.CH32V003_ONLY" in environments, (
+    "The dedicated V003 APK must continue filtering out the CH32V203 profile."
+)
 assert "programmerSupported != true" in main, "UI flash action must fail closed for unvalidated targets."
 assert "profile.programmerSupported" in main, "Flash path must check the selected MCU programmer profile."
 assert "permissionActionPrefix" in usb_repo and "device.deviceId" in usb_repo
@@ -245,12 +273,12 @@ assert "workflow_dispatch:" in toolchain_workflow, (
     "Compiler-enabled APK workflow must remain manually dispatchable."
 )
 assert "detect-toolchain-changes:" in toolchain_workflow
-assert "git diff --name-only HEAD^ HEAD" in toolchain_workflow
+assert "Confirm compiler-affecting workflow trigger" in toolchain_workflow and 'echo "run=true"' in toolchain_workflow
 assert "needs: detect-toolchain-changes" in toolchain_workflow
 assert "cancel-in-progress: false" in toolchain_workflow
 assert ":app:assembleRelease" in toolchain_workflow
 assert "app-release-unsigned.apk" in toolchain_workflow
 
 print("PASS: CH32 Studio safety and build-integrity source invariants.")
-print("PASS: all 32 registered CH32 targets are build-enabled; only CH32V003F4P6 is programmer-enabled.")
+print("PASS: 32 validated CH32 targets remain build-enabled; CH32V203K8T6 is separately gated.")
 print("NOTE: these are static guardrails, not a substitute for Kotlin tests or physical hardware validation.")

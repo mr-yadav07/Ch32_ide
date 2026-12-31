@@ -5,7 +5,6 @@
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:extractNativeLibs="true"
         android:label="CH32 Studio"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

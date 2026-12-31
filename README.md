@@ -21,7 +21,7 @@ Native Android IDE for WCH CH32 microcontrollers.
 
 **CH32V003F4P6 is the only programmer-enabled target.**
 
-All 32 registered CH32V003 package and CH32VM00X ordering codes are build-enabled after target-matrix compile/link validation. Programming remains enabled only for CH32V003F4P6; the other 31 targets are build-only. A successful compile/link probe does not establish exact-device peripheral behaviour or authorize flashing.
+All 32 registered CH32V003 package and CH32VM00X ordering codes are build-enabled after target-matrix compile/link validation. CH32V203K8T6 (QingKe V4B, RV32IMAC, LQFP32) is listed as an experimental selectable target; its separate SDK compile/link validation and WCH-LinkE flash backend must pass before build/programming are enabled. Programming remains enabled only for CH32V003F4P6; the other 31 targets are build-only. A successful compile/link probe does not establish exact-device peripheral behaviour or authorize flashing.
 
 The current production compiler path supports C and assembly. C++/libc++ project builds are not enabled. A signed release APK has not been published.
 

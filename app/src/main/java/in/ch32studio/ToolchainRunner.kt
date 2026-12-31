@@ -31,6 +31,23 @@ internal fun buildInputsChanged(
     after: BuildInputFingerprint
 ): Boolean = before != after
 
+/** Validate SDK source files and include roots according to their actual filesystem types. */
+internal fun hasRequiredMcuTargetResources(
+    sdkRoot: File,
+    target: McuEnvironmentDescriptor
+): Boolean {
+    val requiredFiles = listOf(
+        File(sdkRoot, "${target.includeDirectory}/${target.deviceHeader}"),
+        File(sdkRoot, target.startupSource),
+        File(sdkRoot, target.linkerScript)
+    ) + target.systemSources.map { File(sdkRoot, it) } +
+        target.peripheralSources.map { File(sdkRoot, it) }
+    val includeDirectoriesPresent = target.additionalIncludeDirectories.all {
+        File(sdkRoot, it).isDirectory
+    }
+    return requiredFiles.all { it.isFile } && includeDirectoriesPresent
+}
+
 /**
  * CH32 Studio toolchain host.
  *
@@ -56,6 +73,7 @@ class ToolchainRunner(context: Context) {
     data class Result(val success: Boolean, val exitCode: Int?, val output: String)
 
     /** Prepare shared compiler data and the selected MCU's verified resource packages. */
+    @Synchronized
     fun prepareTargetEnvironment(targetId: String): Result {
         val environment = McuEnvironmentCatalog.resolve(targetId)
             ?: return Result(false, null, "No MCU environment is registered for $targetId.")
@@ -67,6 +85,7 @@ class ToolchainRunner(context: Context) {
      * sources without creating a project firmware manifest or enabling builds.
      * This is a resource/backend diagnostic, not a production-support switch.
      */
+    @Synchronized
     fun probeTargetEnvironment(targetId: String): Result {
         prepareBuild()
         val environment = McuEnvironmentCatalog.resolve(targetId)
@@ -88,8 +107,12 @@ class ToolchainRunner(context: Context) {
         }
 
         val work = File(appContext.cacheDir, "mcu-probe-${target.targetId.lowercase()}")
-        if (work.exists()) work.deleteRecursively()
-        if (!work.mkdirs()) return Result(false, null, "Could not create MCU backend probe directory.")
+        if (work.exists() && !work.deleteRecursively()) {
+            return Result(false, null, "Could not clear the previous MCU backend probe directory.")
+        }
+        if (!work.mkdirs() && !work.isDirectory) {
+            return Result(false, null, "Could not create MCU backend probe directory.")
+        }
         return try {
             val includeArgs = (listOf(includeRoot) +
                 target.additionalIncludeDirectories.map { File(sdkRoot, it) })
@@ -127,7 +150,7 @@ class ToolchainRunner(context: Context) {
                 "-Wl,--gc-sections",
                 "-Wl,--build-id=none"
             ) + objects.map { it.absolutePath } +
-                target.runtimeLibraries.map { "-l$it" } +
+                runtimeLinkArgs(target.runtimeLibraries) +
                 listOf("-o", elf.absolutePath)
             val link = runCommand(
                 clang,
@@ -159,6 +182,7 @@ class ToolchainRunner(context: Context) {
     }
 
     /** Stop the active compiler/linker process without touching an attached MCU. */
+    @Synchronized
     fun prepareBuild() {
         cancellation.reset()
     }
@@ -204,6 +228,7 @@ class ToolchainRunner(context: Context) {
     }
 
     /** Execute the small diagnostic binary and then verify that Clang accepts the exact MCU ABI. */
+    @Synchronized
     fun runHostProbe(): Result {
         prepareBuild()
         val probe = runCommand(
@@ -219,7 +244,10 @@ class ToolchainRunner(context: Context) {
         val install = ensureToolchainAssets(requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.DEFAULT_ID)))
         if (!install.success) return install
 
-        val testDir = File(appContext.cacheDir, "ch32-abi-check").apply { mkdirs() }
+        val testDir = File(appContext.cacheDir, "ch32-abi-check")
+        if (!testDir.mkdirs() && !testDir.isDirectory) {
+            return Result(false, null, "Could not create the compiler ABI-check directory.")
+        }
         val source = File(testDir, "abi-check.c")
         source.writeText("volatile unsigned int test_value; int main(void) { return (int)test_value; }\n")
         val objectFile = File(testDir, "abi-check.o")
@@ -248,6 +276,7 @@ class ToolchainRunner(context: Context) {
      * clock initialisation and RCC implementation, then generate ELF/HEX/BIN.
      */
     /** Backwards-compatible single-file build entry point. */
+    @Synchronized
     fun buildProject(projectName: String, source: String): Result {
         prepareBuild()
         val workspace = File(appContext.filesDir, "projects/$projectName")
@@ -264,6 +293,7 @@ class ToolchainRunner(context: Context) {
      * Build every C/assembly source in the project and attached library roots.
      * Project and library files are fingerprinted into the flash manifest.
      */
+    @Synchronized
     fun buildProject(
         projectName: String,
         workspace: File,
@@ -359,7 +389,9 @@ class ToolchainRunner(context: Context) {
             if (outputRoot.exists() && !outputRoot.deleteRecursively()) {
                 return Result(false, null, "Could not clear stale build outputs.")
             }
-            outputRoot.mkdirs()
+            if (!outputRoot.mkdirs() && !outputRoot.isDirectory) {
+                return Result(false, null, "Could not create the project build output directory.")
+            }
 
             val log = StringBuilder()
             fun publish(chunk: String) {
@@ -454,11 +486,11 @@ class ToolchainRunner(context: Context) {
                 "-Wl,--build-id=none",
                 "-Wl,-Map,${map.absolutePath}"
             ) + buildConfig.linkerFlags + objectFiles.map { it.absolutePath } +
-                staticArchives.map { it.absolutePath } + listOf(
-                *environment.target.runtimeLibraries.map { "-l$it" }.toTypedArray(),
-                "-o",
-                elf.absolutePath
-            )
+                staticArchives.map { it.absolutePath } +
+                runtimeLinkArgs(environment.target.runtimeLibraries) + listOf(
+                    "-o",
+                    elf.absolutePath
+                )
             publish("[Build] Linking firmware...\n")
             val link = runStage(
                 "Link",
@@ -572,6 +604,7 @@ class ToolchainRunner(context: Context) {
         }
     }
 
+    @Synchronized
     fun verifyBuiltFirmware(projectName: String, source: String): Result {
         val workspace = File(appContext.filesDir, "projects/$projectName")
         return try {
@@ -583,6 +616,7 @@ class ToolchainRunner(context: Context) {
         }
     }
 
+    @Synchronized
     fun verifyBuiltFirmware(
         projectName: String,
         workspace: File,
@@ -714,7 +748,7 @@ class ToolchainRunner(context: Context) {
             environment.peripheralSources.forEach { append("peripheral=${environment.sdkRoot}/$it\n") }
             append("linker-script=${environment.sdkRoot}/${environment.linkerScript}\n")
             append("runtime-multilib=${environment.runtimeMultilib}\n")
-            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;-lc;-lclang_rt.builtins\n")
+            append("linker-policy=-nostdlib;-fuse-ld=lld;--ld-path;--gc-sections;--build-id=none;-Map;runtime-start-group;runtime-libraries;runtime-end-group\n")
             append("linker-flag-policy=wrap-or-undefined-symbol-v1\n")
             config.linkerFlags.forEach { append("project-linker-flag=").append(it).append('\n') }
             config.staticArchives.forEach { append("static-archive=").append(it).append('\n') }
@@ -755,27 +789,36 @@ class ToolchainRunner(context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun compilerBaseArgs(target: McuEnvironmentDescriptor? = null): List<String> = listOf(
-        "--target=${target?.compilerTarget ?: "riscv32-unknown-elf"}",
-        "-march=${target?.march ?: "rv32ec_zicsr"}",
-        "-mabi=${target?.mabi ?: "ilp32e"}",
-        "-Oz",
-        "-g0",
-        "-ffreestanding",
-        "-fno-builtin",
-        "-fno-common",
-        "-fno-stack-protector",
-        "-ffunction-sections",
-        "-fdata-sections",
-        "-fno-unwind-tables",
-        "-fno-asynchronous-unwind-tables",
-        // The Android-hosted clang executable lives in nativeLibraryDir, while
-        // target runtimes are verified data in app-private storage. Do not pass
-        // this directory as --sysroot: it is a Clang multilib bundle, not a
-        // conventional sysroot. Resolve the selected MCU's ABI multilib explicitly.
-        "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
-        "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
-    ) + (target?.compilerDefines ?: emptyList()).map { "-D$it" }
+    private fun compilerBaseArgs(target: McuEnvironmentDescriptor? = null): List<String> {
+        val runtimeInclude = target?.let {
+            File(toolchainRoot, "lib/clang-runtimes/${it.runtimeMultilib}/include")
+        }
+        return listOf(
+            "--target=${target?.compilerTarget ?: "riscv32-unknown-elf"}",
+            "-march=${target?.march ?: "rv32ec_zicsr"}",
+            "-mabi=${target?.mabi ?: "ilp32e"}",
+            "-Oz",
+            "-g0",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-fno-common",
+            "-fno-stack-protector",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-fno-unwind-tables",
+            "-fno-asynchronous-unwind-tables",
+            // Target-side newlib headers are selected by the MCU ABI, never by
+            // passing the data-only runtime bundle as a conventional sysroot.
+            "-I${File(toolchainRoot, "lib/clang-runtimes/common/include").absolutePath}",
+            "-resource-dir=${File(toolchainRoot, "lib/clang/23").absolutePath}"
+        ) + (if (runtimeInclude?.isDirectory == true) listOf("-I${runtimeInclude.absolutePath}") else emptyList()) +
+            (target?.compilerDefines ?: emptyList()).map { "-D$it" } +
+            (target?.compilerExtraFlags ?: emptyList())
+    }
+
+    private fun runtimeLinkArgs(libraries: List<String>): List<String> =
+        if (libraries.isEmpty()) emptyList()
+        else listOf("-Wl,--start-group") + libraries.map { "-l$it" } + listOf("-Wl,--end-group")
 
     private fun hasCompleteToolchainData(
         root: File,
@@ -792,15 +835,14 @@ class ToolchainRunner(context: Context) {
                 .any { !McuResourceInstaller.isInstalled(it, root) }) return false
 
         val target = environment.target
+        val runtimeLib = File(root, "lib/clang-runtimes/${target.runtimeMultilib}/lib")
+        if (target.runtimeLibraries.any { !File(runtimeLib, "lib$it.a").isFile }) return false
+        if (target.runtimeLibraries.contains("nosys") &&
+            !File(root, "lib/clang-runtimes/${target.runtimeMultilib}/include/stdio.h").isFile &&
+            !File(root, "lib/clang-runtimes/common/include/stdio.h").isFile
+        ) return false
         val sdk = File(root, target.sdkRoot)
-        val targetFiles = listOf(
-            File(sdk, "${target.includeDirectory}/${target.deviceHeader}"),
-            File(sdk, target.startupSource),
-            File(sdk, target.linkerScript)
-        ) + target.additionalIncludeDirectories.map { File(sdk, it) } +
-            target.systemSources.map { File(sdk, it) } +
-            target.peripheralSources.map { File(sdk, it) }
-        return targetFiles.all { it.isFile } && verifyChecksums(root).success
+        return hasRequiredMcuTargetResources(sdk, target) && verifyChecksums(root).success
     }
 
     /**
@@ -820,8 +862,12 @@ class ToolchainRunner(context: Context) {
             assets.open("toolchain/CH32_STUDIO_TOOLCHAIN.txt").close()
             assets.open(manifest).close()
             val staging = File(appContext.filesDir, "toolchain-installing")
-            if (staging.exists()) staging.deleteRecursively()
-            staging.mkdirs()
+            if (staging.exists() && !staging.deleteRecursively()) {
+                return Result(false, null, "Could not clear an incomplete previous toolchain staging directory.")
+            }
+            if (!staging.mkdirs() && !staging.isDirectory) {
+                return Result(false, null, "Could not create the temporary toolchain staging directory.")
+            }
             copyAssetTree("toolchain", staging)
             val remoteResources = environment.resources.filter { it.requiredForBuild && it.downloadUrl != null }
             for (resource in remoteResources) {
@@ -837,17 +883,22 @@ class ToolchainRunner(context: Context) {
             }
             if (environment.target.targetId != McuTargetProfiles.CH32V003F4P6) {
                 val isV003Variant = environment.target.sdkRoot == "sdk/ch32v003"
-                val template = if (isV003Variant) {
-                    File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
-                } else {
-                    File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                val isVm00xVariant = environment.target.sdkRoot == "sdk/ch32v004"
+                val template = when {
+                    isV003Variant -> File(staging, "sdk/ch32v003/linker/ch32v003f4p6.ld")
+                    isVm00xVariant -> File(staging, "sdk/ch32v004/linker/ch32v004f6p1.ld")
+                    else -> null // independently generated and pinned linker script
                 }
-                require(template.isFile) { "Pinned linker template is missing for ${environment.target.targetId}." }
                 val targetLinker = File(staging, environment.target.sdkRoot + "/" + environment.target.linkerScript)
-                if (targetLinker.canonicalFile != template.canonicalFile) {
-                    require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
-                    val script = generateTargetLinkerScript(template.readText(), environment.target)
-                    targetLinker.writeText(script)
+                if (template != null) {
+                    require(template.isFile) { "Pinned linker template is missing for ${environment.target.targetId}." }
+                    if (targetLinker.canonicalFile != template.canonicalFile) {
+                        require(targetLinker.parentFile?.mkdirs() == true || targetLinker.parentFile?.isDirectory == true)
+                        val script = generateTargetLinkerScript(template.readText(), environment.target)
+                        targetLinker.writeText(script)
+                    }
+                } else {
+                    require(targetLinker.isFile) { "Pinned target linker script is missing for ${environment.target.targetId}." }
                 }
             }
             if (!hasCompleteToolchainData(staging, environment)) {

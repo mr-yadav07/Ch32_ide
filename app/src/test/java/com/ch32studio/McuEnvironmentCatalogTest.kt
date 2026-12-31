@@ -8,6 +8,27 @@ import org.junit.Test
 
 class McuEnvironmentCatalogTest {
     @Test
+    fun ch32v203K8T6UsesDedicatedRv32imacEnvironmentAndSdk() {
+        val resolved = requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V203K8T6))
+        assertEquals("RV32IMAC", resolved.target.architecture)
+        assertEquals("rv32imac_zicsr", resolved.target.march)
+        assertEquals("ilp32", resolved.target.mabi)
+        assertEquals("ch32v20x.h", resolved.target.deviceHeader)
+        assertEquals(64L * 1024L, resolved.target.flashBytes)
+        assertEquals(20L * 1024L, resolved.target.ramBytes)
+        assertEquals(0x08000000L, resolved.target.flashBase)
+        assertEquals("startup/startup_ch32v20x_D6.S", resolved.target.startupSource)
+        assertEquals("linker/ch32v203k8t6.ld", resolved.target.linkerScript)
+        assertTrue(resolved.resources.any { it.id == "wch-ch32v203-sdk" })
+        assertTrue(resolved.resources.any { it.id == "rv32imac-ilp32-newlib-runtime" })
+        assertEquals(listOf("c", "m", "nosys", "gcc"), resolved.target.runtimeLibraries)
+        assertEquals(listOf("-mcmodel=medany"), resolved.target.compilerExtraFlags)
+        assertTrue(resolved.target.buildEnabled)
+        assertTrue(resolved.target.programmingEnabled)
+        assertEquals("WCH_LINK_E_CH32V20X", resolved.target.programmerBackendId)
+    }
+
+    @Test
     fun ch32v003ResolvesSharedAndTargetSpecificResources() {
         val resolved = requireNotNull(McuEnvironmentCatalog.resolve(McuTargetProfiles.CH32V003F4P6))
         assertEquals("RISC-V", resolved.target.elfMachine)
@@ -106,8 +127,8 @@ class McuEnvironmentCatalogTest {
         }
         assertEquals(listOf("CH32V004"), requireNotNull(McuEnvironmentCatalog.find("CH32V004F6P1")).compilerDefines)
         assertEquals(listOf("CH32V007_M007"), requireNotNull(McuEnvironmentCatalog.find("CH32M007G8R6")).compilerDefines)
-        assertEquals(32, McuEnvironmentCatalog.targets().count { it.buildEnabled })
-        assertEquals(1, McuEnvironmentCatalog.targets().count { it.programmingEnabled })
+        assertEquals(33, McuEnvironmentCatalog.targets().count { it.buildEnabled })
+        assertEquals(2, McuEnvironmentCatalog.targets().count { it.programmingEnabled })
     }
 
     @Test

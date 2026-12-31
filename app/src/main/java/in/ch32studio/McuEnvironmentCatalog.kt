@@ -68,7 +68,8 @@ data class McuEnvironmentDescriptor(
     val programmerBackendId: String?,
     val resourcePackageIds: List<String>,
     /** Extra SDK include roots, relative to sdkRoot (e.g. system and USER headers). */
-    val additionalIncludeDirectories: List<String> = emptyList()
+    val additionalIncludeDirectories: List<String> = emptyList(),
+    val compilerExtraFlags: List<String> = emptyList()
 )
 
 data class ResolvedMcuEnvironment(
@@ -132,6 +133,22 @@ object McuEnvironmentCatalog {
             kind = McuResourceKind.STARTUP,
             installPath = "sdk/ch32v003/startup",
             sourcePath = "toolchain/sdk/ch32v003/startup",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "rv32imac-ilp32-newlib-runtime",
+            kind = McuResourceKind.ABI_RUNTIME,
+            installPath = "lib/clang-runtimes/rv32imac/ilp32",
+            sourcePath = "toolchain/lib/clang-runtimes/rv32imac/ilp32",
+            integrityManifest = "toolchain/SHA256SUMS",
+            requiredForBuild = true
+        ),
+        McuResourcePackage(
+            id = "wch-ch32v203-sdk",
+            kind = McuResourceKind.DEVICE_HEADERS,
+            installPath = "sdk/ch32v203",
+            sourcePath = "toolchain/sdk/ch32v203",
             integrityManifest = "toolchain/SHA256SUMS",
             requiredForBuild = true
         ),
@@ -274,6 +291,48 @@ object McuEnvironmentCatalog {
                 "wch-ch32v003-linker"
             )
         ),
+        // Older CH32V203 family: QingKe V4B / RV32IMAC, distinct from CH32V003/VM00X.
+        McuEnvironmentDescriptor(
+            targetId = "CH32V203K8T6",
+            displayName = "CH32V203K8T6 • LQFP32",
+            compilerTarget = "riscv32-unknown-elf",
+            architecture = "RV32IMAC",
+            elfMachine = "RISC-V",
+            march = "rv32imac_zicsr",
+            mabi = "ilp32",
+            compilerDefines = emptyList(),
+            expectedElfFlags = "RVC",
+            runtimeMultilib = "rv32imac/ilp32",
+            runtimeLibraries = listOf("c", "m", "nosys", "gcc"),
+            sdkRoot = "sdk/ch32v203",
+            includeDirectory = "include",
+            deviceHeader = "ch32v20x.h",
+            startupSource = "startup/startup_ch32v20x_D6.S",
+            systemSources = listOf("system/system_ch32v20x.c", "core/core_riscv.c", "debug/debug.c"),
+            peripheralSources = listOf(
+                "peripheral/ch32v20x_adc.c", "peripheral/ch32v20x_bkp.c",
+                "peripheral/ch32v20x_can.c", "peripheral/ch32v20x_crc.c",
+                "peripheral/ch32v20x_dbgmcu.c", "peripheral/ch32v20x_dma.c",
+                "peripheral/ch32v20x_exti.c", "peripheral/ch32v20x_flash.c",
+                "peripheral/ch32v20x_gpio.c", "peripheral/ch32v20x_i2c.c",
+                "peripheral/ch32v20x_iwdg.c", "peripheral/ch32v20x_misc.c",
+                "peripheral/ch32v20x_opa.c", "peripheral/ch32v20x_pwr.c",
+                "peripheral/ch32v20x_rcc.c", "peripheral/ch32v20x_rtc.c",
+                "peripheral/ch32v20x_spi.c", "peripheral/ch32v20x_tim.c",
+                "peripheral/ch32v20x_usart.c", "peripheral/ch32v20x_wwdg.c"
+            ),
+            linkerScript = "linker/ch32v203k8t6.ld",
+            flashBase = 0x08000000L,
+            flashBytes = 64L * 1024L,
+            ramBase = 0x20000000L,
+            ramBytes = 20L * 1024L,
+            buildEnabled = true,
+            programmingEnabled = true,
+            programmerBackendId = "WCH_LINK_E_CH32V20X",
+            resourcePackageIds = listOf("rv32imac-ilp32-newlib-runtime", "wch-ch32v203-sdk"),
+            additionalIncludeDirectories = listOf("core", "debug", "user"),
+            compilerExtraFlags = listOf("-mcmodel=medany")
+        ),
         // CH32V002 — 16 KiB Flash / 4 KiB SRAM
         v003VariantTarget("CH32V003A4M6"),
         v003VariantTarget("CH32V003F4U6"),
@@ -313,10 +372,13 @@ object McuEnvironmentCatalog {
         vm00xTarget("CH32M007K8U7", 62, 8, "CH32V007_M007")
     )
 
-    fun targets(): List<McuEnvironmentDescriptor> = targets.toList()
+    private fun isAvailableInThisBuild(targetId: String): Boolean =
+        !BuildConfig.CH32V003_ONLY || targetId.equals("CH32V003F4P6", ignoreCase = true)
+
+    fun targets(): List<McuEnvironmentDescriptor> = targets.filter { isAvailableInThisBuild(it.targetId) }
 
     fun find(targetId: String): McuEnvironmentDescriptor? =
-        targets.firstOrNull { it.targetId.equals(targetId, ignoreCase = true) }
+        targets.firstOrNull { it.targetId.equals(targetId, ignoreCase = true) && isAvailableInThisBuild(it.targetId) }
 
     fun resolve(targetId: String): ResolvedMcuEnvironment? {
         val target = find(targetId) ?: return null

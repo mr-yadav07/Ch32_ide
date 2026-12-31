@@ -20,6 +20,7 @@ data class McuTargetProfile(
  */
 object McuTargetProfiles {
     const val CH32V003F4P6 = "CH32V003F4P6"
+    const val CH32V203K8T6 = "CH32V203K8T6"
     const val DEFAULT_ID = CH32V003F4P6
 
     val all: List<McuTargetProfile> by lazy {

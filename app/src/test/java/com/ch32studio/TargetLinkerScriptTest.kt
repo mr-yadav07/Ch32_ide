@@ -6,9 +6,11 @@ import org.junit.Test
 
 class TargetLinkerScriptTest {
     @Test
-    fun generatesMemoryAndDeviceSpecificScriptsForEveryBuildOnlyTarget() {
+    fun generatesMemoryAndDeviceSpecificScriptsForEveryTemplateBasedTarget() {
         val targets = McuEnvironmentCatalog.targets()
-            .filter { it.targetId != McuTargetProfiles.CH32V003F4P6 }
+            // CH32V203 uses its pinned device linker script and RV32IMAC profile;
+            // this template generator is only for the V003 and VM00X SDK families.
+            .filter { it.buildEnabled && it.sdkRoot != "sdk/ch32v203" && it.targetId != McuTargetProfiles.CH32V003F4P6 }
 
         assertTrue(targets.isNotEmpty())
         for (target in targets) {

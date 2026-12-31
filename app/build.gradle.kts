@@ -27,6 +27,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "CH32V003_ONLY", "false")
     }
     signingConfigs {
         if (releaseSigningConfigured) {
@@ -42,8 +43,21 @@ android {
         getByName("release") {
             if (releaseSigningConfigured) signingConfig = signingConfigs.getByName("release")
         }
+        create("v003f4p6") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".v003f4p6"
+            versionNameSuffix = "-v003f4p6"
+            buildConfigField("boolean", "CH32V003_ONLY", "true")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            matchingFallbacks += listOf("debug")
+        }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     sourceSets {
         getByName("main") { jniLibs.srcDir("src/main/jniLibs") }
     }

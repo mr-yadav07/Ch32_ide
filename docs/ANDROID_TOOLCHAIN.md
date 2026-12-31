@@ -71,3 +71,10 @@ Each successful build writes `.ch32-build-manifest` **format 5**. SHA-256 finger
 The build records input fingerprints before compilation and checks them again before writing the manifest. If the project, selected libraries, SDK, runtime, Clang resources, native tools or app identity changes while compilation is running, the build is invalidated and no flashable manifest is created. The app checks these fingerprints and output hashes again immediately before programming. Manifest formats older than 5 require a fresh build.
 
 The target must separately be identified through WCH-LinkE before the Flash button is enabled. One physical CH32V003F4P6 program/readback/reset/GPIO cycle is user-confirmed on an earlier APK; repeated safety/recovery checks and current-audit-APK regression remain pending. See [hardware notes](HARDWARE.md).
+
+
+## Experimental CH32V203K8T6 target
+
+CH32V203K8T6 is an older CH32V20x family device, not the newer CH32V205/CH32V203CCT6 QingKe V3B family. Its target profile uses QingKe V4B, RV32IMAC / ILP32, 64 KiB Flash, 20 KiB SRAM, the D6 startup file and the WCH CH32V20x peripheral SDK. The linker image origin is 0x00000000 while the WCH-Link code-flash programming address is 0x08000000.
+
+The SDK source is pinned to cjacker/ch32v20xevt_gcc_makefile commit dec5c2952e5dbdd4fd731f0c37b0d09bbbbdbf1a and staged by tools/prepare-ch32v203-sdk.sh. tools/test-ch32v203-target.sh compiles and links the SDK against an RV32IMAC target profile. The target remains selectable for resource preparation and backend probing. A pinned xPack newlib runtime is staged for RV32IMAC/ILP32 and the CI compile/link probe validates the complete SDK/runtime combination. The Android WCH-LinkE RVSWD flash path is ported from ch32-rs/wlink commit 9418db9b754cc0a3b32d8a5016fb6d8d8d59150b (family 0x05, 256-byte data packets, 4096-byte write groups and the CH32V307 flash loader). Production build/programming remain gated until the CI compile/link and device-level CH32V203K8T6 identify/erase/write/readback checks pass.
