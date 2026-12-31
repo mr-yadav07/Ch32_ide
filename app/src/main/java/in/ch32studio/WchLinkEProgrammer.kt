@@ -16,6 +16,10 @@ import android.hardware.usb.UsbInterface
  * DAP/IAP mode, unknown targets, protected flash, malformed replies, and
  * unverified firmware fail closed. No power-control or automatic unprotect operation is used.
  */
+/** Match the documented CH32V203K8T6 silicon ID pattern (0x203205x0). */
+internal fun isCh32V203K8T6ChipId(chipId: Long): Boolean =
+    (chipId and 0xFFFFFF0FL) == 0x20320500L
+
 class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
     private var activeDebugSession: LinkSession? = null
     private var activeDebugDeviceId: Int? = null
@@ -548,7 +552,7 @@ class WchLinkEProgrammer(private val usb: UsbProbeRepository) {
 
     private fun isV003F4P6(chipId: Long): Boolean = (chipId and 0xffffff0fL) == 0x00300500L
 
-    private fun isV203K8T6(chipId: Long): Boolean = ((chipId ushr 16) and 0xffffL) == 0x2032L
+    private fun isV203K8T6(chipId: Long): Boolean = isCh32V203K8T6ChipId(chipId)
 
     private fun flashLimit(targetId: String): Int? = when (targetId) {
         McuTargetProfiles.CH32V003F4P6 -> 16 * 1024
